@@ -152,7 +152,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
         <h2 class="rd-h">রাইড চাইতে লগইন করুন</h2>
         <p class="rd-sub">ড্রাইভার আপনার সাথে যোগাযোগ করবেন, তাই অ্যাকাউন্ট লাগে।</p>
         <button type="button" class="rd-cta" id="rdLoginBtn">লগইন করুন</button>
-        <a class="rd-link" href="/services/local-ride">ফিরে যান</a>
+        <a class="rd-link" href="/">ফিরে যান</a>
       </div>
     </div>
   </div>
@@ -302,7 +302,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       VEHICLE_TYPE_REQUIRED: 'কমপক্ষে ১টা গাড়ি বেছে নিন',
       FARE_INVALID: 'ভাড়া ঠিকভাবে লিখুন',
       PASSENGERS_INVALID: 'যাত্রী সংখ্যা ঠিক নেই',
-      TOO_MANY_OPEN: 'আপনার ২টা রিকোয়েস্ট এখনো চালু আছে, আগে সেগুলো শেষ করুন বা বাতিল করুন',
+      TOO_MANY_OPEN: 'আপনার একটা রাইড এখন চলছে, আগে সেটা শেষ করুন বা বাতিল করুন',
       SERVICE_PAUSED: 'লোকাল রাইড এখন সাময়িক বন্ধ আছে, একটু পরে চেষ্টা করুন',
     };
 
@@ -670,7 +670,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
           const m = String(error.message || '');
           const k = Object.keys(ERR).find((x) => m.includes(x));
           toast(k ? ERR[k] : 'রিকোয়েস্ট পাঠানো যায়নি, আবার চেষ্টা করুন');
-          if (m.includes('TOO_MANY_OPEN')) setTimeout(() => { location.href = '/my-orders'; }, 1800);
+          if (m.includes('TOO_MANY_OPEN')) setTimeout(() => { fetchActiveRides().then((r) => { location.href = r.length ? tripUrl(r[0].id) : '/my-orders'; }); }, 1500);
           else if (!k && window.SFReportError) window.SFReportError({ kind: 'api_fail', action: 'local_ride_create', title: 'লোকাল রাইড রিকোয়েস্ট ব্যর্থ (/ride)', message: m });
           return;
         }
@@ -688,7 +688,8 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     $('rdBack').addEventListener('click', () => {
       if (step > 1 && history.state && history.state.rdStep) history.back();
       else if (step > 1) showStep(step - 1, false);
-      else location.href = '/services/local-ride';
+      else if (history.length > 1) history.back();
+      else location.href = '/';
     });
     window.addEventListener('popstate', (e) => {
       const n = (e.state && e.state.rdStep) || 1;
@@ -736,22 +737,19 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     // ---------- শুরু ----------
     async function init() {
       load();
+      const { data: { session } } = await supabase.auth.getSession();
+      // SF (২৮ নভে ২০২৬): একসাথে ১টাই রাইড — চলমান রাইড থাকলে সরাসরি তার লাইভ স্ক্রিন
+      if (session) {
+        const rides = await fetchActiveRides();
+        if (rides.length) { location.replace(tripUrl(rides[0].id)); return; }
+      }
       st.pManual = false;
       history.replaceState({ rdStep: 1 }, '', location.pathname + location.search);
       showStep(1, false);
       initMap();
-      const { data: { session } } = await supabase.auth.getSession();
       if (!session) {
         $('rdLogin').hidden = false;
         supabase.auth.onAuthStateChange((ev, s) => { if (s) location.reload(); });
-      } else {
-        // চলমান রাইড থাকলে ওপরে ব্যানার (ইউজার যেন লাইভ স্ক্রিন খুঁজে পায়)
-        fetchActiveRides().then((rides) => {
-          if (!rides.length) return;
-          $('rdActive').href = tripUrl(rides[0].id);
-          $('rdActiveS').textContent = rides[0].label + (rides.length > 1 ? ' · মোট ' + bn(rides.length) + 'টা' : '');
-          $('rdActive').hidden = false;
-        });
       }
       const [t, a] = await Promise.all([
         supabase.from('local_ride_vehicle_types').select('id, name_bn, area_scope').eq('is_active', true).order('sort_order'),

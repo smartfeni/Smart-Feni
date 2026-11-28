@@ -3,7 +3,8 @@
 // যাত্রীর চলমান লোকাল রাইড খোঁজা (SF, ২৭ নভে ২০২৬: "চলমান রাইড দেখার অপশন খুঁজে পায় না")
 // চলমান = খোঁজা চলছে (open, মেয়াদ শেষ হয়নি) বা কনফার্ম (চালক আসছে/পৌঁছেছে/যাত্রা চলছে)।
 // RLS local_requests_read: যাত্রী শুধু নিজের রিকোয়েস্ট পড়তে পারে।
-// ব্যবহার: /services/local-ride ও /ride-এ "চলমান রাইড" কার্ড → /ride/trip?id=
+// ব্যবহার: /ride খুললে চলমান রাইড থাকলে সরাসরি /ride/trip?id= (SF, ২৮ নভে: একসাথে ১টাই রাইড)
+// কনফার্ম রাইড ১২ ঘণ্টার বেশি পুরনো হলে আটকে থাকা ধরে চলমান ধরা হয় না (local_ride_create-এর একই নিয়ম)
 // ============================================================
 import { supabase } from './supabase.js';
 
@@ -26,7 +27,7 @@ export async function fetchActiveRides() {
     if (error || !data) return [];
     const now = Date.now();
     return data
-      .filter((r) => r.status === 'confirmed' || (r.expires_at && new Date(r.expires_at).getTime() > now))
+      .filter((r) => (r.status === 'confirmed' && new Date(r.created_at).getTime() > now - 12 * 3600 * 1000) || (r.status === 'open' && r.expires_at && new Date(r.expires_at).getTime() > now))
       .map((r) => ({
         id: r.id,
         status: r.status,
