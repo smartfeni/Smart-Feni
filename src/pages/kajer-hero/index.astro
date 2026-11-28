@@ -1,0 +1,364 @@
+---
+// path: src/pages/kajer-hero/index.astro
+// ============================================================
+// পেজ: /kajer-hero — কাজের হিরো (দক্ষ কারিগর) খোঁজা, মেইন অ্যাপ
+// প্ল্যান: Project doc claude/KAJER_HERO_PLAN.md (ধাপ ৩)
+// ডাটা: RPC kh_public_workers(p_category_id, p_upazila) — শুধু অনুমোদিত + কার্ড-চালু হিরো,
+//       ফোন/NID/ম্যাপ পিন কখনো আসে না। ক্যাটাগরি: kh_categories (পাবলিক)।
+// পাবলিক সুইচ: site_settings.kajer_hero_public = 'true' না হলে শুধু admin/moderator দেখে,
+//       বাকিরা "শীঘ্রই আসছে" দেখে (আবেদন পেজ খোলা থাকে)।
+// বুকিং (ধাপ ৪) ও "মিস্ত্রি লাগবে" রিকোয়েস্ট (ধাপ ৫) এখনো চালু নয়: বাটনে "শীঘ্রই" টোস্ট।
+// সব লেখা textContent দিয়ে।
+// ============================================================
+export const prerender = false;
+import BaseLayout from '../../components/layout/BaseLayout.astro';
+---
+
+<BaseLayout title="কাজের হিরো — দক্ষ কারিগর | স্মার্ট ফেনী">
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <div class="khl-page">
+    <div class="khl-wrap">
+      <div class="khl-top">
+        <a href="/services/repair" class="khl-round" aria-label="পেছনে যান"><i class="fas fa-arrow-left"></i></a>
+        <div class="khl-top-t">
+          <h1 class="khl-title">কাজের হিরো</h1>
+          <p class="khl-tag">যাচাই করা দক্ষ কারিগর, ঘণ্টা বা দিন হিসেবে</p>
+        </div>
+        <a href="/kajer-hero/apply" class="khl-join">হিরো হোন</a>
+      </div>
+
+      <div id="khlSoon" class="khl-card khl-soon" hidden>
+        <i class="fas fa-screwdriver-wrench khl-soon-ic"></i>
+        <h2>কাজের হিরো শীঘ্রই আসছে</h2>
+        <p>ফেনীর দক্ষ ইলেকট্রিশিয়ান, প্লাম্বার, রাজমিস্ত্রিসহ নানা কারিগরকে এক জায়গায় আনছি। আপনি নিজে দক্ষ কারিগর হলে এখনই যুক্ত হয়ে থাকুন।</p>
+        <a href="/kajer-hero/apply" class="khl-cta">কাজের হিরো হিসেবে যুক্ত হোন</a>
+      </div>
+
+      <div id="khlMain" hidden>
+        <div id="khlStaffNote" class="khl-staff" hidden>শুধু টিম দেখছে: পাবলিক সুইচ এখনো বন্ধ।</div>
+
+        <label for="khlQ" class="khl-sr">কারিগর খুঁজুন</label>
+        <div class="khl-search">
+          <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
+          <input id="khlQ" type="search" placeholder="নাম বা কাজ লিখে খুঁজুন" autocomplete="off" />
+        </div>
+
+        <div class="khl-chips" id="khlChips" role="group" aria-label="কাজের ধরন"></div>
+
+        <div class="khl-ask">
+          <div class="khl-ask-ic" aria-hidden="true"><i class="fas fa-screwdriver-wrench"></i></div>
+          <div class="khl-ask-t">
+            <b>মিস্ত্রি লাগবে?</b>
+            <span>কাজের কথা জানান, হিরোরা অফার পাঠাবে</span>
+          </div>
+          <button type="button" class="khl-ask-btn" id="khlAsk">রিকোয়েস্ট</button>
+        </div>
+
+        <div class="khl-bar">
+          <h2 class="khl-h" id="khlCount">হিরো</h2>
+          <button type="button" class="khl-filter" id="khlFilterBtn" aria-haspopup="dialog"><i class="fas fa-sliders" aria-hidden="true"></i><span>ফিল্টার</span><span class="khl-dot" id="khlFilterDot" hidden></span></button>
+        </div>
+
+        <div id="khlList" class="khl-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ফিল্টার ও সব ক্যাটাগরির বটম শিট -->
+  <div class="khl-sheet-bg" id="khlSheetBg" hidden></div>
+  <div class="khl-sheet" id="khlSheet" role="dialog" aria-modal="true" aria-labelledby="khlSheetTitle" hidden>
+    <div class="khl-grab" aria-hidden="true"></div>
+    <div class="khl-sheet-head">
+      <h2 id="khlSheetTitle">ফিল্টার</h2>
+      <button type="button" class="khl-x" id="khlSheetClose" aria-label="বন্ধ করুন">✕</button>
+    </div>
+    <span class="khl-lbl">কাজের ধরন</span>
+    <div class="khl-allcats" id="khlAllCats"></div>
+    <label class="khl-lbl" for="khlUpazila">উপজেলা</label>
+    <select id="khlUpazila" class="khl-in"><option value="">পুরো ফেনী জেলা</option></select>
+    <span class="khl-lbl">সাজান</span>
+    <div class="khl-seg" id="khlSort" role="radiogroup" aria-label="সাজান">
+      <button type="button" role="radio" data-sort="best" aria-checked="true">সেরা আগে</button>
+      <button type="button" role="radio" data-sort="cheap" aria-checked="false">কম রেট আগে</button>
+      <button type="button" role="radio" data-sort="exp" aria-checked="false">অভিজ্ঞ আগে</button>
+    </div>
+    <label class="khl-check"><input type="checkbox" id="khlVerified" /> <span>শুধু ভেরিফায়েড হিরো</span></label>
+    <div class="khl-sheet-acts">
+      <button type="button" class="khl-ghost" id="khlReset">রিসেট</button>
+      <button type="button" class="khl-cta" id="khlApply">দেখুন</button>
+    </div>
+  </div>
+
+  <style is:global>
+    .khl-page { font-family: 'Hind Siliguri', system-ui, sans-serif; color: #1B2A4A; background: #FFF4EC; min-height: 70vh; padding: 16px 14px 100px; }
+    .khl-wrap { max-width: 640px; margin: 0 auto; }
+    .khl-sr { position: absolute; left: -9999px; }
+    .khl-top { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+    .khl-top-t { flex: 1; min-width: 0; }
+    .khl-round { width: 44px; height: 44px; border-radius: 14px; background: #fff; box-shadow: 0 1px 6px rgba(27,42,74,.10); color: #1B2A4A; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; flex: none; }
+    .khl-title { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.2; }
+    .khl-tag { margin: 0; font-size: 13px; color: #5B6478; }
+    .khl-join { flex: none; min-height: 40px; padding: 0 12px; border-radius: 12px; background: #fff; color: #C2410C; border: 1.5px solid #FFD7C4; font-weight: 700; font-size: 13.5px; display: inline-flex; align-items: center; text-decoration: none; }
+    .khl-card { background: #fff; border-radius: 20px; box-shadow: 0 2px 12px rgba(27,42,74,.07); padding: 18px; }
+    .khl-soon { text-align: center; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 32px 20px; }
+    .khl-soon[hidden], #khlMain[hidden], .khl-staff[hidden] { display: none; }
+    .khl-soon-ic { font-size: 2.2rem; color: #FF6B35; }
+    .khl-soon h2 { margin: 0; font-size: 19px; }
+    .khl-soon p { margin: 0; font-size: 14.5px; line-height: 1.65; color: #5B6478; }
+    .khl-staff { background: #EEF4FF; color: #1E3A8A; border-radius: 12px; padding: 8px 12px; font-size: 13px; font-weight: 600; margin-bottom: 10px; }
+    .khl-search { height: 48px; border-radius: 14px; background: #fff; display: flex; align-items: center; gap: 10px; padding: 0 14px; box-shadow: 0 1px 4px rgba(27,42,74,.06); color: #8A93A6; }
+    .khl-search input { border: 0; outline: 0; flex: 1; min-width: 0; font: inherit; font-size: 15px; color: #1B2A4A; background: transparent; }
+    .khl-chips { display: flex; gap: 8px; margin: 12px 0 0; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+    .khl-chips::-webkit-scrollbar { display: none; }
+    .khl-chip { flex: none; min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid #F1DCCD; background: #fff; color: #1B2A4A; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+    .khl-chip[aria-pressed="true"] { background: #1B2A4A; border-color: #1B2A4A; color: #fff; font-weight: 600; }
+    .khl-chip.more { border-style: dashed; border-color: #FF6B35; background: #FFF4EC; color: #C2410C; font-weight: 600; }
+    .khl-ask { margin-top: 12px; border-radius: 20px; background: #1B2A4A; padding: 14px; display: flex; align-items: center; gap: 12px; }
+    .khl-ask-ic { width: 46px; height: 46px; border-radius: 14px; background: rgba(255,107,53,.18); color: #FF8A5C; display: flex; align-items: center; justify-content: center; font-size: 19px; flex: none; }
+    .khl-ask-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .khl-ask-t b { color: #fff; font-size: 16px; }
+    .khl-ask-t span { color: #C9D1E0; font-size: 13px; line-height: 1.4; }
+    .khl-ask-btn { flex: none; min-height: 44px; padding: 0 14px; border-radius: 12px; border: 0; background: #FF6B35; color: #fff; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+    .khl-bar { display: flex; align-items: center; justify-content: space-between; margin: 18px 0 8px; }
+    .khl-h { margin: 0; font-size: 16px; font-weight: 700; }
+    .khl-filter { position: relative; min-height: 40px; padding: 0 12px; border-radius: 12px; border: 1px solid #F1DCCD; background: #fff; display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 13.5px; color: #1B2A4A; cursor: pointer; }
+    .khl-dot { position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: #FF6B35; }
+    .khl-dot[hidden] { display: none; }
+    .khl-list { display: flex; flex-direction: column; gap: 12px; }
+    .khl-hero { display: flex; flex-direction: column; gap: 12px; background: #fff; border-radius: 18px; padding: 14px; box-shadow: 0 2px 10px rgba(27,42,74,.06); color: inherit; text-decoration: none; }
+    .khl-hero-top { display: flex; gap: 12px; align-items: center; }
+    .khl-pic { width: 58px; height: 58px; border-radius: 16px; background: #FFE4D6; color: #C2410C; font-size: 22px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: none; overflow: hidden; }
+    .khl-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .khl-hero-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+    .khl-name { display: flex; align-items: center; gap: 6px; font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
+    .khl-badge { color: #2563EB; font-size: 15px; }
+    .khl-sub { font-size: 13px; color: #5B6478; overflow-wrap: anywhere; }
+    .khl-star { color: #F59E0B; }
+    .khl-new { font-size: 11.5px; font-weight: 700; color: #15803D; background: #DCFCE7; border-radius: 999px; padding: 1px 8px; }
+    .khl-hero-bot { display: flex; align-items: center; gap: 10px; }
+    .khl-rates { flex: 1; display: flex; gap: 8px; flex-wrap: wrap; }
+    .khl-rate { background: #FFF4EC; border-radius: 10px; padding: 5px 10px; }
+    .khl-rate small { display: block; font-size: 11px; color: #7A5A45; }
+    .khl-rate b { font-size: 15px; }
+    .khl-book { flex: none; min-height: 44px; padding: 0 16px; border-radius: 12px; background: #FF6B35; color: #fff; font-size: 14.5px; font-weight: 700; display: inline-flex; align-items: center; }
+    .khl-empty { background: #fff; border-radius: 18px; padding: 28px 18px; text-align: center; color: #5B6478; font-size: 14.5px; line-height: 1.6; }
+    .khl-empty b { display: block; color: #1B2A4A; font-size: 16px; margin-bottom: 4px; }
+    .khl-cta { min-height: 50px; padding: 0 18px; border: 0; border-radius: 14px; background: #FF6B35; color: #fff; font: inherit; font-size: 15.5px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+    .khl-ghost { min-height: 50px; padding: 0 18px; border: 1.5px solid #E3E7EE; border-radius: 14px; background: #fff; color: #3B4458; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+    .khl-sheet-bg { position: fixed; inset: 0; background: rgba(27,42,74,.45); z-index: 1200; }
+    .khl-sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1201; max-width: 640px; margin: 0 auto; background: #fff; border-radius: 24px 24px 0 0; padding: 10px 18px calc(18px + env(safe-area-inset-bottom)); max-height: 86vh; overflow-y: auto; font-family: 'Hind Siliguri', system-ui, sans-serif; color: #1B2A4A; box-sizing: border-box; }
+    .khl-sheet[hidden], .khl-sheet-bg[hidden] { display: none; }
+    .khl-grab { width: 44px; height: 5px; border-radius: 3px; background: #D9DEE7; margin: 0 auto 8px; }
+    .khl-sheet-head { display: flex; align-items: center; justify-content: space-between; }
+    .khl-sheet-head h2 { margin: 0; font-size: 18px; }
+    .khl-x { width: 44px; height: 44px; border-radius: 12px; border: 0; background: #F2F4F8; font-size: 16px; color: #1B2A4A; cursor: pointer; }
+    .khl-lbl { display: block; margin: 16px 0 8px; font-size: 13px; font-weight: 600; color: #3B4458; }
+    .khl-allcats { display: flex; flex-wrap: wrap; gap: 8px; }
+    .khl-in { width: 100%; min-height: 48px; border: 1.5px solid #E3E7EE; border-radius: 14px; padding: 0 12px; font: inherit; font-size: 15px; color: #1B2A4A; background: #fff; box-sizing: border-box; }
+    .khl-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: #F2F4F8; border-radius: 14px; padding: 4px; }
+    .khl-seg button { min-height: 42px; border: 0; border-radius: 11px; background: transparent; font: inherit; font-size: 13.5px; font-weight: 600; color: #3B4458; cursor: pointer; }
+    .khl-seg button[aria-checked="true"] { background: #fff; color: #1B2A4A; box-shadow: 0 1px 3px rgba(27,42,74,.12); }
+    .khl-check { display: flex; align-items: center; gap: 10px; margin-top: 16px; font-size: 14.5px; cursor: pointer; min-height: 44px; }
+    .khl-check input { width: 20px; height: 20px; accent-color: #FF6B35; }
+    .khl-sheet-acts { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; margin-top: 18px; }
+  </style>
+
+  <script>
+    import { supabase } from '../../lib/supabase.js';
+
+    const $ = (id) => document.getElementById(id);
+    const TOP_CHIPS = 4;
+    let cats = [];
+    let all = [];
+    const st = { cat: '', q: '', upazila: '', sort: 'best', verified: false };
+    let draft = { ...st };
+
+    function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+    function bn(n) { return String(n).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]); }
+    function toast(m, t) { if (typeof window.showToast === 'function') window.showToast(m, t || 'info'); }
+    const safeUrl = (u) => (/^https:\/\//.test(u || '') ? String(u).replace(/["'<>\s]/g, '') : '');
+    const maxExp = (h) => (h.skills || []).reduce((m, s) => Math.max(m, s.experience_years || 0), 0);
+    const minRate = (h) => Math.min(h.rate_hour || Infinity, h.rate_day ? h.rate_day / 8 : Infinity);
+
+    function readUrl() {
+      const p = new URLSearchParams(location.search);
+      st.cat = p.get('cat') || '';
+      st.upazila = p.get('upazila') || '';
+    }
+    function writeUrl() {
+      const p = new URLSearchParams();
+      if (st.cat) p.set('cat', st.cat);
+      if (st.upazila) p.set('upazila', st.upazila);
+      history.replaceState(null, '', location.pathname + (p.toString() ? '?' + p : ''));
+    }
+
+    function renderChips() {
+      const box = $('khlChips');
+      box.textContent = '';
+      const chip = (id, name, cls) => {
+        const b = el('button', 'khl-chip' + (cls ? ' ' + cls : ''), name);
+        b.type = 'button';
+        if (!cls) b.setAttribute('aria-pressed', String(st.cat === id));
+        return b;
+      };
+      const allBtn = chip('', 'সব');
+      allBtn.addEventListener('click', () => { st.cat = ''; refresh(); });
+      box.appendChild(allBtn);
+      // বাছাই করা ক্যাটাগরি সামনের ৪টার বাইরে হলে সেটাও সামনে দেখাই
+      let front = cats.slice(0, TOP_CHIPS);
+      if (st.cat && !front.some((c) => c.id === st.cat)) { const c = cats.find((x) => x.id === st.cat); if (c) front = [c].concat(front.slice(0, TOP_CHIPS - 1)); }
+      front.forEach((c) => {
+        const b = chip(c.id, c.name_bn);
+        b.addEventListener('click', () => { st.cat = st.cat === c.id ? '' : c.id; refresh(); });
+        box.appendChild(b);
+      });
+      if (cats.length > TOP_CHIPS) {
+        const more = chip(null, 'আরো ▾', 'more');
+        more.addEventListener('click', () => openSheet('আরো কাজের ধরন'));
+        box.appendChild(more);
+      }
+    }
+
+    function heroCard(h) {
+      const a = el('a', 'khl-hero');
+      a.href = '/kajer-hero/' + encodeURIComponent(h.id);
+      const top = el('div', 'khl-hero-top');
+      const pic = el('div', 'khl-pic');
+      const url = safeUrl(h.photo_url);
+      if (url) { const img = document.createElement('img'); img.src = url; img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; pic.appendChild(img); }
+      else pic.textContent = String(h.display_name || '?').trim().charAt(0);
+      const t = el('div', 'khl-hero-t');
+      const nm = el('div', 'khl-name');
+      nm.appendChild(el('span', null, h.display_name || ''));
+      if (h.is_verified) { const v = el('i', 'fas fa-circle-check khl-badge'); v.setAttribute('role', 'img'); v.setAttribute('aria-label', 'ভেরিফায়েড'); nm.appendChild(v); }
+      t.appendChild(nm);
+      const sk = (h.skills || []).map((s) => s.name_bn);
+      const exp = maxExp(h);
+      t.appendChild(el('div', 'khl-sub', sk.join(', ') + (exp ? ' · ' + bn(exp) + ' বছর অভিজ্ঞতা' : '')));
+      const line = el('div', 'khl-sub');
+      if (h.review_count > 0) {
+        line.appendChild(el('i', 'fas fa-star khl-star'));
+        line.appendChild(document.createTextNode(' ' + bn(Number(h.avg_rating).toFixed(1)) + ' (' + bn(h.review_count) + ') · '));
+      } else {
+        line.appendChild(el('span', 'khl-new', 'নতুন'));
+        line.appendChild(document.createTextNode(' · '));
+      }
+      line.appendChild(document.createTextNode([h.union_name, h.upazila].filter(Boolean).join(', ')));
+      t.appendChild(line);
+      top.append(pic, t);
+
+      const bot = el('div', 'khl-hero-bot');
+      const rates = el('div', 'khl-rates');
+      const rate = (lbl, v) => { const r = el('div', 'khl-rate'); r.appendChild(el('small', null, lbl)); r.appendChild(el('b', null, '৳' + bn(v))); rates.appendChild(r); };
+      if (h.rate_hour) rate('প্রতি ঘণ্টা', h.rate_hour);
+      if (h.rate_day) rate('প্রতি দিন', h.rate_day);
+      bot.append(rates, el('span', 'khl-book', 'বিস্তারিত'));
+      a.append(top, bot);
+      return a;
+    }
+
+    function render() {
+      const q = st.q.toLowerCase();
+      let list = all.filter((h) => (!st.verified || h.is_verified)
+        && (!q || [h.display_name, h.union_name, h.upazila].concat((h.skills || []).map((s) => s.name_bn)).some((v) => String(v || '').toLowerCase().includes(q))));
+      if (st.sort === 'cheap') list = list.slice().sort((a, b) => minRate(a) - minRate(b));
+      if (st.sort === 'exp') list = list.slice().sort((a, b) => maxExp(b) - maxExp(a));
+      const cat = cats.find((c) => c.id === st.cat);
+      $('khlCount').textContent = (cat ? cat.name_bn : 'হিরো') + ' (' + bn(list.length) + ')';
+      $('khlFilterDot').hidden = !(st.upazila || st.verified || st.sort !== 'best');
+      const box = $('khlList');
+      box.textContent = '';
+      if (!list.length) {
+        const e = el('div', 'khl-empty');
+        e.appendChild(el('b', null, 'এই মুহূর্তে কাউকে পাওয়া যায়নি'));
+        e.appendChild(document.createTextNode(st.upazila ? 'অন্য উপজেলা বা পুরো জেলায় খুঁজে দেখুন।' : 'অন্য কাজের ধরন বেছে দেখুন, নতুন হিরো প্রতিদিন যুক্ত হচ্ছেন।'));
+        box.appendChild(e);
+        return;
+      }
+      list.forEach((h) => box.appendChild(heroCard(h)));
+    }
+
+    async function refresh() {
+      writeUrl();
+      renderChips();
+      $('khlList').innerHTML = window.SFSkeleton ? window.SFSkeleton.html('doctor', 3) : '';
+      const { data, error } = await supabase.rpc('kh_public_workers', { p_category_id: st.cat || null, p_upazila: st.upazila || null });
+      if (error) {
+        $('khlList').textContent = '';
+        $('khlList').appendChild(el('div', 'khl-empty', 'লোড করা যায়নি, একটু পরে আবার চেষ্টা করুন।'));
+        if (window.SFReportError) window.SFReportError({ kind: 'api_fail', action: 'kh_public_workers', title: 'কাজের হিরো তালিকা লোড ব্যর্থ', message: error.message });
+        return;
+      }
+      all = Array.isArray(data) ? data : [];
+      render();
+    }
+
+    // ===== বটম শিট =====
+    function renderSheet() {
+      const box = $('khlAllCats');
+      box.textContent = '';
+      [{ id: '', name_bn: 'সব' }].concat(cats).forEach((c) => {
+        const b = el('button', 'khl-chip', c.name_bn);
+        b.type = 'button';
+        b.setAttribute('aria-pressed', String(draft.cat === c.id));
+        b.addEventListener('click', () => { draft.cat = c.id; renderSheet(); });
+        box.appendChild(b);
+      });
+      $('khlUpazila').value = draft.upazila;
+      document.querySelectorAll('#khlSort button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.sort === draft.sort)));
+      $('khlVerified').checked = draft.verified;
+    }
+    function openSheet(title) {
+      draft = { ...st };
+      $('khlSheetTitle').textContent = title || 'ফিল্টার';
+      renderSheet();
+      $('khlSheetBg').hidden = false;
+      $('khlSheet').hidden = false;
+      $('khlSheetClose').focus();
+    }
+    function closeSheet() { $('khlSheetBg').hidden = true; $('khlSheet').hidden = true; $('khlFilterBtn').focus(); }
+
+    async function init() {
+      readUrl();
+      const [{ data: { session } }, setting, c, a] = await Promise.all([
+        supabase.auth.getSession(),
+        supabase.from('site_settings').select('value').eq('key', 'kajer_hero_public').maybeSingle(),
+        supabase.from('kh_categories').select('id, name_bn').eq('is_active', true).order('sort_order'),
+        supabase.from('local_areas').select('upazila').eq('is_active', true),
+      ]);
+      const isPublic = setting.data && String(setting.data.value) === 'true';
+      let isStaff = false;
+      if (!isPublic && session) {
+        const { data: p } = await supabase.from('profiles').select('role').eq('id', session.user.id).maybeSingle();
+        isStaff = !!(p && (p.role === 'admin' || p.role === 'moderator'));
+      }
+      if (!isPublic && !isStaff) { $('khlSoon').hidden = false; return; }
+      $('khlStaffNote').hidden = isPublic;
+      cats = c.data || [];
+      [...new Set((a.data || []).map((x) => x.upazila).filter(Boolean))].forEach((u) => { const o = el('option', null, u); o.value = u; $('khlUpazila').appendChild(o); });
+      if (st.cat && !cats.some((x) => x.id === st.cat)) st.cat = '';
+      $('khlMain').hidden = false;
+      refresh();
+    }
+
+    let qt = 0;
+    $('khlQ').addEventListener('input', (e) => { clearTimeout(qt); qt = setTimeout(() => { st.q = String(e.target.value || '').trim(); render(); }, 200); });
+    $('khlFilterBtn').addEventListener('click', () => openSheet('ফিল্টার'));
+    $('khlSheetClose').addEventListener('click', closeSheet);
+    $('khlSheetBg').addEventListener('click', closeSheet);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('khlSheet').hidden) closeSheet(); });
+    $('khlUpazila').addEventListener('change', (e) => { draft.upazila = e.target.value; });
+    $('khlVerified').addEventListener('change', (e) => { draft.verified = e.target.checked; });
+    document.querySelectorAll('#khlSort button').forEach((b) => b.addEventListener('click', () => { draft.sort = b.dataset.sort; renderSheet(); }));
+    $('khlReset').addEventListener('click', () => { draft = { ...draft, cat: '', upazila: '', sort: 'best', verified: false }; renderSheet(); });
+    $('khlApply').addEventListener('click', () => {
+      const needFetch = draft.cat !== st.cat || draft.upazila !== st.upazila;
+      Object.assign(st, { cat: draft.cat, upazila: draft.upazila, sort: draft.sort, verified: draft.verified });
+      closeSheet();
+      if (needFetch) refresh(); else { renderChips(); render(); }
+    });
+    $('khlAsk').addEventListener('click', () => toast('মিস্ত্রি খোঁজার রিকোয়েস্ট খুব শীঘ্রই চালু হচ্ছে'));
+    init();
+  </script>
+</BaseLayout>
