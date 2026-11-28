@@ -95,6 +95,8 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
     .kbk-act.main { background: #FF6B35; border-color: #FF6B35; color: #fff; }
     .kbk-cancel { width: 100%; margin-top: 12px; min-height: 46px; border: 0; background: none; color: #B91C1C; font: inherit; font-size: 14.5px; font-weight: 700; cursor: pointer; }
     .kbk-wide { width: 100%; margin-top: 10px; }
+    .kbk-report { color: #5B6478; margin-top: 4px; }
+    .kbk-report:disabled { opacity: .7; cursor: default; }
     .kbk-offer { border: 1.5px solid #EEF0F4; border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
     .kbk-price { text-align: right; flex: none; }
     .kbk-price b { display: block; font-size: 18px; color: #C2410C; }
@@ -105,7 +107,7 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
 
   <script>
     import { supabase } from '../../lib/supabase.js';
-    import { bn, el, qtyText, whenText, statusMeta, isLive, telHref, waHref, errText, toast, openChat, askReason } from '../../lib/kajerHero.js';
+    import { bn, el, qtyText, whenText, statusMeta, isLive, telHref, waHref, errText, toast, openChat, askReason, openReport, reviewBox, starText } from '../../lib/kajerHero.js';
 
     const $ = (id) => document.getElementById(id);
     const params = new URLSearchParams(location.search);
@@ -325,7 +327,18 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
       if (b.status === 'requested') p.appendChild(el('div', 'kbk-note', 'হিরো এখনো দেখেননি বা সাড়া দেননি। গ্রহণ করলে নোটিফিকেশন পাবেন, তখন নম্বর দেখা যাবে।'));
       if (b.status === 'rejected') p.appendChild(el('div', 'kbk-note warn', 'হিরো এবার বুকিংটি নিতে পারেননি।' + (b.reject_reason ? ' কারণ: ' + b.reject_reason : '')));
       if (b.status === 'cancelled') p.appendChild(el('div', 'kbk-note warn', (b.cancelled_by === 'customer' ? 'আপনি বুকিংটি বাতিল করেছেন।' : 'হিরো বুকিংটি বাতিল করেছেন।') + (b.cancel_reason ? ' কারণ: ' + b.cancel_reason : '')));
-      if (b.status === 'completed') p.appendChild(el('div', 'kbk-note', 'কাজ সম্পন্ন হয়েছে। টাকা সরাসরি হিরোকে দিন। রিভিউ দেওয়ার সুবিধা খুব শীঘ্রই আসছে।'));
+      if (b.status === 'completed') {
+        if (b.my_rating) {
+          const rv = el('div', 'kbk-note', 'আপনার রিভিউ: ' + starText(b.my_rating) + (b.my_comment ? ' — ' + b.my_comment : ''));
+          rv.setAttribute('data-no-i18n', '');
+          p.appendChild(rv);
+        } else if (b.completed_at && Date.now() - new Date(b.completed_at).getTime() < 30 * 86400000) {
+          p.appendChild(el('div', 'kbk-note', 'কাজ সম্পন্ন হয়েছে। টাকা সরাসরি হিরোকে দিন, আর রিভিউ দিয়ে অন্যদের সাহায্য করুন।'));
+          p.appendChild(reviewBox(b.id, () => load()));
+        } else {
+          p.appendChild(el('div', 'kbk-note', 'কাজ সম্পন্ন হয়েছে।'));
+        }
+      }
 
       if (b.worker_phone && ['accepted', 'on_way', 'working'].includes(b.status)) {
         const acts = el('div', 'kbk-acts');
@@ -345,6 +358,13 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
         const a = el('a', 'kbk-cta kbk-wide', 'অন্য হিরো দেখুন');
         a.href = '/kajer-hero';
         p.appendChild(a);
+      }
+      if (['accepted', 'on_way', 'working', 'completed', 'cancelled'].includes(b.status)) {
+        const rp = el('button', 'kbk-cancel kbk-report', b.reported ? 'রিপোর্ট পাঠানো হয়েছে' : 'সমস্যা হয়েছে? রিপোর্ট করুন');
+        rp.type = 'button';
+        rp.disabled = !!b.reported;
+        rp.addEventListener('click', async () => { if (await openReport(b.id)) load(); });
+        p.appendChild(rp);
       }
       if (['requested', 'accepted', 'on_way'].includes(b.status)) {
         const cx = el('button', 'kbk-cancel', 'বুকিং বাতিল করুন');

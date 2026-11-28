@@ -237,3 +237,116 @@ export function askReason(title, placeholder, confirmText) {
     setTimeout(() => ta.focus(), 50);
   });
 }
+
+// ---------------- রিপোর্ট শিট ----------------
+export const REPORT_REASONS = [
+  ['no_show', 'কথামতো আসেননি / সাড়া দেননি'],
+  ['behavior', 'খারাপ আচরণ'],
+  ['overcharge', 'কথার চেয়ে বেশি টাকা চেয়েছেন'],
+  ['poor_work', 'কাজের মান খারাপ'],
+  ['fake', 'ভুয়া বা প্রতারণা মনে হচ্ছে'],
+  ['other', 'অন্য সমস্যা'],
+];
+export const REPORT_BN = Object.fromEntries(REPORT_REASONS);
+
+// রিপোর্ট পাঠালে true, বাতিল করলে false
+export function openReport(bookingId) {
+  return new Promise((resolve) => {
+    injectChatCss();
+    const bg = el('div', 'khc-bg');
+    const box = el('div', 'khc');
+    box.style.height = 'auto';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    box.setAttribute('aria-label', 'সমস্যা রিপোর্ট করুন');
+    const head = el('div', 'khc-head');
+    head.appendChild(el('b', null, 'সমস্যা রিপোর্ট করুন'));
+    const x = el('button', 'khc-x', '✕');
+    x.type = 'button';
+    x.setAttribute('aria-label', 'বন্ধ করুন');
+    head.appendChild(x);
+    const form = el('form', 'khc-form');
+    form.style.flexDirection = 'column';
+    const hint = el('div', null, 'আমাদের টিম দুই পক্ষের সাথে কথা বলে ব্যবস্থা নেবে। রিপোর্টটি অন্য পক্ষ দেখবেন না।');
+    hint.style.cssText = 'font-size:13px;color:#5B6478;line-height:1.5';
+    const sel = el('select');
+    sel.setAttribute('aria-label', 'সমস্যার ধরন');
+    sel.style.cssText = 'min-height:48px;border:1.5px solid #E3E7EE;border-radius:14px;padding:0 12px;font:inherit;font-size:15px;color:#1B2A4A;background:#fff';
+    const o0 = el('option', null, 'কী সমস্যা হয়েছে?');
+    o0.value = '';
+    sel.appendChild(o0);
+    REPORT_REASONS.forEach(([k, l]) => { const o = el('option', null, l); o.value = k; sel.appendChild(o); });
+    const ta = el('textarea');
+    ta.rows = 3;
+    ta.maxLength = 600;
+    ta.placeholder = 'কী হয়েছে একটু খুলে লিখুন';
+    ta.setAttribute('aria-label', 'বিস্তারিত');
+    const go = el('button', null, 'রিপোর্ট পাঠান');
+    go.type = 'submit';
+    form.append(hint, sel, ta, go);
+    box.append(head, form);
+    document.body.append(bg, box);
+    const done = (v) => { bg.remove(); box.remove(); resolve(v); };
+    x.addEventListener('click', () => done(false));
+    bg.addEventListener('click', () => done(false));
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!sel.value) { toast('সমস্যার ধরন বাছাই করুন', 'warning'); sel.focus(); return; }
+      go.disabled = true;
+      const { error } = await supabase.rpc('kh_report_booking', { p_booking_id: bookingId, p_reason: sel.value, p_details: ta.value.trim() || null });
+      go.disabled = false;
+      if (error) { toast(errText(error)); return; }
+      toast('রিপোর্ট পেয়েছি ✓ আমাদের টিম শীঘ্রই যোগাযোগ করবে', 'success');
+      done(true);
+    });
+  });
+}
+
+// ৫ স্টারের রিভিউ বক্স (কাস্টমার) — onDone() সফল হলে
+export function reviewBox(bookingId, onDone) {
+  const wrap = el('div');
+  wrap.style.cssText = 'background:#FFF7ED;border:1px solid #FED7AA;border-radius:16px;padding:12px;margin-top:10px;display:flex;flex-direction:column;gap:10px';
+  wrap.appendChild(el('b', null, 'কাজটি কেমন হলো?'));
+  let rating = 0;
+  const stars = el('div');
+  stars.setAttribute('role', 'radiogroup');
+  stars.setAttribute('aria-label', 'রেটিং');
+  stars.style.cssText = 'display:flex;gap:6px';
+  const paint = () => stars.querySelectorAll('button').forEach((b, i) => {
+    b.textContent = i < rating ? '★' : '☆';
+    b.style.color = i < rating ? '#F59E0B' : '#9AA3B2';
+    b.setAttribute('aria-checked', String(i + 1 === rating));
+  });
+  for (let i = 1; i <= 5; i += 1) {
+    const b = el('button');
+    b.type = 'button';
+    b.setAttribute('role', 'radio');
+    b.setAttribute('aria-label', bn(i) + ' স্টার');
+    b.style.cssText = 'width:44px;height:44px;border:0;background:none;font-size:30px;cursor:pointer;line-height:1';
+    b.addEventListener('click', () => { rating = i; paint(); });
+    stars.appendChild(b);
+  }
+  paint();
+  const ta = el('textarea');
+  ta.rows = 2;
+  ta.maxLength = 500;
+  ta.placeholder = 'অন্যদের জন্য দু-এক লাইন লিখুন (ঐচ্ছিক)';
+  ta.setAttribute('aria-label', 'মন্তব্য');
+  ta.style.cssText = 'border:1.5px solid #E3E7EE;border-radius:12px;padding:8px 10px;font:inherit;font-size:14.5px;resize:none;color:#1B2A4A';
+  const go = el('button', null, 'রিভিউ দিন');
+  go.type = 'button';
+  go.style.cssText = 'min-height:46px;border:0;border-radius:12px;background:#FF6B35;color:#fff;font:inherit;font-weight:700;cursor:pointer';
+  go.addEventListener('click', async () => {
+    if (!rating) { toast('স্টার দিয়ে রেটিং দিন', 'warning'); return; }
+    go.disabled = true;
+    const { error } = await supabase.rpc('kh_submit_review', { p_booking_id: bookingId, p_rating: rating, p_comment: ta.value.trim() || null });
+    go.disabled = false;
+    if (error) { toast(errText(error)); return; }
+    toast('ধন্যবাদ! আপনার রিভিউ যুক্ত হয়েছে', 'success');
+    if (onDone) onDone();
+  });
+  wrap.append(stars, ta, go);
+  return wrap;
+}
+
+export const starText = (n) => '★'.repeat(Math.max(0, Math.min(5, n))) + '☆'.repeat(5 - Math.max(0, Math.min(5, n)));

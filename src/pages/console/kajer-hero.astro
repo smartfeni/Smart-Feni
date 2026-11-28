@@ -8,6 +8,7 @@
 //   kh_admin_review(p_worker_id, p_action approve|reject|suspend|unsuspend, p_reason, p_verified)
 //   kh_admin_map_skill(p_skill_id, p_category_id | p_new_name_bn) — "অন্যান্য" স্কিল মেলানো
 // "অন্যান্য" স্কিল না মেলালে অনুমোদন হয় না (RPC আটকায়)।
+// রিপোর্ট ট্যাব (ধাপ ৬): RPC kh_admin_reports / kh_admin_resolve_report(p_report_id, p_note)
 // সব লেখা textContent দিয়ে।
 // ============================================================
 export const prerender = false;
@@ -32,7 +33,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
 <style is:global>
   .kh-adm-sub { margin: 2px 0 0; }
   .kh-adm-main { display: flex; flex-direction: column; gap: 10px; }
-  .kh-adm-tabs { display: grid; grid-template-columns: repeat(4, 1fr); background: #EFEBE5; border-radius: 14px; padding: 4px; gap: 4px; }
+  .kh-adm-tabs { display: grid; grid-template-columns: repeat(5, 1fr); background: #EFEBE5; border-radius: 14px; padding: 4px; gap: 4px; }
   .kh-adm-tabs button { height: 42px; border: 0; border-radius: 11px; background: transparent; font: inherit; font-size: 13px; font-weight: 600; color: #3D4A60; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 0 4px; }
   .kh-adm-tabs button[aria-selected="true"] { background: #fff; color: #1B2A4A; box-shadow: 0 1px 2px rgba(27,42,74,.12); }
   .kh-adm-tabs i { font-style: normal; font-size: 11.5px; min-width: 20px; height: 20px; line-height: 20px; border-radius: 999px; background: #DCD6CD; padding: 0 6px; box-sizing: border-box; }
@@ -84,7 +85,9 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
 
   const $ = (id) => document.getElementById(id);
   const toast = (t, type = 'success') => window.showToast?.(t, type);
-  const TABS = [['pending', 'আবেদন'], ['approved', 'চালু'], ['rejected', 'বাতিল'], ['suspended', 'সাসপেন্ড']];
+  const TABS = [['pending', 'আবেদন'], ['approved', 'চালু'], ['rejected', 'বাতিল'], ['suspended', 'সাসপেন্ড'], ['reports', 'রিপোর্ট']];
+  const REASON_BN = { no_show: 'কথামতো আসেননি/সাড়া দেননি', behavior: 'খারাপ আচরণ', overcharge: 'বেশি টাকা চেয়েছেন', poor_work: 'কাজের মান খারাপ', fake: 'ভুয়া/প্রতারণা', other: 'অন্য সমস্যা' };
+  let reports = [];
   const params = new URLSearchParams(location.search);
   const TAB_ALIAS = { applications: 'pending' };
   const urlTab = TAB_ALIAS[params.get('tab')] || params.get('tab');
@@ -122,8 +125,8 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       b.setAttribute('role', 'tab');
       b.setAttribute('aria-selected', String(k === st.tab));
       b.appendChild(document.createTextNode(name));
-      const n = workers.filter((w) => w.status === k).length;
-      if (n) b.appendChild(el('i', k === 'pending' ? 'hot' : null, bn(n)));
+      const n = k === 'reports' ? reports.filter((r) => r.status === 'open').length : workers.filter((w) => w.status === k).length;
+      if (n) b.appendChild(el('i', k === 'pending' || k === 'reports' ? 'hot' : null, bn(n)));
       b.addEventListener('click', () => { st.tab = k; render(); });
       box.appendChild(b);
     });
@@ -323,10 +326,64 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     return c;
   }
 
+  function reportCard(r) {
+    const c = el('article', 'kh-adm-card');
+    const b = el('div', 'kh-adm-body');
+    b.style.borderTop = '0';
+    const head = el('div', 'kh-adm-name', 'বুকিং #' + bn(r.booking_no) + ' · ' + (REASON_BN[r.reason] || r.reason));
+    head.style.paddingTop = '12px';
+    head.appendChild(el('span', 'kh-adm-flag', r.status === 'open' ? 'খোলা' : 'মীমাংসিত'));
+    b.appendChild(head);
+    const dl = el('dl', 'kh-adm-kv');
+    const kv = (k, v) => { if (!v) return; dl.appendChild(el('dt', null, k)); const dd = el('dd'); if (v instanceof Node) dd.appendChild(v); else dd.textContent = v; dl.appendChild(dd); };
+    const tel = (n) => { const a = el('a', null, n); a.href = 'tel:' + String(n).replace(/[^\d+]/g, ''); return a; };
+    kv('কে করেছেন', r.reporter_side === 'customer' ? 'কাস্টমার' : 'হিরো');
+    kv('বিস্তারিত', r.details);
+    kv('কাস্টমার', r.customer_name || '');
+    if (r.customer_phone) kv('কাস্টমারের ফোন', tel(r.customer_phone));
+    kv('হিরো', r.worker_name || '');
+    if (r.worker_phone) kv('হিরোর ফোন', tel(r.worker_phone));
+    kv('কাজ', r.description);
+    kv('বুকিংয়ের অবস্থা', r.booking_status + (r.cancel_reason ? ' · বাতিলের কারণ: ' + r.cancel_reason : ''));
+    kv('রিপোর্ট', agoLabel(r.created_at));
+    if (r.admin_note) kv('ব্যবস্থা', r.admin_note);
+    b.appendChild(dl);
+    if (canManage && r.status === 'open') {
+      const ta = el('textarea');
+      ta.maxLength = 300;
+      ta.placeholder = 'কী ব্যবস্থা নিলেন (দুই পক্ষের সাথে কথা, সতর্ক, সাসপেন্ড…)';
+      ta.setAttribute('aria-label', 'ব্যবস্থার নোট');
+      const go = el('button', 'kh-adm-btn ok', 'মীমাংসিত হিসেবে বন্ধ করুন');
+      go.type = 'button';
+      go.addEventListener('click', async () => {
+        const note = ta.value.trim();
+        if (!note) { toast('কী ব্যবস্থা নিলেন লিখুন', 'warning'); ta.focus(); return; }
+        go.disabled = true;
+        const { error } = await supabase.rpc('kh_admin_resolve_report', { p_report_id: r.id, p_note: note });
+        go.disabled = false;
+        if (error) { toast(/[\u0980-\u09FF]/.test(error.message || '') ? error.message : 'হয়নি, আবার চেষ্টা করুন', 'error'); return; }
+        toast('রিপোর্ট বন্ধ হয়েছে');
+        load();
+      });
+      const rej = el('div', 'kh-adm-rej');
+      rej.append(ta, go);
+      b.appendChild(rej);
+    }
+    c.appendChild(b);
+    return c;
+  }
+
   function render() {
     renderTabs();
     const box = $('khaList');
     box.textContent = '';
+    if (st.tab === 'reports') {
+      const q = st.q;
+      const list = reports.filter((r) => !q || [r.customer_name, r.worker_name, r.customer_phone, r.worker_phone, String(r.booking_no)].some((v) => String(v || '').toLowerCase().includes(q)));
+      if (!list.length) { box.appendChild(el('div', 'kh-adm-empty', 'কোনো রিপোর্ট নেই।')); return; }
+      list.sort((a, b2) => (a.status === 'open' ? 0 : 1) - (b2.status === 'open' ? 0 : 1)).forEach((r) => box.appendChild(reportCard(r)));
+      return;
+    }
     const list = workers.filter((w) => w.status === st.tab && qMatch(w));
     if (!list.length) {
       box.appendChild(el('div', 'kh-adm-empty', st.q ? 'কাউকে পাওয়া যায়নি।' : st.tab === 'pending' ? 'যাচাইয়ের অপেক্ষায় কোনো আবেদন নেই।' : 'এখানে কেউ নেই।'));
@@ -337,10 +394,12 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
 
   async function load() {
     if (!workers.length) $('khaList').innerHTML = window.SFSkeleton ? window.SFSkeleton.html('row', 4) : '';
-    const [wr, cr] = await Promise.all([
+    const [wr, cr, rr] = await Promise.all([
       supabase.from('kh_workers').select('*').order('submitted_at', { ascending: false }),
       supabase.from('kh_categories').select('id, name_bn, is_active, sort_order').order('sort_order'),
+      supabase.rpc('kh_admin_reports'),
     ]);
+    reports = Array.isArray(rr.data) ? rr.data : [];
     if (wr.error || cr.error) {
       $('khaList').textContent = '';
       $('khaList').appendChild(el('div', 'kh-adm-empty', 'লোড করা যায়নি।'));
