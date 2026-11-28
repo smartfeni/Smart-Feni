@@ -3927,4 +3927,8 @@ window.SF_I18N_EN = {
 "কাজ সম্পন্ন হয়েছে।": "The job is done.",
 "রিপোর্ট পাঠানো হয়েছে": "Report sent",
 "কাস্টমারের রিভিউ:": "Customer's review:",
+"কাজের হিরো দেখুন": "See Kajer Hero",
+"যাচাই করা দক্ষ কারিগর এখন ঘণ্টা বা দিন হিসেবে বুক করুন। আপনি নিজে দক্ষ কারিগর হলে": "Book verified skilled workers by the hour or day. If you are a skilled worker yourself,",
+"কাজের হিরো হিসেবে যুক্ত হয়ে": "join as a Kajer Hero",
+"নিজের পছন্দের কাজ খুঁজে নিন।": "and find work you like.",
 };
