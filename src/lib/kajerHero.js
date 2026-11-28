@@ -172,9 +172,13 @@ async function loadChat(scroll) {
   if (!msgs.length) {
     list.appendChild(el('div', 'khc-empty', 'এখনো কোনো মেসেজ নেই। কাজের খুঁটিনাটি, সময় বা ঠিকানা নিয়ে এখানে কথা বলে নিন।'));
   }
+  const staff = data.me === 'staff';
   msgs.forEach((m) => {
-    const b = el('div', 'khc-m' + (m.mine ? ' mine' : ''));
+    // স্টাফ (কনসোল) শুধু পড়ে: হিরো ডানে, কাস্টমার বামে, নামের লেবেলসহ
+    const right = staff ? m.from === 'worker' : m.mine;
+    const b = el('div', 'khc-m' + (right ? ' mine' : ''));
     b.setAttribute('data-no-i18n', '');
+    if (staff) { const lb = el('small', null, m.from === 'worker' ? 'হিরো' : 'কাস্টমার'); lb.style.marginTop = '0'; lb.style.fontWeight = '700'; b.appendChild(lb); }
     b.appendChild(document.createTextNode(m.message));
     const t = new Date(m.created_at);
     b.appendChild(el('small', null, timeText(String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0'))));

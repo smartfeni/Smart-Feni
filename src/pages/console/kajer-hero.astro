@@ -9,6 +9,10 @@
 //   kh_admin_map_skill(p_skill_id, p_category_id | p_new_name_bn) — "অন্যান্য" স্কিল মেলানো
 // "অন্যান্য" স্কিল না মেলালে অনুমোদন হয় না (RPC আটকায়)।
 // রিপোর্ট ট্যাব (ধাপ ৬): RPC kh_admin_reports / kh_admin_resolve_report(p_report_id, p_note)
+// বুকিং ট্যাব (মনিটর): kh_bookings (শেষ ৯০ দিন, স্টাফ RLS) — অবস্থা/সময়/খোঁজা ফিল্টার, আজকের সংখ্যা,
+//   দুই পক্ষের নাম-ফোন, ধাপের সময়, বাতিলের কারণ, রিভিউ, চ্যাট শুধু পড়া (RPC kh_get_messages)।
+//   ২ ঘণ্টার বেশি "অপেক্ষায়" থাকা বুকিং লাল চিহ্ন।
+// রিকোয়েস্ট ট্যাব: kh_requests + kh_offers (শেষ ৯০ দিন) — অফার সংখ্যা ও কোন হিরো কত দাম, বুকিং হলো কিনা।
 // সব লেখা textContent দিয়ে।
 // ============================================================
 export const prerender = false;
@@ -33,8 +37,9 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
 <style is:global>
   .kh-adm-sub { margin: 2px 0 0; }
   .kh-adm-main { display: flex; flex-direction: column; gap: 10px; }
-  .kh-adm-tabs { display: grid; grid-template-columns: repeat(5, 1fr); background: #EFEBE5; border-radius: 14px; padding: 4px; gap: 4px; }
-  .kh-adm-tabs button { height: 42px; border: 0; border-radius: 11px; background: transparent; font: inherit; font-size: 13px; font-weight: 600; color: #3D4A60; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 0 4px; }
+  .kh-adm-tabs { display: flex; overflow-x: auto; scrollbar-width: none; background: #EFEBE5; border-radius: 14px; padding: 4px; gap: 4px; }
+  .kh-adm-tabs::-webkit-scrollbar { display: none; }
+  .kh-adm-tabs button { flex: 1 0 auto; height: 42px; border: 0; border-radius: 11px; background: transparent; font: inherit; font-size: 13px; font-weight: 600; color: #3D4A60; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 0 10px; white-space: nowrap; }
   .kh-adm-tabs button[aria-selected="true"] { background: #fff; color: #1B2A4A; box-shadow: 0 1px 2px rgba(27,42,74,.12); }
   .kh-adm-tabs i { font-style: normal; font-size: 11.5px; min-width: 20px; height: 20px; line-height: 20px; border-radius: 999px; background: #DCD6CD; padding: 0 6px; box-sizing: border-box; }
   .kh-adm-tabs i.hot { background: #C2410C; color: #fff; }
@@ -76,16 +81,34 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   .kh-adm-rej textarea { min-height: 70px; }
   .kh-adm-empty { padding: 30px 16px; text-align: center; background: #fff; border: 1px solid #E7E2DA; border-radius: 16px; color: #5F6B7E; }
   .kh-adm-deny { font-weight: 600; color: #1B2A4A; }
+  .kh-adm-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .kh-adm-stat { background: #fff; border: 1px solid #E7E2DA; border-radius: 14px; padding: 10px; text-align: center; }
+  .kh-adm-stat b { display: block; font-size: 20px; }
+  .kh-adm-stat span { font-size: 12px; color: #5F6B7E; }
+  .kh-adm-fl { display: flex; gap: 8px; flex-wrap: wrap; }
+  .kh-adm-fl select { flex: 1 1 140px; min-height: 44px; border: 1px solid #E7E2DA; border-radius: 12px; background: #fff; padding: 0 10px; font: inherit; font-size: 14px; color: #1B2A4A; }
+  .kh-adm-st { font-size: 11.5px; font-weight: 700; border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+  .kh-adm-st.wait { background: #FFEDD5; color: #9A3412; }
+  .kh-adm-st.ok { background: #DCFCE7; color: #166534; }
+  .kh-adm-st.done { background: #E0E7FF; color: #1E3A8A; }
+  .kh-adm-st.off { background: #F1F5F9; color: #475569; }
+  .kh-adm-st.late { background: #B3261E; color: #fff; }
+  .kh-adm-offer { display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; padding: 6px 0; border-top: 1px dashed #E7E2DA; overflow-wrap: anywhere; }
 </style>
 
 <script>
   import { supabase } from '../../lib/supabase.js';
   import { onConsoleReady, canOpenAdminPath, bn, dayLabel, agoLabel } from '../../lib/consoleApp.js';
   import { publicPhoto, openPhoto } from '../../lib/consoleRiders.js';
+  import { statusMeta, whenText, qtyText, openChat, starText } from '../../lib/kajerHero.js';
 
   const $ = (id) => document.getElementById(id);
   const toast = (t, type = 'success') => window.showToast?.(t, type);
-  const TABS = [['pending', 'আবেদন'], ['approved', 'চালু'], ['rejected', 'বাতিল'], ['suspended', 'সাসপেন্ড'], ['reports', 'রিপোর্ট']];
+  const TABS = [['pending', 'আবেদন'], ['approved', 'চালু'], ['rejected', 'বাতিল'], ['suspended', 'সাসপেন্ড'], ['bookings', 'বুকিং'], ['requests', 'রিকোয়েস্ট'], ['reports', 'রিপোর্ট']];
+  let bookings = [];
+  let requests = [];
+  const mon = { status: 'live', days: '7' };
+  const LATE_MS = 2 * 3600000;
   const REASON_BN = { no_show: 'কথামতো আসেননি/সাড়া দেননি', behavior: 'খারাপ আচরণ', overcharge: 'বেশি টাকা চেয়েছেন', poor_work: 'কাজের মান খারাপ', fake: 'ভুয়া/প্রতারণা', other: 'অন্য সমস্যা' };
   let reports = [];
   const params = new URLSearchParams(location.search);
@@ -125,8 +148,11 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       b.setAttribute('role', 'tab');
       b.setAttribute('aria-selected', String(k === st.tab));
       b.appendChild(document.createTextNode(name));
-      const n = k === 'reports' ? reports.filter((r) => r.status === 'open').length : workers.filter((w) => w.status === k).length;
-      if (n) b.appendChild(el('i', k === 'pending' || k === 'reports' ? 'hot' : null, bn(n)));
+      const n = k === 'reports' ? reports.filter((r) => r.status === 'open').length
+        : k === 'bookings' ? bookings.filter(isLate).length
+        : k === 'requests' ? requests.filter((r) => r.status === 'open' && new Date(r.expires_at) > new Date()).length
+        : workers.filter((w) => w.status === k).length;
+      if (n) b.appendChild(el('i', k === 'pending' || k === 'reports' || k === 'bookings' ? 'hot' : null, bn(n)));
       b.addEventListener('click', () => { st.tab = k; render(); });
       box.appendChild(b);
     });
@@ -373,10 +399,155 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     return c;
   }
 
+  // ================= বুকিং মনিটর =================
+  const LIVE = ['requested', 'accepted', 'on_way', 'working'];
+  function isLate(b) { return b.status === 'requested' && Date.now() - new Date(b.created_at).getTime() > LATE_MS; }
+  const workerOf = (id) => workers.find((w) => w.id === id) || {};
+  const tel = (n) => { const a = el('a', null, n); a.href = 'tel:' + String(n).replace(/[^\d+]/g, ''); return a; };
+  function inDays(iso) { return mon.days === 'all' || Date.now() - new Date(iso).getTime() <= Number(mon.days) * 86400000; }
+  function statusOk(s) {
+    if (mon.status === 'all') return true;
+    if (mon.status === 'live') return LIVE.includes(s);
+    if (mon.status === 'active') return ['accepted', 'on_way', 'working'].includes(s);
+    if (mon.status === 'closed') return ['rejected', 'cancelled', 'expired'].includes(s);
+    return s === mon.status;
+  }
+  function filterBar() {
+    const f = el('div', 'kh-adm-fl');
+    const mk = (opts, key, label) => {
+      const s = el('select');
+      s.setAttribute('aria-label', label);
+      opts.forEach(([v, l]) => { const o = el('option', null, l); o.value = v; s.appendChild(o); });
+      s.value = mon[key];
+      s.addEventListener('change', () => { mon[key] = s.value; render(); });
+      f.appendChild(s);
+    };
+    if (st.tab === 'bookings') {
+      mk([['live', 'চলমান সব'], ['requested', 'হিরোর সাড়ার অপেক্ষায়'], ['active', 'গ্রহণ/কাজ চলছে'], ['completed', 'সম্পন্ন'], ['closed', 'বাতিল/রিজেক্ট/মেয়াদ শেষ'], ['all', 'সব অবস্থা']], 'status', 'অবস্থা');
+    } else {
+      mk([['live', 'খোলা'], ['booked', 'হিরো বাছাই হয়েছে'], ['closed', 'বন্ধ/মেয়াদ শেষ'], ['all', 'সব']], 'status', 'অবস্থা');
+    }
+    mk([['1', 'আজ'], ['7', '৭ দিন'], ['30', '৩০ দিন'], ['all', '৯০ দিন']], 'days', 'সময়');
+    return f;
+  }
+  function statBox(box) {
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const t = bookings.filter((b) => new Date(b.created_at) >= today);
+    const s = el('div', 'kh-adm-stats');
+    [['আজ নতুন', t.length], ['চলমান', bookings.filter((b) => LIVE.includes(b.status)).length], ['আজ সম্পন্ন', bookings.filter((b) => b.status === 'completed' && b.completed_at && new Date(b.completed_at) >= today).length], ['সাড়াহীন ২ঘ+', bookings.filter(isLate).length]]
+      .forEach(([l, n]) => { const c = el('div', 'kh-adm-stat'); c.appendChild(el('b', null, bn(n))); c.appendChild(el('span', null, l)); s.appendChild(c); });
+    box.appendChild(s);
+  }
+  function bookingCard(b) {
+    const w = workerOf(b.worker_id);
+    const cu = b.customer || {};
+    const c = el('article', 'kh-adm-card');
+    const top = el('button', 'kh-adm-top');
+    top.type = 'button';
+    const bodyId = 'khabk-' + b.id;
+    top.setAttribute('aria-controls', bodyId);
+    top.setAttribute('aria-expanded', String(open.has(b.id)));
+    const t = el('span', 'kh-adm-t');
+    const nm = el('span', 'kh-adm-name', '#' + bn(b.booking_no) + ' · ' + (w.display_name || 'হিরো') + ' → ' + (cu.full_name || 'কাস্টমার'));
+    const m = statusMeta(b.status, 'worker');
+    nm.appendChild(el('span', 'kh-adm-st ' + (isLate(b) ? 'late' : m.tone), isLate(b) ? 'সাড়া নেই ' + agoLabel(b.created_at) : (b.status === 'requested' ? 'অপেক্ষায়' : m.label)));
+    t.appendChild(nm);
+    t.appendChild(el('span', 'kh-adm-line', b.description));
+    t.appendChild(el('span', 'kh-adm-line', [whenText(b), qtyText(b), '৳' + bn(b.est_total), b.source === 'request' ? 'রিকোয়েস্ট থেকে' : 'সরাসরি'].filter(Boolean).join(' · ')));
+    const arr = el('span', 'kh-adm-arrow', open.has(b.id) ? '▴' : '▾');
+    top.append(t, arr);
+    c.appendChild(top);
+    const body = el('div', 'kh-adm-body');
+    body.id = bodyId;
+    body.hidden = !open.has(b.id);
+    top.addEventListener('click', () => { const o = body.hidden; body.hidden = !o; top.setAttribute('aria-expanded', String(o)); arr.textContent = o ? '▴' : '▾'; if (o) open.add(b.id); else open.delete(b.id); });
+    const dl = el('dl', 'kh-adm-kv');
+    const kv = (k, v) => { if (!v) return; dl.appendChild(el('dt', null, k)); const dd = el('dd'); if (v instanceof Node) dd.appendChild(v); else dd.textContent = v; dl.appendChild(dd); };
+    kv('হিরো', w.display_name || '');
+    if (w.phone) kv('হিরোর ফোন', tel(w.phone));
+    kv('কাস্টমার', cu.full_name || '');
+    if (b.customer_phone) kv('কাস্টমারের ফোন', tel(b.customer_phone));
+    kv('ঠিকানা', [b.address, b.unionName, b.upazila].filter(Boolean).join(', '));
+    if (b.lat != null && b.lng != null) { const a = el('a', null, 'ম্যাপে দেখুন'); a.href = 'https://www.google.com/maps?q=' + encodeURIComponent(b.lat + ',' + b.lng); a.target = '_blank'; a.rel = 'noopener'; kv('পিন', a); }
+    kv('কাজ', b.description);
+    kv('রেট', '৳' + bn(b.rate) + ' · ' + qtyText(b) + ' · আনুমানিক ৳' + bn(b.est_total));
+    kv('বুকিং হয়েছে', dayLabel(b.created_at) + ' (' + agoLabel(b.created_at) + ')');
+    if (b.responded_at) kv('সাড়া', agoLabel(b.responded_at));
+    if (b.started_at) kv('কাজ শুরু', agoLabel(b.started_at));
+    if (b.completed_at) kv('সম্পন্ন', agoLabel(b.completed_at));
+    if (b.cancelled_at) kv('বাতিল', agoLabel(b.cancelled_at) + ' · ' + (b.cancelled_by === 'customer' ? 'কাস্টমার' : b.cancelled_by === 'worker' ? 'হিরো' : 'অ্যাডমিন') + (b.cancel_reason ? ' · ' + b.cancel_reason : ''));
+    if (b.reject_reason) kv('রিজেক্টের কারণ', b.reject_reason);
+    if (b.review) kv('রিভিউ', starText(b.review.rating) + (b.review.comment ? ' — ' + b.review.comment : ''));
+    body.appendChild(dl);
+    if (b.msgCount) {
+      const ch = el('button', 'kh-adm-btn navy', 'চ্যাট দেখুন (' + bn(b.msgCount) + ')');
+      ch.type = 'button';
+      ch.addEventListener('click', () => openChat(b.id, '#' + bn(b.booking_no) + ' · ' + (w.display_name || '') + ' ↔ ' + (cu.full_name || 'কাস্টমার')));
+      const acts = el('div', 'kh-adm-acts');
+      acts.appendChild(ch);
+      body.appendChild(acts);
+    }
+    c.appendChild(body);
+    return c;
+  }
+  function requestCard(r) {
+    const c = el('article', 'kh-adm-card');
+    const b = el('div', 'kh-adm-body');
+    b.style.borderTop = '0';
+    const expired = r.status === 'open' && new Date(r.expires_at) <= new Date();
+    const st2 = r.status === 'booked' ? ['done', 'হিরো বাছাই হয়েছে'] : r.status === 'open' && !expired ? ['wait', 'খোলা'] : ['off', expired || r.status === 'expired' ? 'মেয়াদ শেষ' : 'বন্ধ'];
+    const head = el('div', 'kh-adm-name', '#' + bn(r.request_no) + ' · ' + r.catNames);
+    head.style.paddingTop = '12px';
+    head.appendChild(el('span', 'kh-adm-st ' + st2[0], st2[1]));
+    b.appendChild(head);
+    const dl = el('dl', 'kh-adm-kv');
+    const kv = (k, v) => { if (!v) return; dl.appendChild(el('dt', null, k)); const dd = el('dd'); if (v instanceof Node) dd.appendChild(v); else dd.textContent = v; dl.appendChild(dd); };
+    kv('কাস্টমার', (r.customer && r.customer.full_name) || '');
+    if (r.customer_phone) kv('ফোন', tel(r.customer_phone));
+    kv('কাজ', r.description);
+    kv('কখন', r.asap ? 'যত দ্রুত সম্ভব' : whenText(r));
+    kv('এলাকা', [r.unionName, r.upazila].filter(Boolean).join(', '));
+    kv('দেওয়া হয়েছে', agoLabel(r.created_at));
+    b.appendChild(dl);
+    const offers = r.offers || [];
+    b.appendChild(el('p', 'kh-adm-h', offers.length ? 'অফার (' + bn(offers.length) + ')' : 'কোনো অফার আসেনি'));
+    offers.forEach((o) => {
+      const row = el('div', 'kh-adm-offer');
+      const ow = workerOf(o.worker_id);
+      row.appendChild(el('span', null, (ow.display_name || 'হিরো') + (o.note ? ' — ' + o.note : '')));
+      row.appendChild(el('b', null, '৳' + bn(o.amount) + (o.unit === 'hour' ? '/ঘণ্টা' : o.unit === 'day' ? '/দিন' : ' পুরো কাজ') + ' · ' + ({ active: 'সক্রিয়', withdrawn: 'তুলে নিয়েছেন', accepted: 'গৃহীত', closed: 'বন্ধ' }[o.status] || o.status)));
+      b.appendChild(row);
+    });
+    c.appendChild(b);
+    return c;
+  }
+  function renderMonitor(box) {
+    if (st.tab === 'bookings') statBox(box);
+    box.appendChild(filterBar());
+    const q = st.q;
+    if (st.tab === 'bookings') {
+      const list = bookings.filter((b) => statusOk(b.status) && inDays(b.created_at)
+        && (!q || [String(b.booking_no), b.customer_phone, (b.customer || {}).full_name, workerOf(b.worker_id).display_name, workerOf(b.worker_id).phone, b.description].some((v) => String(v || '').toLowerCase().includes(q))));
+      list.sort((a, c) => (isLate(c) - isLate(a)) || (new Date(c.created_at) - new Date(a.created_at)));
+      if (!list.length) { box.appendChild(el('div', 'kh-adm-empty', 'এই ফিল্টারে কোনো বুকিং নেই।')); return; }
+      list.forEach((b) => box.appendChild(bookingCard(b)));
+    } else {
+      const now = new Date();
+      const list = requests.filter((r) => {
+        const live = r.status === 'open' && new Date(r.expires_at) > now;
+        const ok = mon.status === 'all' || (mon.status === 'live' ? live : mon.status === 'booked' ? r.status === 'booked' : (!live && r.status !== 'booked'));
+        return ok && inDays(r.created_at) && (!q || [String(r.request_no), r.customer_phone, (r.customer || {}).full_name, r.description, r.catNames].some((v) => String(v || '').toLowerCase().includes(q)));
+      });
+      if (!list.length) { box.appendChild(el('div', 'kh-adm-empty', 'এই ফিল্টারে কোনো রিকোয়েস্ট নেই।')); return; }
+      list.forEach((r) => box.appendChild(requestCard(r)));
+    }
+  }
+
   function render() {
     renderTabs();
     const box = $('khaList');
     box.textContent = '';
+    if (st.tab === 'bookings' || st.tab === 'requests') { renderMonitor(box); return; }
     if (st.tab === 'reports') {
       const q = st.q;
       const list = reports.filter((r) => !q || [r.customer_name, r.worker_name, r.customer_phone, r.worker_phone, String(r.booking_no)].some((v) => String(v || '').toLowerCase().includes(q)));
@@ -392,6 +563,38 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     list.forEach((w) => box.appendChild(card(w)));
   }
 
+  async function loadMonitor() {
+    const since = new Date(Date.now() - 90 * 86400000).toISOString();
+    const [bk, rq] = await Promise.all([
+      supabase.from('kh_bookings').select('*').gte('created_at', since).order('created_at', { ascending: false }).limit(500),
+      supabase.from('kh_requests').select('*').gte('created_at', since).order('created_at', { ascending: false }).limit(300),
+    ]);
+    const bRows = bk.data || [];
+    const rRows = rq.data || [];
+    const bIds = bRows.map((b) => b.id);
+    const rIds = rRows.map((r) => r.id);
+    const custIds = [...new Set(bRows.map((b) => b.customer_id).concat(rRows.map((r) => r.customer_id)))];
+    const unionIds = [...new Set(bRows.map((b) => b.union_id).concat(rRows.map((r) => r.union_id)).filter(Boolean))];
+    const [pr, rv, msg, of, ar, ct] = await Promise.all([
+      custIds.length ? supabase.from('profiles').select('id, full_name').in('id', custIds) : Promise.resolve({ data: [] }),
+      bIds.length ? supabase.from('kh_reviews').select('booking_id, rating, comment').in('booking_id', bIds) : Promise.resolve({ data: [] }),
+      bIds.length ? supabase.from('kh_booking_messages').select('booking_id').in('booking_id', bIds) : Promise.resolve({ data: [] }),
+      rIds.length ? supabase.from('kh_offers').select('request_id, worker_id, unit, amount, note, status, created_at').in('request_id', rIds).order('amount') : Promise.resolve({ data: [] }),
+      unionIds.length ? supabase.from('local_areas').select('id, name_bn').in('id', unionIds) : Promise.resolve({ data: [] }),
+      supabase.from('kh_categories').select('id, name_bn'),
+    ]);
+    const pMap = new Map((pr.data || []).map((p) => [p.id, p]));
+    const rvMap = new Map((rv.data || []).map((r) => [r.booking_id, r]));
+    const mCount = {};
+    (msg.data || []).forEach((m) => { mCount[m.booking_id] = (mCount[m.booking_id] || 0) + 1; });
+    const aMap = new Map((ar.data || []).map((a) => [a.id, a.name_bn]));
+    const cMap = new Map((ct.data || []).map((c) => [c.id, c.name_bn]));
+    const oBy = {};
+    (of.data || []).forEach((o) => { (oBy[o.request_id] = oBy[o.request_id] || []).push(o); });
+    bookings = bRows.map((b) => ({ ...b, customer: pMap.get(b.customer_id), review: rvMap.get(b.id), msgCount: mCount[b.id] || 0, unionName: aMap.get(b.union_id) || '' }));
+    requests = rRows.map((r) => ({ ...r, customer: pMap.get(r.customer_id), offers: oBy[r.id] || [], unionName: aMap.get(r.union_id) || '', catNames: (r.category_ids || []).map((id) => cMap.get(id)).filter(Boolean).join(', ') }));
+  }
+
   async function load() {
     if (!workers.length) $('khaList').innerHTML = window.SFSkeleton ? window.SFSkeleton.html('row', 4) : '';
     const [wr, cr, rr] = await Promise.all([
@@ -400,6 +603,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       supabase.rpc('kh_admin_reports'),
     ]);
     reports = Array.isArray(rr.data) ? rr.data : [];
+    await loadMonitor();
     if (wr.error || cr.error) {
       $('khaList').textContent = '';
       $('khaList').appendChild(el('div', 'kh-adm-empty', 'লোড করা যায়নি।'));
