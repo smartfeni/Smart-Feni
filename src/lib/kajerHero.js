@@ -1,0 +1,239 @@
+// path: src/lib/kajerHero.js
+// ============================================================
+// কাজের হিরো — মেইন অ্যাপ ও Pro-র শেয়ার্ড অংশ
+//   • লেখা/সংখ্যা হেল্পার (bn, তারিখ, সময়, অবস্থার নাম)
+//   • কল / WhatsApp লিংক
+//   • বুকিংয়ের চ্যাট শিট (RPC kh_get_messages / kh_send_message; খোলা থাকলে প্রতি ৫ সেকেন্ডে রিফ্রেশ)
+// সব ইউজার-লেখা textContent দিয়ে বসানো।
+// ============================================================
+import { supabase } from './supabase.js';
+
+const BN = '০১২৩৪৫৬৭৮৯';
+export const bn = (n) => String(n).replace(/\d/g, (d) => BN[d]);
+export const toEn = (s) => String(s || '').replace(/[০-৯]/g, (d) => String(BN.indexOf(d)));
+
+export function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
+}
+
+export const UNIT_BN = { hour: 'ঘণ্টা', day: 'দিন', job: 'পুরো কাজ' };
+
+export function qtyText(b) {
+  const q = Number(b.qty);
+  return bn(Number.isInteger(q) ? q : q.toFixed(1)) + ' ' + (UNIT_BN[b.unit] || '');
+}
+
+const MONTHS = ['জানু', 'ফেব্রু', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টে', 'অক্টো', 'নভে', 'ডিসে'];
+export function dateText(iso) {
+  if (!iso) return '';
+  const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number);
+  const today = new Date();
+  const t = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const diff = Math.round((new Date(y, m - 1, d) - t) / 86400000);
+  if (diff === 0) return 'আজ';
+  if (diff === 1) return 'আগামীকাল';
+  return bn(d) + ' ' + MONTHS[m - 1];
+}
+export function timeText(hhmm) {
+  if (!hhmm) return '';
+  const [h, m] = String(hhmm).split(':').map(Number);
+  const part = h < 5 ? 'রাত' : h < 12 ? 'সকাল' : h < 15 ? 'দুপুর' : h < 18 ? 'বিকেল' : h < 20 ? 'সন্ধ্যা' : 'রাত';
+  const h12 = ((h + 11) % 12) + 1;
+  return part + ' ' + bn(h12) + ':' + bn(String(m).padStart(2, '0'));
+}
+export const whenText = (b) => [dateText(b.work_date), timeText(b.work_time)].filter(Boolean).join(', ');
+
+// side: 'customer' | 'worker'
+export function statusMeta(status, side) {
+  const c = side === 'customer';
+  return ({
+    requested: { label: c ? 'হিরোর সাড়ার অপেক্ষায়' : 'নতুন রিকোয়েস্ট', tone: 'wait' },
+    accepted: { label: c ? 'হিরো গ্রহণ করেছেন' : 'গ্রহণ করেছেন', tone: 'ok' },
+    on_way: { label: c ? 'হিরো রওনা দিয়েছেন' : 'রওনা দিয়েছেন', tone: 'ok' },
+    working: { label: 'কাজ চলছে', tone: 'ok' },
+    completed: { label: 'কাজ সম্পন্ন', tone: 'done' },
+    rejected: { label: c ? 'হিরো নিতে পারেননি' : 'রিজেক্ট করেছেন', tone: 'off' },
+    cancelled: { label: 'বাতিল', tone: 'off' },
+    expired: { label: 'মেয়াদ শেষ', tone: 'off' },
+  })[status] || { label: status, tone: 'off' };
+}
+export const isLive = (s) => ['requested', 'accepted', 'on_way', 'working'].includes(s);
+
+export function telHref(phone) { return 'tel:' + String(phone || '').replace(/[^\d+]/g, ''); }
+export function waHref(phone) {
+  let p = String(phone || '').replace(/[^\d]/g, '');
+  if (p.startsWith('0')) p = '88' + p;
+  return 'https://wa.me/' + p;
+}
+
+// RPC-র বাংলা বার্তা থাকলে সেটাই, না হলে সাধারণ বার্তা
+export function errText(error, fallback = 'হয়নি, আবার চেষ্টা করুন') {
+  const m = String((error && error.message) || '');
+  return /[ঀ-৿]/.test(m) ? m : fallback;
+}
+
+export function toast(msg, type) {
+  if (typeof window.showToast === 'function') window.showToast(msg, type || 'error');
+}
+
+// ---------------- চ্যাট শিট ----------------
+let chatUi = null;
+let chatTimer = 0;
+let chatBooking = null;
+
+function injectChatCss() {
+  if (document.getElementById('khChatCss')) return;
+  const s = document.createElement('style');
+  s.id = 'khChatCss';
+  s.textContent = [
+    '.khc-bg{position:fixed;inset:0;background:rgba(27,42,74,.45);z-index:1300}',
+    '.khc{position:fixed;left:0;right:0;bottom:0;z-index:1301;max-width:640px;margin:0 auto;height:min(78vh,640px);background:#fff;border-radius:24px 24px 0 0;display:flex;flex-direction:column;font-family:"Hind Siliguri",system-ui,sans-serif;color:#1B2A4A}',
+    '.khc[hidden],.khc-bg[hidden]{display:none}',
+    '.khc-head{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid #EEF0F4}',
+    '.khc-head b{flex:1;font-size:16px;overflow-wrap:anywhere}',
+    '.khc-x{width:44px;height:44px;border:0;border-radius:12px;background:#F2F4F8;color:#1B2A4A;font-size:16px;cursor:pointer}',
+    '.khc-list{flex:1;overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:8px;background:#F8FAFC}',
+    '.khc-m{max-width:80%;padding:8px 12px;border-radius:16px;font-size:14.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;background:#fff;box-shadow:0 1px 2px rgba(27,42,74,.08);align-self:flex-start}',
+    '.khc-m.mine{align-self:flex-end;background:#FF6B35;color:#fff}',
+    '.khc-m small{display:block;font-size:11px;opacity:.75;margin-top:2px}',
+    '.khc-empty{margin:auto;text-align:center;color:#6B7488;font-size:14px;line-height:1.6;padding:20px}',
+    '.khc-form{display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));border-top:1px solid #EEF0F4}',
+    '.khc-form textarea{flex:1;min-height:46px;max-height:120px;border:1.5px solid #E3E7EE;border-radius:14px;padding:10px 12px;font:inherit;font-size:15px;resize:none;color:#1B2A4A}',
+    '.khc-form button{flex:none;min-width:64px;min-height:46px;border:0;border-radius:14px;background:#FF6B35;color:#fff;font:inherit;font-weight:700;cursor:pointer}',
+    '.khc-closed{padding:12px 14px calc(12px + env(safe-area-inset-bottom));text-align:center;font-size:13px;color:#6B7488;border-top:1px solid #EEF0F4}',
+  ].join('');
+  document.head.appendChild(s);
+}
+
+function buildChat() {
+  injectChatCss();
+  const bg = el('div', 'khc-bg');
+  bg.hidden = true;
+  const box = el('div', 'khc');
+  box.hidden = true;
+  box.setAttribute('role', 'dialog');
+  box.setAttribute('aria-modal', 'true');
+  box.setAttribute('aria-label', 'চ্যাট');
+  const head = el('div', 'khc-head');
+  const title = el('b', null, 'চ্যাট');
+  title.setAttribute('data-no-i18n', '');
+  const x = el('button', 'khc-x', '✕');
+  x.type = 'button';
+  x.setAttribute('aria-label', 'চ্যাট বন্ধ করুন');
+  head.append(title, x);
+  const list = el('div', 'khc-list');
+  list.setAttribute('aria-live', 'polite');
+  const form = el('form', 'khc-form');
+  const ta = el('textarea');
+  ta.rows = 1;
+  ta.maxLength = 1000;
+  ta.placeholder = 'মেসেজ লিখুন';
+  ta.setAttribute('aria-label', 'মেসেজ');
+  const send = el('button', null, 'পাঠান');
+  send.type = 'submit';
+  form.append(ta, send);
+  const closed = el('div', 'khc-closed', 'এই বুকিংয়ে এখন আর মেসেজ পাঠানো যাবে না।');
+  box.append(head, list, form, closed);
+  document.body.append(bg, box);
+  const close = () => { bg.hidden = true; box.hidden = true; clearInterval(chatTimer); chatBooking = null; };
+  x.addEventListener('click', close);
+  bg.addEventListener('click', close);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !box.hidden) close(); });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = ta.value.trim();
+    if (!msg || !chatBooking) return;
+    send.disabled = true;
+    const { error } = await supabase.rpc('kh_send_message', { p_booking_id: chatBooking, p_message: msg });
+    send.disabled = false;
+    if (error) { toast(errText(error, 'মেসেজ যায়নি, আবার চেষ্টা করুন')); return; }
+    ta.value = '';
+    loadChat(true);
+  });
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } });
+  chatUi = { bg, box, title, list, form, ta, closed, close };
+}
+
+let lastCount = -1;
+async function loadChat(scroll) {
+  if (!chatBooking || !chatUi) return;
+  const { data, error } = await supabase.rpc('kh_get_messages', { p_booking_id: chatBooking });
+  if (error || !data) return;
+  const msgs = data.messages || [];
+  chatUi.form.hidden = !data.can_send;
+  chatUi.closed.hidden = !!data.can_send;
+  if (msgs.length === lastCount && !scroll) return;
+  lastCount = msgs.length;
+  const list = chatUi.list;
+  list.textContent = '';
+  if (!msgs.length) {
+    list.appendChild(el('div', 'khc-empty', 'এখনো কোনো মেসেজ নেই। কাজের খুঁটিনাটি, সময় বা ঠিকানা নিয়ে এখানে কথা বলে নিন।'));
+  }
+  msgs.forEach((m) => {
+    const b = el('div', 'khc-m' + (m.mine ? ' mine' : ''));
+    b.setAttribute('data-no-i18n', '');
+    b.appendChild(document.createTextNode(m.message));
+    const t = new Date(m.created_at);
+    b.appendChild(el('small', null, timeText(String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0'))));
+    list.appendChild(b);
+  });
+  list.scrollTop = list.scrollHeight;
+}
+
+// bookingId, title (যেমন হিরো/কাস্টমারের নাম)
+export function openChat(bookingId, title) {
+  if (!chatUi) buildChat();
+  chatBooking = bookingId;
+  lastCount = -1;
+  chatUi.title.textContent = title || 'চ্যাট';
+  chatUi.list.textContent = '';
+  chatUi.bg.hidden = false;
+  chatUi.box.hidden = false;
+  loadChat(true);
+  clearInterval(chatTimer);
+  chatTimer = setInterval(() => { if (document.visibilityState === 'visible') loadChat(false); }, 5000);
+  setTimeout(() => chatUi.ta.focus(), 50);
+}
+
+// কারণ লেখার ছোট প্রম্পট (নেটিভ prompt নয়, কারণ Android WebView-এ কাজ করে না নির্ভরযোগ্যভাবে)
+export function askReason(title, placeholder, confirmText) {
+  return new Promise((resolve) => {
+    injectChatCss();
+    const bg = el('div', 'khc-bg');
+    const box = el('div', 'khc');
+    box.style.height = 'auto';
+    box.setAttribute('role', 'dialog');
+    box.setAttribute('aria-modal', 'true');
+    const head = el('div', 'khc-head');
+    head.appendChild(el('b', null, title));
+    const x = el('button', 'khc-x', '✕');
+    x.type = 'button';
+    x.setAttribute('aria-label', 'বন্ধ করুন');
+    head.appendChild(x);
+    const form = el('form', 'khc-form');
+    form.style.flexDirection = 'column';
+    const ta = el('textarea');
+    ta.rows = 3;
+    ta.maxLength = 200;
+    ta.placeholder = placeholder || 'কারণ লিখুন';
+    ta.setAttribute('aria-label', 'কারণ');
+    const go = el('button', null, confirmText || 'নিশ্চিত করুন');
+    go.type = 'submit';
+    form.append(ta, go);
+    box.append(head, form);
+    document.body.append(bg, box);
+    const done = (v) => { bg.remove(); box.remove(); resolve(v); };
+    x.addEventListener('click', () => done(null));
+    bg.addEventListener('click', () => done(null));
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const v = ta.value.trim();
+      if (!v) { toast('কারণ লিখুন', 'warning'); ta.focus(); return; }
+      done(v);
+    });
+    setTimeout(() => ta.focus(), 50);
+  });
+}

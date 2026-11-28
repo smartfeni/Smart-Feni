@@ -2,7 +2,7 @@
 // ============================================================
 // Smart Feni Pro — রোল লোড ও মনে রাখা
 // উৎস: RPC get_my_pro_roles() (সার্ভার-সাইড auth.uid(); UI শুধু রাউটিং, আসল সুরক্ষা RLS/RPC)
-// রোল: rider | instant_shop | shop | club | clinic
+// রোল: rider | instant_shop | shop | club | clinic | local_driver | kajer_hero
 // শেষ ব্যবহৃত রোল localStorage-এ (try/catch)
 // ============================================================
 
@@ -17,6 +17,7 @@ export const ROLE_META = {
   club: { label: 'ক্লাব', sub: 'ক্লাব ম্যানেজমেন্ট', icon: 'fa-people-group', href: '/pro/club' },
   clinic: { label: 'ক্লিনিক', sub: 'সিরিয়াল ও ডাক্তার', icon: 'fa-hospital', href: '/pro/clinic' },
   local_driver: { label: 'লোকাল রাইড', sub: 'সিএনজি/অটো/গাড়ির রিকোয়েস্ট', icon: 'fa-van-shuttle', href: '/pro/local-ride' },
+  kajer_hero: { label: 'কাজের হিরো', sub: 'বুকিং ও কাজ', icon: 'fa-screwdriver-wrench', href: '/pro/kajer-hero' },
 };
 
 export async function getMyProRoles() {
