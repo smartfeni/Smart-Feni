@@ -1,0 +1,394 @@
+---
+// ============================================================
+// /console/kajer-hero — কাজের হিরো (গিগ ওয়ার্কার) আবেদন যাচাই ও তালিকা
+// প্ল্যান: Project doc claude/KAJER_HERO_PLAN.md (ধাপ ২)
+// ডাটা: kh_workers + kh_worker_skills + kh_categories + kh_worker_docs + local_areas
+//   NID: প্রাইভেট bucket kh-docs → ১ ঘণ্টার signed URL; কাজের ছবি: পাবলিক bucket rider-photos (path)
+// অ্যাকশন (RPC, kajer_hero.manage):
+//   kh_admin_review(p_worker_id, p_action approve|reject|suspend|unsuspend, p_reason, p_verified)
+//   kh_admin_map_skill(p_skill_id, p_category_id | p_new_name_bn) — "অন্যান্য" স্কিল মেলানো
+// "অন্যান্য" স্কিল না মেলালে অনুমোদন হয় না (RPC আটকায়)।
+// সব লেখা textContent দিয়ে।
+// ============================================================
+export const prerender = false;
+import ConsoleShell from '../../components/console/ConsoleShell.astro';
+---
+
+<ConsoleShell title="কাজের হিরো" active="menu">
+  <div class="cs-pad cm-page kh-adm">
+    <div>
+      <h1 class="cs-h cm-title">কাজের হিরো</h1>
+      <p class="cs-muted kh-adm-sub" id="khaSub">দক্ষ কারিগরদের আবেদন ও তালিকা</p>
+    </div>
+    <div class="kh-adm-empty kh-adm-deny" id="khaDeny" hidden>এই পেজ দেখার অনুমতি নেই।</div>
+    <div class="kh-adm-main" id="khaMain" hidden>
+      <div class="kh-adm-tabs" id="khaTabs" role="tablist" aria-label="হিরোর অবস্থা"></div>
+      <input type="search" class="kh-adm-q" id="khaQ" placeholder="নাম, ফোন, স্কিল বা এলাকা" aria-label="হিরো খুঁজুন" />
+      <div class="kh-adm-list" id="khaList"></div>
+    </div>
+  </div>
+</ConsoleShell>
+
+<style is:global>
+  .kh-adm-sub { margin: 2px 0 0; }
+  .kh-adm-main { display: flex; flex-direction: column; gap: 10px; }
+  .kh-adm-tabs { display: grid; grid-template-columns: repeat(4, 1fr); background: #EFEBE5; border-radius: 14px; padding: 4px; gap: 4px; }
+  .kh-adm-tabs button { height: 42px; border: 0; border-radius: 11px; background: transparent; font: inherit; font-size: 13px; font-weight: 600; color: #3D4A60; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 0 4px; }
+  .kh-adm-tabs button[aria-selected="true"] { background: #fff; color: #1B2A4A; box-shadow: 0 1px 2px rgba(27,42,74,.12); }
+  .kh-adm-tabs i { font-style: normal; font-size: 11.5px; min-width: 20px; height: 20px; line-height: 20px; border-radius: 999px; background: #DCD6CD; padding: 0 6px; box-sizing: border-box; }
+  .kh-adm-tabs i.hot { background: #C2410C; color: #fff; }
+  .kh-adm-q { width: 100%; box-sizing: border-box; height: 44px; border-radius: 12px; border: 1px solid #E7E2DA; background: #fff; padding: 0 14px; font: inherit; font-size: 15px; color: #1B2A4A; }
+  .kh-adm-list { display: flex; flex-direction: column; gap: 10px; }
+  .kh-adm-card { background: #fff; border: 1px solid #E7E2DA; border-radius: 16px; overflow: hidden; }
+  .kh-adm-top { display: flex; gap: 12px; align-items: center; width: 100%; padding: 12px 14px; background: none; border: 0; font: inherit; color: #1B2A4A; text-align: left; cursor: pointer; }
+  .kh-adm-pic { width: 52px; height: 52px; flex: none; border-radius: 50%; background: #EFEBE5 center/cover no-repeat; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 19px; color: #5F6B7E; }
+  .kh-adm-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  .kh-adm-name { font-weight: 700; font-size: 15px; overflow-wrap: anywhere; display: flex; align-items: center; gap: 6px; }
+  .kh-adm-flag { font-size: 11px; font-weight: 700; color: #9A3412; background: #FFEDD5; border-radius: 999px; padding: 1px 8px; }
+  .kh-adm-line { font-size: 12.5px; color: #5F6B7E; overflow-wrap: anywhere; }
+  .kh-adm-arrow { color: #5F6B7E; font-size: 13px; font-weight: 600; }
+  .kh-adm-body { padding: 0 14px 14px; display: flex; flex-direction: column; gap: 12px; border-top: 1px solid #EFEBE5; }
+  .kh-adm-body[hidden] { display: none; }
+  .kh-adm-kv { display: grid; grid-template-columns: max-content 1fr; gap: 8px 14px; font-size: 14px; margin: 12px 0 0; }
+  .kh-adm-kv dt { color: #5F6B7E; }
+  .kh-adm-kv dd { margin: 0; overflow-wrap: anywhere; }
+  .kh-adm-kv a { color: #1B2A4A; font-weight: 600; }
+  .kh-adm-h { margin: 4px 0 0; font-size: 13px; font-weight: 700; color: #3D4A60; }
+  .kh-adm-docs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .kh-adm-doc { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #5F6B7E; }
+  .kh-adm-doc button { height: 96px; border-radius: 12px; border: 1px solid #E7E2DA; background: #F7F5F2 center/cover no-repeat; cursor: pointer; padding: 0; color: #9AA3B2; font: inherit; font-size: 12px; }
+  .kh-adm-doc button:disabled { cursor: default; }
+  .kh-adm-skill { display: flex; flex-direction: column; gap: 8px; background: #FFF7ED; border: 1px solid #FED7AA; border-radius: 12px; padding: 10px; }
+  .kh-adm-skill b { font-size: 14px; }
+  .kh-adm-skill select, .kh-adm-skill input, .kh-adm-rej textarea { width: 100%; box-sizing: border-box; min-height: 44px; border: 1px solid #E7E2DA; border-radius: 10px; padding: 8px 10px; font: inherit; font-size: 14.5px; background: #fff; color: #1B2A4A; }
+  .kh-adm-or { font-size: 12px; color: #5F6B7E; text-align: center; }
+  .kh-adm-reason { background: #FDF6F4; border-radius: 10px; padding: 8px 10px; font-size: 13.5px; overflow-wrap: anywhere; }
+  .kh-adm-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+  .kh-adm-btn { flex: 1 1 140px; min-height: 46px; border-radius: 12px; border: 1px solid #E7E2DA; background: #fff; color: #1B2A4A; font: inherit; font-size: 14.5px; font-weight: 600; cursor: pointer; }
+  .kh-adm-btn.ok { background: #17663F; border-color: #17663F; color: #fff; }
+  .kh-adm-btn.red { color: #B3261E; border-color: #F2B8A0; }
+  .kh-adm-btn.redfill { background: #B3261E; border-color: #B3261E; color: #fff; }
+  .kh-adm-btn.navy { background: #1B2A4A; border-color: #1B2A4A; color: #fff; }
+  .kh-adm-btn:disabled { opacity: .55; }
+  .kh-adm-rej { display: flex; flex-direction: column; gap: 8px; background: #FDF6F4; border-radius: 12px; padding: 10px; }
+  .kh-adm-rej[hidden] { display: none; }
+  .kh-adm-rej textarea { min-height: 70px; }
+  .kh-adm-empty { padding: 30px 16px; text-align: center; background: #fff; border: 1px solid #E7E2DA; border-radius: 16px; color: #5F6B7E; }
+  .kh-adm-deny { font-weight: 600; color: #1B2A4A; }
+</style>
+
+<script>
+  import { supabase } from '../../lib/supabase.js';
+  import { onConsoleReady, canOpenAdminPath, bn, dayLabel, agoLabel } from '../../lib/consoleApp.js';
+  import { publicPhoto, openPhoto } from '../../lib/consoleRiders.js';
+
+  const $ = (id) => document.getElementById(id);
+  const toast = (t, type = 'success') => window.showToast?.(t, type);
+  const TABS = [['pending', 'আবেদন'], ['approved', 'চালু'], ['rejected', 'বাতিল'], ['suspended', 'সাসপেন্ড']];
+  const params = new URLSearchParams(location.search);
+  const TAB_ALIAS = { applications: 'pending' };
+  const urlTab = TAB_ALIAS[params.get('tab')] || params.get('tab');
+  const st = { tab: TABS.some(([k]) => k === urlTab) ? urlTab : 'pending', q: '' };
+  let workers = [];
+  let cats = [];
+  let canManage = false;
+  const open = new Set();
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  function report(action, title, message) {
+    try { window.SFReportError?.({ kind: 'api_fail', action, title, message }); } catch (e) { /* চুপ */ }
+  }
+  async function signed(path) {
+    if (!path) return null;
+    const { data, error } = await supabase.storage.from('kh-docs').createSignedUrl(path, 3600);
+    return error ? null : (data && data.signedUrl) || null;
+  }
+  const workUrl = (path) => publicPhoto(supabase.storage.from('rider-photos').getPublicUrl(path).data.publicUrl);
+  const skillNames = (w) => w.skills.map((s) => (s.category_id ? (cats.find((c) => c.id === s.category_id) || {}).name_bn : s.custom_skill + ' (অন্যান্য)')).filter(Boolean);
+  const rateText = (w) => [w.rate_hour ? '৳' + bn(w.rate_hour) + '/ঘণ্টা' : '', w.rate_day ? '৳' + bn(w.rate_day) + '/দিন' : ''].filter(Boolean).join(' · ');
+  const qMatch = (w) => !st.q || [w.display_name, w.phone, w.upazila, w.unionName, skillNames(w).join(' ')].some((v) => String(v || '').toLowerCase().includes(st.q));
+
+  function renderTabs() {
+    const box = $('khaTabs');
+    box.textContent = '';
+    TABS.forEach(([k, name]) => {
+      const b = el('button');
+      b.type = 'button';
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', String(k === st.tab));
+      b.appendChild(document.createTextNode(name));
+      const n = workers.filter((w) => w.status === k).length;
+      if (n) b.appendChild(el('i', k === 'pending' ? 'hot' : null, bn(n)));
+      b.addEventListener('click', () => { st.tab = k; render(); });
+      box.appendChild(b);
+    });
+  }
+
+  function doc(parent, label, url) {
+    const d = el('div', 'kh-adm-doc');
+    d.appendChild(el('span', null, label));
+    const b = el('button');
+    b.type = 'button';
+    if (url) { b.style.backgroundImage = 'url("' + encodeURI(url) + '")'; b.setAttribute('aria-label', label + ' বড় করে দেখুন'); b.addEventListener('click', () => openPhoto(url, label)); }
+    else { b.textContent = 'দেওয়া নেই'; b.disabled = true; }
+    d.appendChild(b);
+    parent.appendChild(d);
+  }
+
+  async function review(w, action, reason, btn) {
+    btn.disabled = true;
+    const { error } = await supabase.rpc('kh_admin_review', { p_worker_id: w.id, p_action: action, p_reason: reason || null, p_verified: null });
+    if (error) {
+      btn.disabled = false;
+      const m = String(error.message || '');
+      toast(/[ঀ-৿]/.test(m) ? m : 'হয়নি, আবার চেষ্টা করুন', 'error');
+      report('console_kh_review', 'কাজের হিরো রিভিউ ব্যর্থ', m);
+      return;
+    }
+    toast({ approve: 'অনুমোদন দেওয়া হয়েছে', reject: 'বাতিল করা হয়েছে', suspend: 'সাসপেন্ড করা হয়েছে', unsuspend: 'আবার চালু করা হয়েছে' }[action]);
+    load();
+  }
+
+  async function mapSkill(s, catId, newName, btn) {
+    btn.disabled = true;
+    const { error } = await supabase.rpc('kh_admin_map_skill', { p_skill_id: s.id, p_category_id: catId || null, p_new_name_bn: newName || null, p_new_name_en: null });
+    if (error) {
+      btn.disabled = false;
+      const m = String(error.message || '');
+      toast(/[ঀ-৿]/.test(m) ? m : 'হয়নি, আবার চেষ্টা করুন', 'error');
+      report('console_kh_map_skill', 'কাজের হিরো স্কিল মেলানো ব্যর্থ', m);
+      return;
+    }
+    toast(newName ? 'নতুন ক্যাটাগরি বানিয়ে যুক্ত করা হয়েছে' : 'ক্যাটাগরির সাথে মেলানো হয়েছে');
+    load();
+  }
+
+  function skillMapper(s) {
+    const box = el('div', 'kh-adm-skill');
+    box.appendChild(el('b', null, '"অন্যান্য" স্কিল: ' + s.custom_skill + ' (' + bn(s.experience_years || 0) + ' বছর)'));
+    const sel = el('select');
+    sel.setAttribute('aria-label', 'বিদ্যমান ক্যাটাগরি বাছাই');
+    const o0 = el('option', null, 'বিদ্যমান ক্যাটাগরির সাথে মেলান…');
+    o0.value = '';
+    sel.appendChild(o0);
+    cats.forEach((c) => { const o = el('option', null, c.name_bn); o.value = c.id; sel.appendChild(o); });
+    const or = el('div', 'kh-adm-or', 'অথবা');
+    const inp = el('input');
+    inp.maxLength = 60;
+    inp.placeholder = 'নতুন ক্যাটাগরির নাম (যেমন: ' + s.custom_skill + ')';
+    inp.setAttribute('aria-label', 'নতুন ক্যাটাগরির নাম');
+    const go = el('button', 'kh-adm-btn navy', 'স্কিল ঠিক করুন');
+    go.type = 'button';
+    go.addEventListener('click', () => {
+      const catId = sel.value;
+      const name = inp.value.trim();
+      if (!catId && !name) { toast('একটি ক্যাটাগরি বাছাই করুন বা নতুন নাম দিন', 'warning'); return; }
+      if (catId && name) { toast('যেকোনো একটি দিন: বিদ্যমান ক্যাটাগরি অথবা নতুন নাম', 'warning'); return; }
+      mapSkill(s, catId, name, go);
+    });
+    box.append(sel, or, inp, go);
+    return box;
+  }
+
+  function reasonBox(placeholder, confirmText, onGo) {
+    const rej = el('div', 'kh-adm-rej');
+    rej.hidden = true;
+    const ta = el('textarea');
+    ta.maxLength = 200;
+    ta.placeholder = placeholder;
+    ta.setAttribute('aria-label', 'কারণ');
+    const go = el('button', 'kh-adm-btn redfill', confirmText);
+    go.type = 'button';
+    go.addEventListener('click', () => {
+      const why = ta.value.trim();
+      if (!why) { toast('কারণ লিখুন', 'warning'); ta.focus(); return; }
+      onGo(why, go);
+    });
+    rej.append(ta, go);
+    return { rej, ta };
+  }
+
+  function card(w) {
+    const c = el('article', 'kh-adm-card');
+    const top = el('button', 'kh-adm-top');
+    top.type = 'button';
+    const bodyId = 'khab-' + w.id;
+    top.setAttribute('aria-controls', bodyId);
+    top.setAttribute('aria-expanded', String(open.has(w.id)));
+    const pic = el('span', 'kh-adm-pic');
+    const own = publicPhoto(w.photo_url);
+    if (own) pic.style.backgroundImage = 'url("' + encodeURI(own) + '")';
+    else pic.textContent = String(w.display_name || '?').trim().charAt(0);
+    top.appendChild(pic);
+    const t = el('span', 'kh-adm-t');
+    const nm = el('span', 'kh-adm-name', w.display_name || 'নাম নেই');
+    if (w.pendingSkills.length) nm.appendChild(el('span', 'kh-adm-flag', 'স্কিল মেলাতে হবে'));
+    if (w.status === 'approved' && !w.card_on) nm.appendChild(el('span', 'kh-adm-flag', 'কার্ড বন্ধ'));
+    t.appendChild(nm);
+    t.appendChild(el('span', 'kh-adm-line', skillNames(w).join(', ')));
+    t.appendChild(el('span', 'kh-adm-line', [rateText(w), w.unionName ? w.unionName + ', ' + w.upazila : w.upazila, w.status === 'pending' ? 'আবেদন ' + agoLabel(w.submitted_at) : ''].filter(Boolean).join(' · ')));
+    top.appendChild(t);
+    const arr = el('span', 'kh-adm-arrow', open.has(w.id) ? '▴' : '▾');
+    top.appendChild(arr);
+    c.appendChild(top);
+
+    const b = el('div', 'kh-adm-body');
+    b.id = bodyId;
+    b.hidden = !open.has(w.id);
+    top.addEventListener('click', () => {
+      const o = b.hidden;
+      b.hidden = !o;
+      top.setAttribute('aria-expanded', String(o));
+      arr.textContent = o ? '▴' : '▾';
+      if (o) open.add(w.id); else open.delete(w.id);
+    });
+
+    const dl = el('dl', 'kh-adm-kv');
+    const kv = (k, v) => { if (!v) return; dl.appendChild(el('dt', null, k)); const dd = el('dd'); if (v instanceof Node) dd.appendChild(v); else dd.textContent = v; dl.appendChild(dd); };
+    if (w.phone) { const a = el('a', null, w.phone); a.href = 'tel:' + String(w.phone).replace(/[^\d+]/g, ''); kv('ফোন', a); }
+    kv('স্কিল', w.skills.map((s) => {
+      const n = s.category_id ? (cats.find((x) => x.id === s.category_id) || {}).name_bn : s.custom_skill + ' (অন্যান্য)';
+      return (n || '') + ' — ' + (s.experience_years ? bn(s.experience_years) + ' বছর' : '১ বছরের কম');
+    }).join(', '));
+    kv('রেট', rateText(w) + (w.min_charge ? ' · ন্যূনতম ৳' + bn(w.min_charge) : ''));
+    kv('এলাকা', [w.unionName, w.upazila].filter(Boolean).join(', '));
+    if (w.lat != null && w.lng != null) {
+      const a = el('a', null, 'ম্যাপে দেখুন');
+      a.href = 'https://www.google.com/maps?q=' + encodeURIComponent(w.lat + ',' + w.lng);
+      a.target = '_blank';
+      a.rel = 'noopener';
+      kv('পিন', a);
+    }
+    kv('নিজের কথা', w.bio);
+    kv('আবেদন', w.submitted_at ? dayLabel(w.submitted_at) : '');
+    if (w.reviewed_at) kv('যাচাই', dayLabel(w.reviewed_at));
+    if (w.status === 'approved') kv('কাজ', bn(w.jobs_done || 0) + 'টি · রেটিং ' + (w.review_count ? bn(Number(w.avg_rating).toFixed(1)) + ' (' + bn(w.review_count) + ')' : 'এখনো নেই'));
+    b.appendChild(dl);
+
+    b.appendChild(el('p', 'kh-adm-h', 'ছবি ও NID'));
+    const docs = el('div', 'kh-adm-docs');
+    doc(docs, 'নিজের ছবি', own);
+    doc(docs, 'NID সামনে', w.nidF);
+    doc(docs, 'NID পেছনে', w.nidB);
+    b.appendChild(docs);
+    if (w.works.length) {
+      b.appendChild(el('p', 'kh-adm-h', 'কাজের ছবি'));
+      const wd = el('div', 'kh-adm-docs');
+      w.works.forEach((u, i) => doc(wd, 'ছবি ' + bn(i + 1), u));
+      b.appendChild(wd);
+    }
+    if (w.rejection_reason && w.status !== 'approved') b.appendChild(el('div', 'kh-adm-reason', (w.status === 'suspended' ? 'সাসপেন্ডের কারণ: ' : 'বাতিলের কারণ: ') + w.rejection_reason));
+
+    if (canManage) {
+      if (w.status === 'pending' || w.status === 'rejected') w.pendingSkills.forEach((s) => b.appendChild(skillMapper(s)));
+      const acts = el('div', 'kh-adm-acts');
+      if (w.status === 'pending') {
+        const ok = el('button', 'kh-adm-btn ok', 'অনুমোদন দিন');
+        ok.type = 'button';
+        if (w.pendingSkills.length) { ok.disabled = true; ok.title = 'আগে "অন্যান্য" স্কিল মেলান'; }
+        ok.addEventListener('click', () => {
+          if (!window.confirm((w.display_name || 'এই হিরো') + '-কে অনুমোদন দেবেন? NID দেখে নিশ্চিত হয়েছেন তো? কার্ডে ভেরিফায়েড চিহ্ন বসবে।')) return;
+          review(w, 'approve', null, ok);
+        });
+        const no = el('button', 'kh-adm-btn red', 'বাতিল করুন');
+        no.type = 'button';
+        const r = reasonBox('কারণ লিখুন (হিরো দেখবেন, যেমন: NID-এর ছবি অস্পষ্ট)', 'নিশ্চিত, বাতিল করুন', (why, go) => review(w, 'reject', why, go));
+        no.addEventListener('click', () => { r.rej.hidden = !r.rej.hidden; if (!r.rej.hidden) r.ta.focus(); });
+        acts.append(ok, no);
+        b.append(acts, r.rej);
+      } else if (w.status === 'approved') {
+        const sus = el('button', 'kh-adm-btn red', 'সাসপেন্ড করুন');
+        sus.type = 'button';
+        const r = reasonBox('সাসপেন্ডের কারণ (হিরো দেখবেন)', 'নিশ্চিত, সাসপেন্ড করুন', (why, go) => review(w, 'suspend', why, go));
+        sus.addEventListener('click', () => { r.rej.hidden = !r.rej.hidden; if (!r.rej.hidden) r.ta.focus(); });
+        acts.appendChild(sus);
+        b.append(acts, r.rej);
+      } else if (w.status === 'suspended') {
+        const on = el('button', 'kh-adm-btn ok', 'আবার চালু করুন');
+        on.type = 'button';
+        on.addEventListener('click', () => {
+          if (!window.confirm((w.display_name || 'এই হিরো') + '-এর কার্ড আবার চালু করবেন?')) return;
+          review(w, 'unsuspend', null, on);
+        });
+        acts.appendChild(on);
+        b.appendChild(acts);
+      }
+    }
+    c.appendChild(b);
+    return c;
+  }
+
+  function render() {
+    renderTabs();
+    const box = $('khaList');
+    box.textContent = '';
+    const list = workers.filter((w) => w.status === st.tab && qMatch(w));
+    if (!list.length) {
+      box.appendChild(el('div', 'kh-adm-empty', st.q ? 'কাউকে পাওয়া যায়নি।' : st.tab === 'pending' ? 'যাচাইয়ের অপেক্ষায় কোনো আবেদন নেই।' : 'এখানে কেউ নেই।'));
+      return;
+    }
+    list.forEach((w) => box.appendChild(card(w)));
+  }
+
+  async function load() {
+    if (!workers.length) $('khaList').innerHTML = window.SFSkeleton ? window.SFSkeleton.html('row', 4) : '';
+    const [wr, cr] = await Promise.all([
+      supabase.from('kh_workers').select('*').order('submitted_at', { ascending: false }),
+      supabase.from('kh_categories').select('id, name_bn, is_active, sort_order').order('sort_order'),
+    ]);
+    if (wr.error || cr.error) {
+      $('khaList').textContent = '';
+      $('khaList').appendChild(el('div', 'kh-adm-empty', 'লোড করা যায়নি।'));
+      report('console_kh_load', 'কাজের হিরো তালিকা লোড ব্যর্থ', (wr.error || cr.error).message);
+      return;
+    }
+    cats = cr.data || [];
+    const rows = wr.data || [];
+    const ids = rows.map((w) => w.id);
+    const unionIds = [...new Set(rows.map((w) => w.union_id).filter(Boolean))];
+    const [sk, dc, ar] = await Promise.all([
+      ids.length ? supabase.from('kh_worker_skills').select('id, worker_id, category_id, custom_skill, experience_years, status').in('worker_id', ids) : Promise.resolve({ data: [] }),
+      ids.length ? supabase.from('kh_worker_docs').select('worker_id, kind, storage_path, created_at').in('worker_id', ids).order('created_at') : Promise.resolve({ data: [] }),
+      unionIds.length ? supabase.from('local_areas').select('id, name_bn').in('id', unionIds) : Promise.resolve({ data: [] }),
+    ]);
+    const areaMap = new Map((ar.data || []).map((a) => [a.id, a.name_bn]));
+    const skBy = new Map();
+    (sk.data || []).forEach((s) => { if (!skBy.has(s.worker_id)) skBy.set(s.worker_id, []); skBy.get(s.worker_id).push(s); });
+    const docBy = new Map();
+    (dc.data || []).forEach((d) => { if (!docBy.has(d.worker_id)) docBy.set(d.worker_id, []); docBy.get(d.worker_id).push(d); });
+
+    workers = await Promise.all(rows.map(async (w) => {
+      const docs = docBy.get(w.id) || [];
+      const skills = skBy.get(w.id) || [];
+      const nf = docs.find((d) => d.kind === 'nid_front');
+      const nb = docs.find((d) => d.kind === 'nid_back');
+      return {
+        ...w,
+        skills,
+        pendingSkills: skills.filter((s) => s.status === 'pending'),
+        unionName: areaMap.get(w.union_id) || '',
+        nidF: nf ? await signed(nf.storage_path) : null,
+        nidB: nb ? await signed(nb.storage_path) : null,
+        works: docs.filter((d) => d.kind === 'work_photo').map((d) => workUrl(d.storage_path)).filter(Boolean),
+      };
+    }));
+    const ok = workers.filter((w) => w.status === 'approved');
+    $('khaSub').textContent = bn(ok.length) + ' জন চালু · ' + bn(ok.filter((w) => w.card_on).length) + ' জনের কার্ড খোলা · ' + bn(workers.filter((w) => w.status === 'pending').length) + 'টি আবেদন অপেক্ষায়';
+    render();
+  }
+
+  onConsoleReady((ctx) => {
+    if (!canOpenAdminPath('/admin/kajer-hero', ctx)) { $('khaDeny').hidden = false; return; }
+    // রোলহীন পুরনো মডারেটরের জন্য DB-র has_permission false দেয়, তাই শুধু সুপার অ্যাডমিন বা kajer_hero.manage রোল
+    canManage = !!(ctx.isSuper || (ctx.access.isStaff && ctx.access.can('kajer_hero.manage')));
+    $('khaMain').hidden = false;
+    let t = 0;
+    $('khaQ').addEventListener('input', (e) => { clearTimeout(t); t = setTimeout(() => { st.q = String(e.target.value || '').trim().toLowerCase(); render(); }, 200); });
+    load();
+  });
+</script>

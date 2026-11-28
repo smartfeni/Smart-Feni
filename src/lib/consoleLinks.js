@@ -19,6 +19,7 @@ const SIMPLE = {
   'delivery-riders': 'riders',
   'local-drivers': 'drivers',
   'local-rides': 'local-rides',
+  'kajer-hero': 'kajer-hero',
   listings: 'listings',
   'scratch-cards': 'scratch-cards',
   referrals: 'referrals',

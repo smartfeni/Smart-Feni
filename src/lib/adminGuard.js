@@ -60,6 +60,7 @@ const AREA_BY_SEGMENT = {
   'local-ride': 'local_ride',
   'local-rides': 'local_ride', // /admin/local-rides ও /console/local-rides (আগে ম্যাপে ছিল না, তাই রোলের স্টাফ ঢুকতে পারত না)
   'hisab': 'hisab',
+  'kajer-hero': 'kajer_hero', // /console/kajer-hero (কাজের হিরো আবেদন ও তালিকা)
 };
 
 // '/admin/doctors?x=1' বা '/admin/doctors/abc' → 'doctors'; অজানা পেজ → null

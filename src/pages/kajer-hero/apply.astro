@@ -1,0 +1,690 @@
+---
+// path: src/pages/kajer-hero/apply.astro
+// ============================================================
+// পেজ: /kajer-hero/apply — "কাজের হিরো" হওয়ার আবেদন (ধাপে ধাপে উইজার্ড, মেইন অ্যাপ)
+// প্ল্যান: Project doc claude/KAJER_HERO_PLAN.md (SF অনুমোদিত, ২৮ নভে ২০২৬)
+//
+// ৫ ধাপ: ১ পরিচয় (নাম, মোবাইল, নিজের ছবি*) → ২ স্কিল (১–৩টা, "অন্যান্য" হলে লেখা) →
+//        ৩ রেট (ঘণ্টা/দিন, অন্তত একটা) → ৪ এলাকা (উপজেলা + ইউনিয়ন*, ম্যাপ পিন ঐচ্ছিক) →
+//        ৫ NID (দুই পাশ*) ও কাজের ছবি (ঐচ্ছিক, সর্বোচ্চ ৪)
+// প্রতি ধাপে বাধ্যতামূলক ঘর না দিলে পরের ধাপে যাওয়া যায় না।
+// ছবি: নিজের ও কাজের ছবি → পাবলিক bucket "rider-photos" (uid/kh-...);
+//      NID → প্রাইভেট bucket "kh-docs" (uid/...)। কাজের ছবির path kh_worker_docs-এ (bucket rider-photos)।
+// সাবমিট: RPC kh_submit_application (সার্ভারে auth.uid(), সব যাচাই)।
+// অবস্থা: pending → অপেক্ষা, approved → অনুমোদিত, suspended → বন্ধ, rejected → কারণসহ আবার আবেদন।
+// ইউজার/ডিবির টেক্সট সব textContent দিয়ে বসানো।
+// ============================================================
+
+export const prerender = false;
+
+import BaseLayout from '../../components/layout/BaseLayout.astro';
+---
+
+<BaseLayout title="কাজের হিরো হোন | স্মার্ট ফেনী">
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <div class="kh-page">
+    <div class="kh-wrap">
+
+      <div class="kh-top">
+        <a href="/services/repair" class="kh-round" aria-label="পেছনে যান"><i class="fas fa-arrow-left"></i></a>
+        <div class="kh-top-t">
+          <h1 class="kh-title">কাজের হিরো হোন</h1>
+          <p class="kh-step-lbl" id="khStepLbl"></p>
+        </div>
+      </div>
+
+      <div id="khLoading" class="kh-state"></div>
+
+      <div id="khLogin" class="kh-state kh-card" hidden>
+        <i class="fas fa-lock kh-state-ic"></i>
+        <h2>লগইন করুন</h2>
+        <p>কাজের হিরো হিসেবে যুক্ত হতে আগে লগইন করতে হবে</p>
+        <button type="button" class="kh-cta" id="khLoginBtn">লগইন করুন</button>
+      </div>
+
+      <div id="khPending" class="kh-state kh-card" hidden>
+        <i class="fas fa-hourglass-half kh-state-ic"></i>
+        <h2>আবেদন যাচাই হচ্ছে</h2>
+        <p>আপনার তথ্য ও NID আমাদের টিম যাচাই করছে। অনুমোদন হলে নোটিফিকেশনে জানিয়ে দেব।</p>
+        <div id="khPendingInfo" class="kh-info"></div>
+      </div>
+
+      <div id="khApproved" class="kh-state kh-card" hidden>
+        <i class="fas fa-circle-check kh-state-ic kh-ok"></i>
+        <h2>আপনি এখন কাজের হিরো</h2>
+        <p>অভিনন্দন! Smart Feni Pro অ্যাপ থেকে নিজের কার্ড চালু রেখে পছন্দের কাজ খুঁজে নিতে পারবেন।</p>
+        <div id="khApprovedInfo" class="kh-info"></div>
+      </div>
+
+      <div id="khSuspended" class="kh-state kh-card" hidden>
+        <i class="fas fa-circle-pause kh-state-ic"></i>
+        <h2>কার্ড সাময়িকভাবে বন্ধ</h2>
+        <p id="khSuspendedWhy">প্রশ্ন থাকলে Smart Feni-র সাথে যোগাযোগ করুন।</p>
+      </div>
+
+      <div id="khFormWrap" hidden>
+        <div id="khRejected" class="kh-reject" hidden>
+          <i class="fas fa-circle-info"></i>
+          <span>আপনার আগের আবেদনটি এবার অনুমোদন করা যায়নি। তথ্য ঠিক করে আবার জমা দিতে পারেন।<span id="khRejectedReason" class="kh-reject-why"></span></span>
+        </div>
+
+        <div class="kh-bars" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+
+        <form id="khForm" novalidate>
+          <!-- ধাপ ১: পরিচয় -->
+          <section class="kh-card kh-step" data-step="1">
+            <h2 class="kh-h">আপনার পরিচয়</h2>
+            <p class="kh-sub">যে নামে মানুষ আপনাকে চেনে, সেই নাম দিন। ছবিটা পরিষ্কার মুখের হলে মানুষ ভরসা পায়।</p>
+
+            <label class="kh-lbl" for="khName">নাম<span class="required-mark">*</span></label>
+            <input class="kh-in" id="khName" maxlength="60" autocomplete="name" required />
+            <div class="field-error-msg" data-error-for="khName"><i class="fas fa-circle-exclamation"></i><span>নাম লিখুন</span></div>
+
+            <label class="kh-lbl" for="khPhone">মোবাইল নম্বর<span class="required-mark">*</span></label>
+            <input class="kh-in" id="khPhone" inputmode="tel" maxlength="16" placeholder="01XXXXXXXXX" autocomplete="tel" required />
+            <p class="kh-hint">কেউ বুকিং দিলে বা আপনি অফার দিলে শুধু তখনই এই নম্বর দেখা যাবে।</p>
+            <div class="field-error-msg" data-error-for="khPhone"><i class="fas fa-circle-exclamation"></i><span>সঠিক মোবাইল নম্বর দিন</span></div>
+
+            <span class="kh-lbl">নিজের ছবি<span class="required-mark">*</span></span>
+            <div class="kh-photo">
+              <div class="kh-thumb kh-thumb-round" id="khPhotoThumb"><i class="fas fa-user"></i></div>
+              <button type="button" class="kh-ghost" id="khPhotoBtn">ছবি বাছুন</button>
+              <input type="file" id="khPhotoIn" accept="image/jpeg,image/png,image/webp" hidden />
+            </div>
+            <div class="field-error-msg" data-error-for="khPhotoBtn"><i class="fas fa-circle-exclamation"></i><span>নিজের একটি ছবি দিন</span></div>
+
+            <label class="kh-lbl" for="khBio">নিজের সম্পর্কে দু-এক লাইন</label>
+            <textarea class="kh-in kh-ta" id="khBio" maxlength="300" rows="3" placeholder="যেমন: ১০ বছর ধরে বাসাবাড়ির ওয়্যারিং ও মেরামতের কাজ করছি।"></textarea>
+          </section>
+
+          <!-- ধাপ ২: স্কিল -->
+          <section class="kh-card kh-step" data-step="2" hidden>
+            <h2 class="kh-h">কী কী কাজ পারেন?<span class="required-mark">*</span> <span class="kh-count" id="khSkillCount">০/৩</span></h2>
+            <p class="kh-sub">যে কাজে আপনি সবচেয়ে দক্ষ, সেগুলো বাছাই করুন (সর্বোচ্চ ৩টি)।</p>
+            <div id="khCats" class="kh-chips"></div>
+            <div id="khOtherBox" class="kh-other" hidden>
+              <label class="kh-lbl" for="khOther">আপনার স্কিলের নাম লিখুন<span class="required-mark">*</span></label>
+              <input class="kh-in" id="khOther" maxlength="60" placeholder="যেমন: টাইলস মিস্ত্রি" />
+              <p class="kh-hint">আমাদের টিম যাচাই করে সঠিক ক্যাটাগরিতে যুক্ত করে দেবে।</p>
+            </div>
+            <div class="field-error-msg" data-error-for="khCats"><i class="fas fa-circle-exclamation"></i><span id="khSkillErr">অন্তত ১টি স্কিল বাছাই করুন</span></div>
+
+            <div id="khExpBox" class="kh-exp" hidden>
+              <h3 class="kh-h3">কোন কাজে কত বছরের অভিজ্ঞতা?</h3>
+              <div id="khExpList"></div>
+            </div>
+          </section>
+
+          <!-- ধাপ ৩: রেট -->
+          <section class="kh-card kh-step" data-step="3" hidden>
+            <h2 class="kh-h">আপনার রেট</h2>
+            <p class="kh-sub">ঘণ্টা বা দিন হিসেবে যেটায় কাজ করেন সেটা দিন, চাইলে দুটোই। এই রেটেই মানুষ সরাসরি বুকিং দিতে পারবে।</p>
+            <div class="kh-grid2">
+              <div>
+                <label class="kh-lbl" for="khRateHour">প্রতি ঘণ্টা (৳)</label>
+                <input class="kh-in" id="khRateHour" inputmode="numeric" maxlength="6" placeholder="যেমন: ২৫০" />
+              </div>
+              <div>
+                <label class="kh-lbl" for="khRateDay">প্রতি দিন (৳)</label>
+                <input class="kh-in" id="khRateDay" inputmode="numeric" maxlength="6" placeholder="যেমন: ১২০০" />
+              </div>
+            </div>
+            <div class="field-error-msg" data-error-for="khRateHour"><i class="fas fa-circle-exclamation"></i><span>ঘণ্টা বা দিনের রেট দিন</span></div>
+            <label class="kh-lbl" for="khMin">ন্যূনতম চার্জ (৳)</label>
+            <input class="kh-in" id="khMin" inputmode="numeric" maxlength="6" placeholder="ছোট কাজেও অন্তত যা নেন (ঐচ্ছিক)" />
+          </section>
+
+          <!-- ধাপ ৪: এলাকা -->
+          <section class="kh-card kh-step" data-step="4" hidden>
+            <h2 class="kh-h">আপনি কোথায় থাকেন?</h2>
+            <p class="kh-sub">পুরো ফেনী জেলার কাজের খবর পাবেন; কাছের কাজগুলো আগে দেখাতে আপনার এলাকা দরকার।</p>
+            <div class="kh-grid2">
+              <div>
+                <label class="kh-lbl" for="khUpazila">উপজেলা<span class="required-mark">*</span></label>
+                <select class="kh-in" id="khUpazila" required><option value="">বাছাই করুন</option></select>
+                <div class="field-error-msg" data-error-for="khUpazila"><i class="fas fa-circle-exclamation"></i><span>উপজেলা বাছাই করুন</span></div>
+              </div>
+              <div>
+                <label class="kh-lbl" for="khUnion">ইউনিয়ন/পৌরসভা<span class="required-mark">*</span></label>
+                <select class="kh-in" id="khUnion" required disabled><option value="">আগে উপজেলা</option></select>
+                <div class="field-error-msg" data-error-for="khUnion"><i class="fas fa-circle-exclamation"></i><span>ইউনিয়ন বাছাই করুন</span></div>
+              </div>
+            </div>
+
+            <button type="button" class="kh-pinbtn" id="khPinBtn"><i class="fas fa-location-dot"></i><span id="khPinBtnTxt">ম্যাপে পিন দিন (ঐচ্ছিক)</span></button>
+            <div id="khMapBox" class="kh-mapbox" hidden>
+              <div id="khMap" class="kh-map"></div>
+              <div class="kh-map-acts">
+                <button type="button" class="kh-ghost" id="khMyLoc"><i class="fas fa-crosshairs"></i> আমার লোকেশন</button>
+                <button type="button" class="kh-ghost" id="khPinClear">পিন মুছুন</button>
+              </div>
+              <p class="kh-hint">ম্যাপে নিজের বাড়ির জায়গায় ট্যাপ করুন।</p>
+            </div>
+          </section>
+
+          <!-- ধাপ ৫: NID ও কাজের ছবি -->
+          <section class="kh-card kh-step" data-step="5" hidden>
+            <h2 class="kh-h">NID ও কাজের ছবি</h2>
+            <p class="kh-sub">NID শুধু আমাদের যাচাই টিম দেখবে, আর কেউ না। যাচাই হলে কার্ডে ভেরিফায়েড চিহ্ন বসবে।</p>
+
+            <div class="kh-grid2">
+              <div>
+                <span class="kh-lbl">NID সামনের পাশ<span class="required-mark">*</span></span>
+                <button type="button" class="kh-docbtn" id="khNidFBtn"><span id="khNidFThumb" class="kh-docthumb"><i class="fas fa-id-card"></i></span>ছবি দিন</button>
+                <input type="file" id="khNidFIn" accept="image/jpeg,image/png,image/webp" hidden />
+                <div class="field-error-msg" data-error-for="khNidFBtn"><i class="fas fa-circle-exclamation"></i><span>সামনের পাশ দিন</span></div>
+              </div>
+              <div>
+                <span class="kh-lbl">NID পেছনের পাশ<span class="required-mark">*</span></span>
+                <button type="button" class="kh-docbtn" id="khNidBBtn"><span id="khNidBThumb" class="kh-docthumb"><i class="fas fa-id-card"></i></span>ছবি দিন</button>
+                <input type="file" id="khNidBIn" accept="image/jpeg,image/png,image/webp" hidden />
+                <div class="field-error-msg" data-error-for="khNidBBtn"><i class="fas fa-circle-exclamation"></i><span>পেছনের পাশ দিন</span></div>
+              </div>
+            </div>
+
+            <span class="kh-lbl">আগের কাজের ছবি <span class="kh-count" id="khWorkCount">০/৪</span></span>
+            <p class="kh-hint">নিজের করা কাজের ছবি থাকলে মানুষ সহজে আপনাকে বেছে নেয় (ঐচ্ছিক)।</p>
+            <div class="kh-works" id="khWorks"></div>
+            <input type="file" id="khWorkIn" accept="image/jpeg,image/png,image/webp" multiple hidden />
+
+            <label class="kh-agree"><input type="checkbox" id="khAgree" required /> <span>আমার দেওয়া সব তথ্য সঠিক। কাজের টাকা কাজ শেষে সরাসরি কাস্টমারের কাছ থেকে নেব।</span></label>
+            <div class="field-error-msg" data-error-for="khAgree"><i class="fas fa-circle-exclamation"></i><span>নিশ্চিত করতে টিক দিন</span></div>
+          </section>
+
+          <div class="kh-nav">
+            <button type="button" class="kh-back" id="khPrev">আগের</button>
+            <button type="button" class="kh-cta kh-next" id="khNext">পরের ধাপ</button>
+          </div>
+        </form>
+      </div>
+
+    </div>
+  </div>
+
+  <style is:global>
+    .kh-page { font-family: 'Hind Siliguri', system-ui, sans-serif; color: #1B2A4A; background: #FFF4EC; min-height: 70vh; padding: 16px 14px 100px; }
+    .kh-wrap { max-width: 520px; margin: 0 auto; }
+    .kh-top { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+    .kh-top-t { flex: 1; min-width: 0; }
+    .kh-round { width: 44px; height: 44px; border-radius: 14px; background: #fff; box-shadow: 0 1px 6px rgba(27,42,74,.10); color: #1B2A4A; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; flex: none; }
+    .kh-title { font-size: 20px; font-weight: 700; margin: 0; line-height: 1.25; }
+    .kh-step-lbl { margin: 0; font-size: 13px; color: #5B6478; }
+    .kh-state { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 60px 10px; text-align: center; color: #5B6478; }
+    .kh-state[hidden], .kh-step[hidden], .kh-other[hidden], .kh-exp[hidden], .kh-mapbox[hidden], .kh-reject[hidden], #khFormWrap[hidden] { display: none; }
+    .kh-state.kh-card { padding: 28px 18px; }
+    .kh-state h2 { margin: 0; font-size: 19px; font-weight: 700; color: #1B2A4A; }
+    .kh-state p { margin: 0; font-size: 14.5px; line-height: 1.6; }
+    .kh-state-ic { font-size: 2.2rem; color: #FF6B35; }
+    .kh-ok { color: #16A34A; }
+    .kh-info { width: 100%; margin-top: 6px; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+    .kh-card { background: #fff; border-radius: 20px; box-shadow: 0 2px 12px rgba(27,42,74,.07); padding: 16px 16px 18px; }
+    .kh-bars { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 2px 0 12px; }
+    .kh-bars span { height: 6px; border-radius: 3px; background: #F1DCCD; transition: background .2s; }
+    .kh-bars span.on { background: #FF6B35; }
+    .kh-h { margin: 0; font-size: 17px; font-weight: 700; display: flex; align-items: center; gap: 4px; }
+    .kh-h3 { margin: 18px 0 4px; font-size: 15px; font-weight: 700; }
+    .kh-sub { margin: 4px 0 4px; font-size: 14px; line-height: 1.6; color: #5B6478; }
+    .kh-lbl { display: block; margin: 16px 0 6px; font-size: 13px; font-weight: 600; color: #3B4458; }
+    .kh-hint { margin: 6px 0 0; font-size: 12.5px; line-height: 1.5; color: #6B7488; }
+    .kh-count { margin-left: auto; background: #FFF4EC; color: #C2410C; border-radius: 999px; padding: 2px 10px; font-size: 13px; font-weight: 700; }
+    .kh-lbl .kh-count { float: right; margin-top: -2px; }
+    .kh-in { width: 100%; border: 1.5px solid #E3E7EE; border-radius: 14px; background: #fff; padding: 10px 14px; font-size: 15px; min-height: 48px; font-family: inherit; color: #1B2A4A; box-sizing: border-box; }
+    .kh-in:focus { outline: none; border-color: #FF6B35; }
+    .kh-in:disabled { background: #F6F7FA; color: #8A93A6; }
+    .kh-ta { resize: none; line-height: 1.5; }
+    .kh-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .kh-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+    .kh-chip { min-height: 48px; border: 1.5px solid #E3E7EE; background: #fff; color: #1B2A4A; border-radius: 14px; padding: 6px 12px; font-size: 14.5px; font-weight: 600; font-family: inherit; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 6px; text-align: left; }
+    .kh-chip[aria-pressed="true"] { border: 2px solid #FF6B35; background: #FFF4EC; }
+    .kh-chip .kh-tick { color: #FF6B35; font-weight: 700; }
+    .kh-chip-static { display: inline-flex; min-height: 34px; border-radius: 999px; padding: 0 12px; background: #F1F4F8; font-size: 13.5px; font-weight: 600; align-items: center; }
+    .kh-exprow { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
+    .kh-exprow span { font-size: 14.5px; overflow-wrap: anywhere; }
+    .kh-exprow select { width: 120px; flex: none; }
+    .kh-photo { display: flex; align-items: center; gap: 12px; }
+    .kh-thumb { width: 72px; height: 72px; border-radius: 16px; background: #FFE4D6; color: #FF6B35; display: flex; align-items: center; justify-content: center; font-size: 24px; overflow: hidden; flex: none; }
+    .kh-thumb-round { border-radius: 50%; }
+    .kh-thumb img, .kh-docthumb img, .kh-work img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .kh-ghost { min-height: 46px; border: 1.5px solid #E3E7EE; border-radius: 14px; background: #fff; color: #1B2A4A; font-weight: 600; font-size: 14.5px; padding: 0 14px; cursor: pointer; font-family: inherit; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+    .kh-pinbtn { width: 100%; margin-top: 16px; min-height: 48px; border: 1.5px solid #FFD7C4; border-radius: 14px; background: #FFF4EC; color: #C2410C; font-weight: 600; font-size: 14.5px; font-family: inherit; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; }
+    .kh-pinbtn.set { border-color: #86EFAC; background: #F0FDF4; color: #15803D; }
+    .kh-mapbox { margin-top: 10px; }
+    .kh-map { height: 260px; border-radius: 16px; overflow: hidden; background: #EEF1F5; }
+    .kh-map-acts { display: flex; gap: 8px; margin-top: 8px; }
+    .kh-map-acts .kh-ghost { flex: 1; }
+    .kh-docbtn { width: 100%; min-height: 120px; border: 1.5px dashed #D9DEE7; border-radius: 16px; background: #fff; color: #5B6478; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px; }
+    .kh-docthumb { width: 100%; height: 72px; border-radius: 10px; background: #F6F7FA; display: flex; align-items: center; justify-content: center; font-size: 22px; color: #8A93A6; overflow: hidden; }
+    .kh-works { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+    .kh-work { position: relative; aspect-ratio: 1; border-radius: 12px; overflow: hidden; background: #F6F7FA; }
+    .kh-work button { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; border-radius: 50%; border: 0; background: rgba(27,42,74,.72); color: #fff; font-size: 13px; cursor: pointer; }
+    .kh-work-add { aspect-ratio: 1; border: 1.5px dashed #D9DEE7; border-radius: 12px; background: #fff; color: #8A93A6; font-size: 22px; cursor: pointer; }
+    .kh-agree { display: flex; gap: 10px; align-items: flex-start; margin-top: 18px; font-size: 13.5px; line-height: 1.55; color: #3B4458; cursor: pointer; }
+    .kh-agree input { width: 20px; height: 20px; margin-top: 2px; accent-color: #FF6B35; flex: none; }
+    .kh-nav { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; margin-top: 14px; }
+    .kh-back { height: 52px; border-radius: 16px; border: 1.5px solid #E3E7EE; background: #fff; color: #3B4458; font: inherit; font-size: 15.5px; font-weight: 700; cursor: pointer; }
+    .kh-back:disabled { opacity: .45; cursor: default; }
+    .kh-cta { width: 100%; height: 52px; border: 0; border-radius: 16px; background: #FF6B35; color: #fff; font-weight: 700; font-size: 16px; cursor: pointer; font-family: inherit; }
+    .kh-cta:disabled { opacity: .65; cursor: not-allowed; }
+    .kh-state .kh-cta { margin-top: 10px; }
+    .kh-reject { display: flex; gap: 10px; background: #FFF4E5; border: 1px solid #FFD8A8; color: #5E3000; border-radius: 16px; padding: 12px 14px; margin-bottom: 12px; font-size: 14px; font-weight: 600; line-height: 1.5; }
+    .kh-reject-why { display: block; margin-top: 4px; font-weight: 500; }
+  </style>
+
+  <script>
+    import { supabase } from '../../lib/supabase.js';
+    import { compressImage, isHeicFile } from '../../lib/imageCompress.js';
+    import { blockMarkup } from '../../lib/sfLoader.js';
+    import { loadLeaflet } from '../../lib/leafletLoader.js';
+    import { addBaseMap } from '../../lib/baseMap.js';
+
+    const $ = (id) => document.getElementById(id);
+    const MAX_SKILLS = 3;
+    const MAX_WORKS = 4;
+    const OTHER = '__other__';
+    const STEP_NAMES = ['পরিচয়', 'স্কিল', 'রেট', 'এলাকা', 'NID ও ছবি'];
+    const FENI = [22.94, 91.40];
+
+    let step = 1;
+    let cats = [];
+    let areas = [];
+    let picked = [];            // category id বা OTHER
+    const exp = {};             // key → বছর
+    const files = { photo: null, nidF: null, nidB: null };
+    let works = [];             // File[]
+    let pin = null;             // { lat, lng }
+    let map = null;
+    let marker = null;
+
+    function toast(msg, type) { if (typeof window.showToast === 'function') window.showToast(msg, type || 'error'); }
+    function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+    function bn(n) { return String(n).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]); }
+    function toEn(s) { return String(s || '').replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d))); }
+    function num(id) { const v = toEn($(id).value).replace(/[^0-9]/g, ''); return v ? parseInt(v, 10) : null; }
+    function setErr(forId, on) { const m = document.querySelector('[data-error-for="' + forId + '"]'); if (m) m.classList.toggle('show', !!on); }
+    function showState(id) {
+      ['khLoading', 'khLogin', 'khPending', 'khApproved', 'khSuspended', 'khFormWrap'].forEach((x) => { $(x).hidden = x !== id; });
+      $('khStepLbl').textContent = id === 'khFormWrap' ? 'ধাপ ' + bn(step) + ' / ৫ · ' + STEP_NAMES[step - 1] : '';
+    }
+    function normPhone(v) {
+      let p = toEn(v).replace(/[^0-9]/g, '');
+      if (p.startsWith('880')) p = p.slice(2);
+      return p;
+    }
+    const PHONE_RE = /^01[3-9][0-9]{8}$/;
+
+    // ===== ধাপ দেখানো =====
+    function goStep(n) {
+      step = n;
+      document.querySelectorAll('.kh-step').forEach((s) => { s.hidden = Number(s.dataset.step) !== n; });
+      document.querySelectorAll('.kh-bars span').forEach((b, i) => b.classList.toggle('on', i < n));
+      $('khPrev').disabled = n === 1;
+      $('khNext').textContent = n === 5 ? 'আবেদন জমা দিন' : 'পরের ধাপ';
+      $('khStepLbl').textContent = 'ধাপ ' + bn(n) + ' / ৫ · ' + STEP_NAMES[n - 1];
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (n === 4 && map) setTimeout(() => map.invalidateSize(), 60);
+    }
+
+    function validStep(n) {
+      const sec = document.querySelector('.kh-step[data-step="' + n + '"]');
+      let ok = typeof window.SFValidateForm === 'function' ? window.SFValidateForm(sec) : true;
+      if (n === 1) {
+        if ($('khName').value.trim().length < 2) { setErr('khName', true); ok = false; }
+        if (!PHONE_RE.test(normPhone($('khPhone').value))) { setErr('khPhone', true); $('khPhone').classList.add('field-invalid'); ok = false; }
+        if (!files.photo) { setErr('khPhotoBtn', true); ok = false; }
+      }
+      if (n === 2) {
+        if (!picked.length) { $('khSkillErr').textContent = 'অন্তত ১টি স্কিল বাছাই করুন'; setErr('khCats', true); ok = false; }
+        if (picked.includes(OTHER) && $('khOther').value.trim().length < 2) {
+          $('khSkillErr').textContent = '"অন্যান্য" স্কিলের নাম লিখুন'; setErr('khCats', true); $('khOther').classList.add('field-invalid'); ok = false;
+        }
+      }
+      if (n === 3) {
+        if (!num('khRateHour') && !num('khRateDay')) { setErr('khRateHour', true); ok = false; }
+      }
+      if (n === 4) {
+        if (!$('khUnion').value) { setErr('khUnion', true); ok = false; }
+      }
+      if (n === 5) {
+        if (!files.nidF) { setErr('khNidFBtn', true); ok = false; }
+        if (!files.nidB) { setErr('khNidBBtn', true); ok = false; }
+        if (!$('khAgree').checked) { setErr('khAgree', true); ok = false; }
+      }
+      if (!ok) toast('এই ধাপের বাধ্যতামূলক তথ্য দিন');
+      return ok;
+    }
+
+    // ===== স্কিল =====
+    function catName(key) {
+      if (key === OTHER) return $('khOther').value.trim() || 'অন্যান্য';
+      const c = cats.find((x) => x.id === key);
+      return c ? c.name_bn : '';
+    }
+    function renderCats() {
+      const box = $('khCats');
+      box.textContent = '';
+      cats.concat([{ id: OTHER, name_bn: 'অন্যান্য' }]).forEach((c) => {
+        const on = picked.includes(c.id);
+        const b = el('button', 'kh-chip');
+        b.type = 'button';
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        b.appendChild(el('span', null, c.name_bn));
+        b.appendChild(el('span', 'kh-tick', on ? '✓' : ''));
+        b.addEventListener('click', () => {
+          const i = picked.indexOf(c.id);
+          if (i >= 0) picked.splice(i, 1);
+          else if (picked.length >= MAX_SKILLS) { toast('সর্বোচ্চ ৩টি স্কিল বাছাই করা যায়'); return; }
+          else { picked.push(c.id); setErr('khCats', false); }
+          renderCats();
+          if (c.id === OTHER && picked.includes(OTHER)) setTimeout(() => $('khOther').focus(), 30);
+        });
+        box.appendChild(b);
+      });
+      $('khSkillCount').textContent = bn(picked.length) + '/৩';
+      $('khOtherBox').hidden = !picked.includes(OTHER);
+      renderExp();
+    }
+    function renderExp() {
+      const list = $('khExpList');
+      list.textContent = '';
+      $('khExpBox').hidden = !picked.length;
+      picked.forEach((key) => {
+        const row = el('div', 'kh-exprow');
+        const name = el('span', null, catName(key));
+        const sel = el('select', 'kh-in');
+        sel.setAttribute('aria-label', catName(key) + ' — অভিজ্ঞতা');
+        [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 15, 20, 25, 30].forEach((y) => {
+          const o = el('option', null, y === 0 ? '১ বছরের কম' : bn(y) + (y === 30 ? '+ বছর' : ' বছর'));
+          o.value = String(y);
+          sel.appendChild(o);
+        });
+        sel.value = String(exp[key] != null ? exp[key] : 1);
+        exp[key] = Number(sel.value);
+        sel.addEventListener('change', () => { exp[key] = Number(sel.value); });
+        row.append(name, sel);
+        list.appendChild(row);
+      });
+    }
+
+    // ===== এলাকা =====
+    function fillUpazilas() {
+      const sel = $('khUpazila');
+      const seen = [];
+      areas.forEach((a) => { if (a.upazila && !seen.includes(a.upazila)) seen.push(a.upazila); });
+      seen.forEach((u) => { const o = el('option', null, u); o.value = u; sel.appendChild(o); });
+    }
+    function fillUnions(keep) {
+      const up = $('khUpazila').value;
+      const sel = $('khUnion');
+      sel.textContent = '';
+      const first = el('option', null, up ? 'বাছাই করুন' : 'আগে উপজেলা');
+      first.value = '';
+      sel.appendChild(first);
+      sel.disabled = !up;
+      areas.filter((a) => a.upazila === up).forEach((a) => { const o = el('option', null, a.name_bn); o.value = a.id; sel.appendChild(o); });
+      if (keep) sel.value = keep;
+    }
+
+    // ===== ম্যাপ পিন (ঐচ্ছিক) =====
+    function setPin(lat, lng) {
+      pin = { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6 };
+      const L = window.L;
+      if (map && L) {
+        if (!marker) marker = L.circleMarker([pin.lat, pin.lng], { radius: 11, color: '#fff', weight: 3, fillColor: '#FF6B35', fillOpacity: 1 }).addTo(map);
+        else marker.setLatLng([pin.lat, pin.lng]);
+      }
+      $('khPinBtn').classList.add('set');
+      $('khPinBtnTxt').textContent = 'ম্যাপ পিন দেওয়া হয়েছে ✓';
+    }
+    function clearPin() {
+      pin = null;
+      if (marker && map) { map.removeLayer(marker); marker = null; }
+      $('khPinBtn').classList.remove('set');
+      $('khPinBtnTxt').textContent = 'ম্যাপে পিন দিন (ঐচ্ছিক)';
+    }
+    async function openMap() {
+      const box = $('khMapBox');
+      box.hidden = !box.hidden;
+      if (box.hidden || map) { if (map) setTimeout(() => map.invalidateSize(), 60); return; }
+      try {
+        await loadLeaflet();
+        const L = window.L;
+        map = L.map('khMap', { zoomControl: true, attributionControl: false }).setView(pin ? [pin.lat, pin.lng] : FENI, pin ? 16 : 11);
+        addBaseMap(L, map);
+        map.on('click', (e) => setPin(e.latlng.lat, e.latlng.lng));
+        if (pin) setPin(pin.lat, pin.lng);
+      } catch (_) {
+        box.hidden = true;
+        toast('ম্যাপ লোড হয়নি; পিন ছাড়াও আবেদন করা যাবে');
+      }
+    }
+    function myLocation() {
+      if (!navigator.geolocation) { toast('এই ডিভাইসে লোকেশন পাওয়া যায় না'); return; }
+      navigator.geolocation.getCurrentPosition((p) => {
+        setPin(p.coords.latitude, p.coords.longitude);
+        if (map) map.setView([pin.lat, pin.lng], 16);
+      }, () => toast('লোকেশন পাওয়া যায়নি; ম্যাপে ট্যাপ করে পিন দিন'), { enableHighAccuracy: true, timeout: 12000 });
+    }
+
+    // ===== ছবি =====
+    async function prep(f, opts) {
+      const c = await compressImage(f, opts);
+      if (isHeicFile(c) || !c.type || !c.type.startsWith('image/')) throw new Error('BAD_IMAGE');
+      return c;
+    }
+    function thumbInto(box, file) {
+      box.textContent = '';
+      const img = document.createElement('img');
+      img.alt = '';
+      img.src = URL.createObjectURL(file);
+      box.appendChild(img);
+    }
+    function bindSingle(key, inputId, btnId, thumbId, opts) {
+      const input = $(inputId);
+      $(btnId).addEventListener('click', () => input.click());
+      input.addEventListener('change', async () => {
+        const f = input.files && input.files[0];
+        input.value = '';
+        if (!f) return;
+        try {
+          files[key] = await prep(f, opts);
+          thumbInto($(thumbId), files[key]);
+          setErr(btnId, false);
+        } catch (_) { toast('এই ছবি ব্যবহার করা যাচ্ছে না, অন্য ছবি বাছুন'); }
+      });
+    }
+    function renderWorks() {
+      const box = $('khWorks');
+      box.textContent = '';
+      works.forEach((f, i) => {
+        const w = el('div', 'kh-work');
+        const img = document.createElement('img');
+        img.alt = 'কাজের ছবি ' + bn(i + 1);
+        img.src = URL.createObjectURL(f);
+        const x = el('button', null, '✕');
+        x.type = 'button';
+        x.setAttribute('aria-label', 'ছবিটি বাদ দিন');
+        x.addEventListener('click', () => { works.splice(i, 1); renderWorks(); });
+        w.append(img, x);
+        box.appendChild(w);
+      });
+      if (works.length < MAX_WORKS) {
+        const add = el('button', 'kh-work-add', '+');
+        add.type = 'button';
+        add.setAttribute('aria-label', 'কাজের ছবি যোগ করুন');
+        add.addEventListener('click', () => $('khWorkIn').click());
+        box.appendChild(add);
+      }
+      $('khWorkCount').textContent = bn(works.length) + '/৪';
+    }
+
+    function extOf(file) { return file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg'; }
+    async function upload(bucket, path, file) {
+      const { error } = await supabase.storage.from(bucket).upload(path, file, { contentType: file.type || 'image/jpeg', upsert: false });
+      if (error) throw new Error('UPLOAD:' + error.message);
+    }
+
+    // ===== সাবমিট =====
+    async function submit() {
+      for (let n = 1; n <= 5; n += 1) { if (!validStep(n)) { goStep(n); return; } }
+      const btn = $('khNext');
+      btn.disabled = true;
+      btn.textContent = 'জমা হচ্ছে...';
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session) { toast('সেশন পাওয়া যায়নি, আবার লগইন করুন'); return; }
+        const uid = session.user.id;
+        const ts = Date.now();
+
+        const photoPath = uid + '/kh-photo-' + ts + '.' + extOf(files.photo);
+        await upload('rider-photos', photoPath, files.photo);
+        const photoUrl = supabase.storage.from('rider-photos').getPublicUrl(photoPath).data.publicUrl;
+
+        const nidF = uid + '/nid-front-' + ts + '.' + extOf(files.nidF);
+        const nidB = uid + '/nid-back-' + ts + '.' + extOf(files.nidB);
+        await upload('kh-docs', nidF, files.nidF);
+        await upload('kh-docs', nidB, files.nidB);
+
+        const workPaths = [];
+        for (let i = 0; i < works.length; i += 1) {
+          const p = uid + '/kh-work-' + ts + '-' + i + '.' + extOf(works[i]);
+          await upload('rider-photos', p, works[i]);
+          workPaths.push(p);
+        }
+
+        const skills = picked.map((key) => (key === OTHER
+          ? { custom_skill: $('khOther').value.trim(), experience_years: exp[key] || 0 }
+          : { category_id: key, experience_years: exp[key] || 0 }));
+
+        const { error } = await supabase.rpc('kh_submit_application', {
+          p_display_name: $('khName').value.trim(),
+          p_phone: normPhone($('khPhone').value),
+          p_photo_url: photoUrl,
+          p_bio: $('khBio').value.trim() || null,
+          p_rate_hour: num('khRateHour'),
+          p_rate_day: num('khRateDay'),
+          p_min_charge: num('khMin'),
+          p_union_id: $('khUnion').value,
+          p_lat: pin ? pin.lat : null,
+          p_lng: pin ? pin.lng : null,
+          p_skills: skills,
+          p_nid_front: nidF,
+          p_nid_back: nidB,
+          p_work_photos: workPaths,
+        });
+        if (error) {
+          // RPC-র নিজের বাংলা বার্তা দেখাই (যেমন "সঠিক মোবাইল নম্বর দিন")
+          const m = String(error.message || '');
+          toast(/[ঀ-৿]/.test(m) ? m : 'আবেদন জমা হয়নি, আবার চেষ্টা করুন');
+          return;
+        }
+        toast('আবেদন জমা হয়েছে ✓ যাচাই শেষে জানিয়ে দেব', 'success');
+        await init();
+      } catch (err) {
+        const msg = String((err && err.message) || err);
+        if (msg.indexOf('UPLOAD:') === 0) {
+          toast('ছবি আপলোড হয়নি, আবার চেষ্টা করুন');
+          if (window.SFReportError) window.SFReportError({ kind: 'api_fail', action: 'kh_apply_upload', title: 'কাজের হিরো আবেদনের ছবি আপলোড ব্যর্থ', message: msg });
+        } else {
+          toast('সমস্যা হয়েছে, আবার চেষ্টা করুন');
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = step === 5 ? 'আবেদন জমা দিন' : 'পরের ধাপ';
+      }
+    }
+
+    function summary(box, w, skills) {
+      box.textContent = '';
+      skills.forEach((s) => {
+        const c = cats.find((x) => x.id === s.category_id);
+        box.appendChild(el('span', 'kh-chip-static', c ? c.name_bn : (s.custom_skill || '')));
+      });
+      const rate = [w.rate_hour ? '৳' + bn(w.rate_hour) + '/ঘণ্টা' : '', w.rate_day ? '৳' + bn(w.rate_day) + '/দিন' : ''].filter(Boolean).join(' · ');
+      if (rate) box.appendChild(el('span', 'kh-chip-static', rate));
+      if (w.upazila) box.appendChild(el('span', 'kh-chip-static', w.upazila));
+    }
+
+    // ===== শুরু =====
+    async function init() {
+      $('khLoading').innerHTML = blockMarkup('লোড হচ্ছে…');
+      showState('khLoading');
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) { showState('khLogin'); return; }
+      const uid = session.user.id;
+
+      const [c, a, w, p] = await Promise.all([
+        supabase.from('kh_categories').select('id, name_bn').eq('is_active', true).order('sort_order'),
+        supabase.from('local_areas').select('id, name_bn, upazila').eq('is_active', true).order('sort_order'),
+        supabase.from('kh_workers').select('id, status, rejection_reason, display_name, phone, bio, rate_hour, rate_day, min_charge, upazila, union_id, lat, lng').eq('profile_id', uid).maybeSingle(),
+        supabase.from('profiles').select('full_name, phone').eq('id', uid).maybeSingle(),
+      ]);
+      if (c.error || a.error || w.error) { toast('লোড করা যায়নি, আবার চেষ্টা করুন'); showState('khLogin'); return; }
+      cats = c.data || [];
+      areas = a.data || [];
+      const worker = w.data;
+
+      if (worker && worker.status !== 'rejected') {
+        const { data: sk } = await supabase.from('kh_worker_skills').select('category_id, custom_skill').eq('worker_id', worker.id);
+        if (worker.status === 'pending') { summary($('khPendingInfo'), worker, sk || []); showState('khPending'); return; }
+        if (worker.status === 'approved') { summary($('khApprovedInfo'), worker, sk || []); showState('khApproved'); return; }
+        if (worker.status === 'suspended') {
+          if (worker.rejection_reason) $('khSuspendedWhy').textContent = 'কারণ: ' + worker.rejection_reason + '। প্রশ্ন থাকলে Smart Feni-র সাথে যোগাযোগ করুন।';
+          showState('khSuspended');
+          return;
+        }
+      }
+
+      // ফর্ম: আগের (বাতিল হওয়া) আবেদন বা প্রোফাইল থেকে আগে থেকে ভরা
+      if (!$('khUpazila').options.length || $('khUpazila').options.length === 1) fillUpazilas();
+      const src = worker || {};
+      const prof = p.data || {};
+      if (!$('khName').value) $('khName').value = src.display_name || prof.full_name || '';
+      if (!$('khPhone').value) $('khPhone').value = src.phone || prof.phone || '';
+      if (src.bio) $('khBio').value = src.bio;
+      if (src.rate_hour) $('khRateHour').value = String(src.rate_hour);
+      if (src.rate_day) $('khRateDay').value = String(src.rate_day);
+      if (src.min_charge != null) $('khMin').value = String(src.min_charge);
+      if (src.upazila) { $('khUpazila').value = src.upazila; fillUnions(src.union_id); }
+      if (src.lat != null && src.lng != null) setPin(src.lat, src.lng);
+
+      $('khRejected').hidden = !(worker && worker.status === 'rejected');
+      if (worker && worker.rejection_reason) $('khRejectedReason').textContent = 'কারণ: ' + worker.rejection_reason;
+
+      renderCats();
+      renderWorks();
+      showState('khFormWrap');
+      goStep(1);
+    }
+
+    $('khLoginBtn').addEventListener('click', () => { if (window.openAuthModal) window.openAuthModal('login'); });
+    $('khNext').addEventListener('click', () => {
+      if (step < 5) { if (validStep(step)) goStep(step + 1); return; }
+      submit();
+    });
+    $('khPrev').addEventListener('click', () => { if (step > 1) goStep(step - 1); });
+    $('khUpazila').addEventListener('change', () => { fillUnions(); setErr('khUpazila', false); });
+    $('khUnion').addEventListener('change', () => setErr('khUnion', false));
+    ['khName', 'khPhone'].forEach((id) => $(id).addEventListener('input', () => { setErr(id, false); $(id).classList.remove('field-invalid'); }));
+    ['khRateHour', 'khRateDay'].forEach((id) => $(id).addEventListener('input', () => setErr('khRateHour', false)));
+    $('khOther').addEventListener('input', () => { $('khOther').classList.remove('field-invalid'); setErr('khCats', false); renderExp(); });
+    $('khAgree').addEventListener('change', () => setErr('khAgree', false));
+    $('khPinBtn').addEventListener('click', openMap);
+    $('khMyLoc').addEventListener('click', myLocation);
+    $('khPinClear').addEventListener('click', clearPin);
+    $('khForm').addEventListener('submit', (e) => e.preventDefault());
+    bindSingle('photo', 'khPhotoIn', 'khPhotoBtn', 'khPhotoThumb', { maxDimension: 1080, quality: 0.8 });
+    bindSingle('nidF', 'khNidFIn', 'khNidFBtn', 'khNidFThumb', { maxDimension: 2000, quality: 0.88 });
+    bindSingle('nidB', 'khNidBIn', 'khNidBBtn', 'khNidBThumb', { maxDimension: 2000, quality: 0.88 });
+    $('khWorkIn').addEventListener('change', async () => {
+      const list = Array.from($('khWorkIn').files || []);
+      $('khWorkIn').value = '';
+      for (const f of list) {
+        if (works.length >= MAX_WORKS) { toast('কাজের ছবি সর্বোচ্চ ৪টি'); break; }
+        try { works.push(await prep(f, { maxDimension: 1280, quality: 0.8 })); } catch (_) { toast('একটি ছবি ব্যবহার করা যায়নি'); }
+      }
+      renderWorks();
+    });
+    init();
+  </script>
+</BaseLayout>

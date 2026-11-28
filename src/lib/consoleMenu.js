@@ -17,6 +17,7 @@ export const TODO_ITEMS = [
   { name: 'লিস্টিং রিপোর্ট', desc: 'ইউজারদের রিপোর্ট করা লিস্টিং দেখা', href: '/console/listings?tab=reports', perm: '/admin/listings', keys: 'অভিযোগ', types: ['listing_report'] },
   { name: 'ডেলিভারি হিরো ভেরিফিকেশন', desc: 'নতুন রাইডারের কাগজ দেখে অনুমোদন', href: '/console/riders?tab=pending', perm: '/admin/delivery-riders', keys: 'রাইডার আবেদন', types: ['rider'] },
   { name: 'লোকাল ড্রাইভার ভেরিফিকেশন', desc: 'সিএনজি/অটো ড্রাইভারের আবেদন যাচাই', href: '/console/drivers?tab=pending', perm: '/admin/local-drivers', keys: 'সিএনজি অটো', types: ['local_driver'] },
+  { name: 'কাজের হিরো আবেদন', desc: 'দক্ষ কারিগরের NID ও তথ্য যাচাই, "অন্যান্য" স্কিল মেলানো', href: '/console/kajer-hero?tab=pending', perm: '/admin/kajer-hero', keys: 'মিস্ত্রি কারিগর গিগ', types: ['kajer_hero'] },
   { name: 'দোকানের আবেদন', desc: 'কুইক ডেলিভারিতে যুক্ত হতে চাওয়া দোকান', href: '/console/shop-apps', perm: '/admin/delivery-shop-applications', keys: 'শপ', types: ['shop_app'] },
   { name: 'অগ্রিম পেমেন্ট যাচাই', desc: 'কাস্টমারের বিকাশ/নগদ অগ্রিম মিলিয়ে দেখা', href: '/console/payments', perm: '/admin/delivery-orders', keys: 'বিকাশ নগদ টাকা TrxID', types: ['payment'] },
   { name: 'রাইডার ওয়ালেটের অনুরোধ', desc: 'রাইডারের অগ্রিম, টাকা জমা ও তোলার অনুরোধ', href: '/console/wallets?tab=requests', perm: '/admin/delivery-orders', keys: 'ওয়ালেট অগ্রিম জমা তোলা', types: ['wallet'] },
@@ -36,6 +37,7 @@ export const TODO_TYPE = {
   listing_report: { name: 'লিস্টিং রিপোর্ট', href: '/console/listings?tab=reports' },
   rider: { name: 'রাইডার আবেদন', href: '/console/riders?tab=pending' },
   local_driver: { name: 'লোকাল ড্রাইভার', href: '/console/drivers?tab=pending' },
+  kajer_hero: { name: 'কাজের হিরো আবেদন', href: '/console/kajer-hero?tab=pending' },
   ride_report: { name: 'রাইড রিপোর্ট', href: '/console/local-rides?tab=reports' },
   shop_app: { name: 'দোকানের আবেদন', href: '/console/shop-apps' },
   payment: { name: 'অগ্রিম পেমেন্ট', href: '/console/payments' },
@@ -113,6 +115,13 @@ export const MENU = [
       { name: 'ডাক্তার ও চেম্বার', desc: 'ডাক্তার যোগ, চেম্বারের সময়, মার্জ, ছবি', href: '/console/doctors', perm: '/admin/doctors', keys: 'চেম্বার মার্জ' },
       { name: 'ক্লিনিক ও প্রতিনিধি', desc: 'ক্লিনিক যোগ ও প্রতিনিধি নিয়োগ', href: '/console/clinics', adminOnly: true },
       { name: 'সিরিয়ালের পরিসংখ্যান', desc: 'কোন ডাক্তারে কত সিরিয়াল', href: '/console/doctors?tab=stats', perm: '/admin/doctors', keys: 'পরিসংখ্যান' },
+    ],
+  },
+  {
+    id: 'kajer', name: 'কাজের হিরো', desc: 'ঘণ্টা/দিন হিসেবে কাজ করা দক্ষ কারিগর',
+    icon: '<path d="M14.7 6.3a4 4 0 0 1-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 1 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>',
+    items: [
+      { name: 'কাজের হিরো', desc: 'আবেদন যাচাই, NID, স্কিল মেলানো, চালু ও সাসপেন্ড হিরো', href: '/console/kajer-hero', perm: '/admin/kajer-hero', keys: 'মিস্ত্রি কারিগর ইলেকট্রিশিয়ান প্লাম্বার গিগ' },
     ],
   },
   {
