@@ -6,6 +6,8 @@
 // ডাটা: RPC kh_my_bookings('customer') — হিরোর নম্বর শুধু গ্রহণের পর (সম্পন্ন হলে ৩ দিন পর্যন্ত)।
 // কার্ডে ট্যাপ → এক প্যানেলে সব অ্যাকশন: কল, WhatsApp, চ্যাট, বাতিল (গ্রহণের পরে কারণসহ)।
 // ?open=<id> প্যানেল খোলে, ?chat=<id> চ্যাট খোলে (নোটিফিকেশন লিংক)।
+// "রিকোয়েস্ট" ট্যাব (ধাপ ৫): RPC kh_my_requests — নিজের "মিস্ত্রি লাগবে" রিকোয়েস্ট ও হিরোদের অফার
+//   (অফারে হিরোর নম্বর), কল/WhatsApp/গ্রহণ (RPC kh_accept_offer → বুকিং), বন্ধ (kh_cancel_request)। ?request=<id>
 // রিফ্রেশ: প্রতি ২০ সেকেন্ড (পেজ দেখা গেলে)।
 // ============================================================
 export const prerender = false;
@@ -30,6 +32,7 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
       <div id="kbkMain" hidden>
         <div class="kbk-tabs" role="tablist" aria-label="বুকিং">
           <button type="button" role="tab" data-tab="live" aria-selected="true">চলমান <i id="kbkLiveN"></i></button>
+          <button type="button" role="tab" data-tab="req" aria-selected="false">রিকোয়েস্ট <i id="kbkReqN"></i></button>
           <button type="button" role="tab" data-tab="past" aria-selected="false">আগের</button>
         </div>
         <div id="kbkList" class="kbk-list"></div>
@@ -54,7 +57,7 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
     .kbk-round { width: 44px; height: 44px; border-radius: 14px; background: #fff; box-shadow: 0 1px 6px rgba(27,42,74,.10); color: #1B2A4A; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; flex: none; }
     .kbk-title { margin: 0; font-size: 20px; font-weight: 700; }
     #kbkMain[hidden], .kbk-empty[hidden], .kbk-sheet[hidden], .kbk-sheet-bg[hidden] { display: none; }
-    .kbk-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: #F1E4DA; border-radius: 14px; padding: 4px; margin-bottom: 12px; }
+    .kbk-tabs { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; background: #F1E4DA; border-radius: 14px; padding: 4px; margin-bottom: 12px; }
     .kbk-tabs button { min-height: 44px; border: 0; border-radius: 11px; background: transparent; font: inherit; font-size: 15px; font-weight: 600; color: #3B4458; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
     .kbk-tabs button[aria-selected="true"] { background: #fff; color: #1B2A4A; box-shadow: 0 1px 3px rgba(27,42,74,.12); }
     .kbk-tabs i { font-style: normal; font-size: 12px; background: #FF6B35; color: #fff; border-radius: 999px; padding: 0 7px; }
@@ -92,6 +95,12 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
     .kbk-act.main { background: #FF6B35; border-color: #FF6B35; color: #fff; }
     .kbk-cancel { width: 100%; margin-top: 12px; min-height: 46px; border: 0; background: none; color: #B91C1C; font: inherit; font-size: 14.5px; font-weight: 700; cursor: pointer; }
     .kbk-wide { width: 100%; margin-top: 10px; }
+    .kbk-offer { border: 1.5px solid #EEF0F4; border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+    .kbk-price { text-align: right; flex: none; }
+    .kbk-price b { display: block; font-size: 18px; color: #C2410C; }
+    .kbk-price small { font-size: 12px; color: #5B6478; }
+    .kbk-onote { background: #F6F7FA; border-radius: 10px; padding: 8px 10px; font-size: 13.5px; color: #3B4458; overflow-wrap: anywhere; }
+    .kbk-newreq { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 50px; border-radius: 16px; border: 1.5px dashed #FF6B35; background: #fff; color: #C2410C; font-weight: 700; text-decoration: none; font-size: 15px; }
   </style>
 
   <script>
@@ -101,8 +110,10 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
     const $ = (id) => document.getElementById(id);
     const params = new URLSearchParams(location.search);
     let rows = [];
+    let reqs = [];
     let tab = 'live';
     let openId = null;
+    let openReq = null;
     const safeUrl = (u) => (/^https:\/\//.test(u || '') ? String(u).replace(/["'<>\s]/g, '') : '');
 
     function card(b) {
@@ -123,10 +134,146 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
       return c;
     }
 
+    function reqCard(r) {
+      const c = el('button', 'kbk-card');
+      c.type = 'button';
+      const row = el('div', 'kbk-row');
+      const t = el('div', 'kbk-t');
+      t.appendChild(el('div', 'kbk-name', r.categories || 'মিস্ত্রি'));
+      t.appendChild(el('div', 'kbk-sub', (r.asap ? 'যত দ্রুত সম্ভব' : whenText(r)) + ' · ' + [r.union_name, r.upazila].filter(Boolean).join(', ')));
+      const n = (r.offers || []).filter((o) => o.status === 'active').length;
+      const st = r.status === 'open' ? { label: n ? bn(n) + 'টি অফার' : 'অফারের অপেক্ষায়', tone: n ? 'ok' : 'wait' }
+        : r.status === 'booked' ? { label: 'হিরো বাছাই হয়েছে', tone: 'done' } : { label: r.status === 'expired' ? 'মেয়াদ শেষ' : 'বন্ধ', tone: 'off' };
+      row.append(t, el('span', 'kbk-st ' + st.tone, st.label));
+      c.appendChild(row);
+      const d = el('div', 'kbk-desc', r.description);
+      d.setAttribute('data-no-i18n', '');
+      c.appendChild(d);
+      c.addEventListener('click', () => openRequest(r.id));
+      return c;
+    }
+
+    function paintRequest() {
+      const r = reqs.find((x) => x.id === openReq);
+      const p = $('kbkPanel');
+      p.textContent = '';
+      if (!r) { closePanel(); return; }
+      $('kbkSheetTitle').textContent = 'রিকোয়েস্ট #' + bn(r.request_no);
+      const dl = el('dl', 'kbk-kv');
+      const kv = (k, v) => { if (!v) return; dl.appendChild(el('dt', null, k)); const dd = el('dd', null, v); dd.setAttribute('data-no-i18n', ''); dl.appendChild(dd); };
+      kv('মিস্ত্রি', r.categories);
+      kv('কখন', r.asap ? 'যত দ্রুত সম্ভব' : whenText(r));
+      kv('ঠিকানা', [r.address, r.union_name, r.upazila].filter(Boolean).join(', '));
+      kv('কাজ', r.description);
+      p.appendChild(dl);
+      const offers = (r.offers || []).filter((o) => o.status === 'active' || o.status === 'accepted');
+      if (r.status === 'open') {
+        p.appendChild(el('div', 'kbk-note', offers.length
+          ? 'হিরোদের অফার নিচে। কল করে কথা বলে নিশ্চিত হয়ে যাকে পছন্দ, তাঁর অফার গ্রহণ করুন। আরো অফার আসতে পারে।'
+          : 'রিকোয়েস্টটি সংশ্লিষ্ট হিরোদের কাছে গেছে। কেউ অফার দিলে নোটিফিকেশন পাবেন।'));
+      }
+      if (r.status === 'expired') p.appendChild(el('div', 'kbk-note warn', 'রিকোয়েস্টের সময় শেষ। দরকার হলে নতুন রিকোয়েস্ট দিন বা সরাসরি হিরো বুক করুন।'));
+      offers.forEach((o) => {
+        const box = el('div', 'kbk-offer');
+        const row = el('div', 'kbk-row');
+        const pic = el('span', 'kbk-pic');
+        const u = safeUrl(o.worker_photo);
+        if (u) pic.style.backgroundImage = 'url("' + encodeURI(u) + '")'; else pic.textContent = String(o.worker_name || '?').charAt(0);
+        const t = el('div', 'kbk-t');
+        const nm = el('a', 'kbk-name', o.worker_name + (o.worker_verified ? ' ✓' : ''));
+        nm.href = '/kajer-hero/' + encodeURIComponent(o.worker_id);
+        nm.style.color = 'inherit';
+        nm.setAttribute('data-no-i18n', '');
+        t.appendChild(nm);
+        t.appendChild(el('div', 'kbk-sub', (o.review_count ? '★ ' + bn(Number(o.avg_rating).toFixed(1)) + ' · ' : 'নতুন হিরো · ') + (o.jobs_done ? bn(o.jobs_done) + 'টি কাজ · ' : '') + (o.worker_upazila || '')));
+        const price = el('div', 'kbk-price');
+        price.appendChild(el('b', null, '৳' + bn(o.amount)));
+        price.appendChild(el('small', null, o.unit === 'hour' ? 'প্রতি ঘণ্টা' : o.unit === 'day' ? 'প্রতি দিন' : 'পুরো কাজ'));
+        row.append(pic, t, price);
+        box.appendChild(row);
+        if (o.note) { const n = el('div', 'kbk-onote', o.note); n.setAttribute('data-no-i18n', ''); box.appendChild(n); }
+        if (o.status === 'accepted') {
+          box.appendChild(el('div', 'kbk-sub', 'এই অফারটি গ্রহণ করেছেন'));
+        } else if (r.status === 'open') {
+          const acts = el('div', 'kbk-acts');
+          if (o.worker_phone) {
+            const call = el('a', 'kbk-act green', 'কল');
+            call.href = telHref(o.worker_phone);
+            const wa = el('a', 'kbk-act', 'WhatsApp');
+            wa.href = waHref(o.worker_phone);
+            wa.target = '_blank';
+            wa.rel = 'noopener';
+            acts.append(call, wa);
+          }
+          const ok = el('button', 'kbk-act main', 'গ্রহণ');
+          ok.type = 'button';
+          ok.addEventListener('click', async () => {
+            if (!window.confirm(o.worker_name + '-এর অফার (৳' + bn(o.amount) + ') গ্রহণ করবেন? বাকি অফারগুলো বন্ধ হয়ে যাবে।')) return;
+            ok.disabled = true;
+            const { data, error } = await supabase.rpc('kh_accept_offer', { p_offer_id: o.id });
+            ok.disabled = false;
+            if (error) { toast(errText(error)); return; }
+            toast('অফার গ্রহণ হয়েছে ✓ বুকিং তৈরি হলো', 'success');
+            tab = 'live';
+            await load();
+            openPanel(data);
+          });
+          acts.appendChild(ok);
+          box.appendChild(acts);
+        }
+        p.appendChild(box);
+      });
+      if (r.status === 'booked' && r.booking_id) {
+        const go = el('button', 'kbk-cta kbk-wide', 'বুকিং দেখুন');
+        go.type = 'button';
+        go.addEventListener('click', () => { const b = rows.find((x) => x.id === r.booking_id); tab = b && !isLive(b.status) ? 'past' : 'live'; render(); openPanel(r.booking_id); });
+        p.appendChild(go);
+      }
+      if (r.status === 'open') {
+        const cx = el('button', 'kbk-cancel', 'রিকোয়েস্ট বন্ধ করুন');
+        cx.type = 'button';
+        cx.addEventListener('click', async () => {
+          if (!window.confirm('রিকোয়েস্টটি বন্ধ করবেন? আর কোনো অফার আসবে না।')) return;
+          cx.disabled = true;
+          const { error } = await supabase.rpc('kh_cancel_request', { p_request_id: r.id });
+          cx.disabled = false;
+          if (error) { toast(errText(error)); return; }
+          toast('রিকোয়েস্ট বন্ধ হয়েছে', 'success');
+          load();
+        });
+        p.appendChild(cx);
+      }
+    }
+    function openRequest(id) {
+      openId = null;
+      openReq = id;
+      paintRequest();
+      $('kbkBg').hidden = false;
+      $('kbkSheet').hidden = false;
+    }
+
     function render() {
       const live = rows.filter((b) => isLive(b.status));
+      const openReqs = reqs.filter((r) => r.status === 'open');
       $('kbkLiveN').textContent = live.length ? bn(live.length) : '';
+      $('kbkReqN').textContent = openReqs.length ? bn(openReqs.length) : '';
       document.querySelectorAll('.kbk-tabs button').forEach((x) => x.setAttribute('aria-selected', String(x.dataset.tab === tab)));
+      if (tab === 'req') {
+        const box = $('kbkList');
+        box.textContent = '';
+        const nr = el('a', 'kbk-newreq', '+ নতুন "মিস্ত্রি লাগবে" রিকোয়েস্ট');
+        nr.href = '/kajer-hero/request';
+        box.appendChild(nr);
+        if (!reqs.length) {
+          const e = el('div', 'kbk-empty');
+          e.appendChild(el('b', null, 'এখনো কোনো রিকোয়েস্ট দেননি'));
+          e.appendChild(document.createTextNode('কাজের কথা জানালে পুরো জেলার হিরোরা অফার পাঠাবে।'));
+          box.appendChild(e);
+        }
+        reqs.forEach((r) => box.appendChild(reqCard(r)));
+        if (openReq) paintRequest();
+        return;
+      }
       const list = tab === 'live' ? live : rows.filter((b) => !isLive(b.status));
       const box = $('kbkList');
       box.textContent = '';
@@ -142,6 +289,7 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
       }
       list.forEach((b) => box.appendChild(card(b)));
       if (openId) paintPanel();
+      if (openReq) paintRequest();
     }
 
     function paintPanel() {
@@ -221,16 +369,22 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
     }
 
     function openPanel(id) {
+      openReq = null;
       openId = id;
       paintPanel();
       $('kbkBg').hidden = false;
       $('kbkSheet').hidden = false;
     }
-    function closePanel() { openId = null; $('kbkBg').hidden = true; $('kbkSheet').hidden = true; }
+    function closePanel() { openId = null; openReq = null; $('kbkBg').hidden = true; $('kbkSheet').hidden = true; }
 
     async function load() {
       if (!rows.length) $('kbkList').innerHTML = window.SFSkeleton ? window.SFSkeleton.html('order', 2) : '';
-      const { data, error } = await supabase.rpc('kh_my_bookings', { p_side: 'customer' });
+      const [res, rq] = await Promise.all([
+        supabase.rpc('kh_my_bookings', { p_side: 'customer' }),
+        supabase.rpc('kh_my_requests'),
+      ]);
+      const { data, error } = res;
+      reqs = Array.isArray(rq.data) ? rq.data : reqs;
       if (error) {
         $('kbkList').textContent = '';
         $('kbkList').appendChild(el('div', 'kbk-empty', 'লোড করা যায়নি, একটু পরে আবার চেষ্টা করুন।'));
@@ -245,6 +399,8 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
       if (!session) { $('kbkLogin').hidden = false; return; }
       $('kbkMain').hidden = false;
       await load();
+      const rqId = params.get('request');
+      if (rqId && reqs.some((x) => x.id === rqId)) { tab = 'req'; render(); openRequest(rqId); }
       const o = params.get('open');
       const ch = params.get('chat');
       const pick = rows.find((x) => x.id === (o || ch));

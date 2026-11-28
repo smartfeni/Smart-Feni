@@ -8,7 +8,9 @@
 // ট্যাব:
 //   বুকিং   — নতুন রিকোয়েস্ট: একসেপ্ট / রিজেক্ট (RPC kh_respond_booking)। নম্বর-ঠিকানা গ্রহণের আগে লুকানো।
 //   চলমান   — কাস্টমারের নাম/নম্বর, কল, WhatsApp, চ্যাট, নেভিগেট; রওনা → কাজ শুরু → সম্পন্ন (RPC kh_update_booking)
-//   ওপেন মার্কেট — ধাপ ৫-এ (এখন "শীঘ্রই")
+//   ওপেন মার্কেট — পুরো জেলার খোলা "মিস্ত্রি লাগবে" রিকোয়েস্ট (RPC kh_market_feed); ফিল্টার সব/আমার স্কিলের/কাছাকাছি;
+//                 অফার (ঘণ্টা/দিন/পুরো কাজ, দাম, নোট) → kh_submit_offer, তুলে নেওয়া → kh_withdraw_offer।
+//                 কাস্টমারের নাম/নম্বর/ঠিকানা দেখা যায় না; অফার গ্রহণ হলে বুকিং চলমান ট্যাবে আসে।
 //   আগের    — সম্পন্ন/বাতিল/রিজেক্ট
 // ডাটা: RPC kh_my_bookings('worker')। রিফ্রেশ প্রতি ১২ সেকেন্ড। ?tab=, ?open=<id>, ?chat=<id> সাপোর্ট।
 // ইউজারের লেখা textContent দিয়ে।
@@ -46,7 +48,7 @@ import Skeleton from '../../components/ui/Skeleton.astro';
         <div class="pk-tabs" role="tablist">
           <button type="button" role="tab" data-tab="bookings">বুকিং <i id="pkNBook"></i></button>
           <button type="button" role="tab" data-tab="active">চলমান <i id="pkNAct" class="g"></i></button>
-          <button type="button" role="tab" data-tab="market">ওপেন মার্কেট</button>
+          <button type="button" role="tab" data-tab="market">ওপেন মার্কেট <i id="pkNMk"></i></button>
           <button type="button" role="tab" data-tab="history">আগের</button>
         </div>
       </div>
@@ -108,6 +110,20 @@ import Skeleton from '../../components/ui/Skeleton.astro';
     .pk-a.soft { background: #F2F4F8; border-color: #F2F4F8; }
     .pk-a.wide { grid-column: 1 / -1; }
     .pk-cancel { min-height: 40px; border: 0; background: none; color: #B91C1C; font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; align-self: center; }
+    .pk-mf { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; }
+    .pk-mf button { flex: none; min-height: 38px; padding: 0 14px; border-radius: 999px; border: 1px solid #E3E7EE; background: #fff; font: inherit; font-size: 13.5px; font-weight: 600; color: #1B2A4A; cursor: pointer; }
+    .pk-mf button[aria-pressed="true"] { background: #1B2A4A; border-color: #1B2A4A; color: #fff; }
+    .pk-tags { display: flex; gap: 6px; flex-wrap: wrap; }
+    .pk-cat { font-size: 12px; font-weight: 700; color: #1D4ED8; background: #EEF4FF; border-radius: 999px; padding: 2px 10px; }
+    .pk-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: #F2F4F8; border-radius: 12px; padding: 4px; }
+    .pk-seg button { min-height: 38px; border: 0; border-radius: 9px; background: transparent; font: inherit; font-size: 13px; font-weight: 600; color: #3B4458; cursor: pointer; }
+    .pk-seg button[aria-checked="true"] { background: #fff; color: #1B2A4A; box-shadow: 0 1px 3px rgba(27,42,74,.12); }
+    .pk-amt { display: flex; align-items: center; gap: 6px; min-height: 48px; border: 1.5px solid #E3E7EE; border-radius: 12px; padding: 0 12px; }
+    .pk-amt span { font-size: 17px; font-weight: 700; color: #5B6478; }
+    .pk-amt input { border: 0; outline: 0; flex: 1; min-width: 0; font: inherit; font-size: 17px; font-weight: 700; color: #1B2A4A; background: transparent; }
+    .pk-in { width: 100%; min-height: 46px; border: 1.5px solid #E3E7EE; border-radius: 12px; padding: 0 12px; font: inherit; font-size: 14px; color: #1B2A4A; box-sizing: border-box; }
+    .pk-myoffer { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: #F0FDF4; border-radius: 12px; padding: 8px 10px; color: #15803D; font-size: 14px; font-weight: 600; }
+    .pk-myoffer button { min-height: 40px; border: 0; background: none; color: #B91C1C; font: inherit; font-weight: 700; cursor: pointer; }
     .pk-empty { background: #fff; border-radius: 18px; padding: 28px 18px; text-align: center; color: #5B6478; font-size: 14.5px; line-height: 1.6; }
     .pk-empty b { display: block; color: #1B2A4A; font-size: 16px; margin-bottom: 4px; }
   </style>
@@ -124,6 +140,10 @@ import Skeleton from '../../components/ui/Skeleton.astro';
     let me = null;
     let rows = [];
     let flashId = params.get('open') || params.get('chat');
+    let feed = [];
+    let feedLoaded = false;
+    let mf = 'all';
+    const draft = {};
     const ACTIVE = ['accepted', 'on_way', 'working'];
 
     function ago(iso) {
@@ -250,16 +270,12 @@ import Skeleton from '../../components/ui/Skeleton.astro';
       const live = rows.filter((b) => ACTIVE.includes(b.status));
       $('pkNBook').textContent = req.length ? bn(req.length) : '';
       $('pkNAct').textContent = live.length ? bn(live.length) : '';
+      const mk = feed.filter((r) => r.mine_skill && !r.my_offer).length;
+      $('pkNMk').textContent = mk ? bn(mk) : '';
       document.querySelectorAll('.pk-tabs button').forEach((x) => x.setAttribute('aria-selected', String(x.dataset.tab === tab)));
       const box = $('pkList');
       box.textContent = '';
-      if (tab === 'market') {
-        const e = el('div', 'pk-empty');
-        e.appendChild(el('b', null, 'ওপেন মার্কেট শীঘ্রই আসছে'));
-        e.appendChild(document.createTextNode('এখানে পুরো ফেনী জেলার "মিস্ত্রি লাগবে" রিকোয়েস্ট দেখে নিজের রেটে অফার দিতে পারবেন।'));
-        box.appendChild(e);
-        return;
-      }
+      if (tab === 'market') { renderMarket(box); return; }
       const list = tab === 'bookings' ? req : tab === 'active' ? live : rows.filter((b) => !['requested'].concat(ACTIVE).includes(b.status));
       if (!list.length) {
         const e = el('div', 'pk-empty');
@@ -276,6 +292,129 @@ import Skeleton from '../../components/ui/Skeleton.astro';
       }
     }
 
+    // ================= ওপেন মার্কেট =================
+    function marketCard(r) {
+      const c = el('article', 'pk-card' + (r.mine_skill && !r.my_offer ? ' new' : '') + (r.id === flashId ? ' flash' : ''));
+      c.id = 'pk-' + r.id;
+      const top = el('div', 'pk-cardtop');
+      const tags = el('div', 'pk-tags');
+      String(r.categories || '').split(', ').filter(Boolean).forEach((n) => tags.appendChild(el('span', 'pk-cat', n)));
+      top.append(tags, el('span', 'pk-ago', ago(r.created_at)));
+      c.appendChild(top);
+      const d = el('div', 'pk-desc', r.description);
+      d.setAttribute('data-no-i18n', '');
+      c.appendChild(d);
+      const g = el('div', 'pk-grid');
+      cell(g, 'কখন', r.asap ? 'যত দ্রুত সম্ভব' : whenText(r));
+      cell(g, 'এলাকা', [r.union_name, r.upazila].filter(Boolean).join(', '));
+      c.appendChild(g);
+      c.appendChild(el('div', 'pk-hint', (r.offer_count ? bn(r.offer_count) + 'টি অফার এসেছে · ' : 'এখনো কেউ অফার দেননি · ') + 'কাস্টমারের নম্বর ও ঠিকানা অফার গ্রহণের পর দেখা যাবে।'));
+
+      if (r.my_offer) {
+        const mo = el('div', 'pk-myoffer');
+        mo.appendChild(el('span', null, 'আপনার অফার: ৳' + bn(r.my_offer.amount) + (r.my_offer.unit === 'hour' ? '/ঘণ্টা' : r.my_offer.unit === 'day' ? '/দিন' : ' (পুরো কাজ)')));
+        const w = el('button', null, 'তুলে নিন');
+        w.type = 'button';
+        w.addEventListener('click', async () => {
+          if (!window.confirm('অফারটি তুলে নেবেন? চাইলে পরে নতুন দামে আবার দিতে পারবেন।')) return;
+          w.disabled = true;
+          const { error } = await supabase.rpc('kh_withdraw_offer', { p_offer_id: r.my_offer.id });
+          w.disabled = false;
+          if (error) { toast(errText(error)); return; }
+          toast('অফার তুলে নেওয়া হয়েছে', 'success');
+          loadFeed();
+        });
+        mo.appendChild(w);
+        c.appendChild(mo);
+        return c;
+      }
+      if (!me.card_on) { c.appendChild(el('div', 'pk-hint', 'অফার দিতে উপরে নিজের কার্ড চালু করুন।')); return c; }
+
+      const dr = draft[r.id] || (draft[r.id] = { unit: 'job', amount: '', note: '' });
+      const seg = el('div', 'pk-seg');
+      seg.setAttribute('role', 'radiogroup');
+      seg.setAttribute('aria-label', 'রেটের ধরন');
+      [['hour', 'প্রতি ঘণ্টা'], ['day', 'প্রতি দিন'], ['job', 'পুরো কাজ']].forEach(([k, l]) => {
+        const b = el('button', null, l);
+        b.type = 'button';
+        b.setAttribute('role', 'radio');
+        b.setAttribute('aria-checked', String(dr.unit === k));
+        b.addEventListener('click', () => { dr.unit = k; seg.querySelectorAll('button').forEach((x) => x.setAttribute('aria-checked', String(x === b))); });
+        seg.appendChild(b);
+      });
+      const amt = el('label', 'pk-amt');
+      amt.appendChild(el('span', null, '৳'));
+      const ai = el('input');
+      ai.inputMode = 'numeric';
+      ai.maxLength = 6;
+      ai.placeholder = 'আপনার দাম';
+      ai.setAttribute('aria-label', 'অফারের দাম');
+      ai.value = dr.amount;
+      ai.addEventListener('input', () => { dr.amount = ai.value; });
+      amt.appendChild(ai);
+      const note = el('input', 'pk-in');
+      note.maxLength = 300;
+      note.placeholder = 'নোট: কখন আসতে পারবেন, কী লাগবে (ঐচ্ছিক)';
+      note.setAttribute('aria-label', 'অফারের নোট');
+      note.value = dr.note;
+      note.addEventListener('input', () => { dr.note = note.value; });
+      const go = el('button', 'pk-a main wide', 'অফার দিন');
+      go.type = 'button';
+      go.addEventListener('click', async () => {
+        const n = parseInt(String(dr.amount).replace(/[০-৯]/g, (x) => String('০১২৩৪৫৬৭৮৯'.indexOf(x))).replace(/[^0-9]/g, ''), 10);
+        if (!n) { toast('দাম লিখুন', 'warning'); ai.focus(); return; }
+        go.disabled = true;
+        const { error } = await supabase.rpc('kh_submit_offer', { p_request_id: r.id, p_unit: dr.unit, p_amount: n, p_note: dr.note.trim() || null });
+        go.disabled = false;
+        if (error) { toast(errText(error)); return; }
+        delete draft[r.id];
+        toast('অফার গেছে ✓ কাস্টমার আপনার নম্বর দেখে কল করতে পারবেন', 'success');
+        loadFeed();
+      });
+      const wrap = el('div', 'pk-acts');
+      wrap.style.gridTemplateColumns = '1fr';
+      wrap.append(seg, amt, note, go);
+      c.appendChild(wrap);
+      return c;
+    }
+
+    function renderMarket(box) {
+      const f = el('div', 'pk-mf');
+      [['all', 'সব রিকোয়েস্ট'], ['mine', 'আমার স্কিলের'], ['near', 'কাছাকাছি']].forEach(([k, l]) => {
+        const b = el('button', null, l);
+        b.type = 'button';
+        b.setAttribute('aria-pressed', String(mf === k));
+        b.addEventListener('click', () => { mf = k; render(); });
+        f.appendChild(b);
+      });
+      box.appendChild(f);
+      if (!feedLoaded) { box.insertAdjacentHTML('beforeend', window.SFSkeleton ? window.SFSkeleton.html('order', 2) : ''); return; }
+      const list = feed.filter((r) => mf === 'all' || (mf === 'mine' ? r.mine_skill : r.near));
+      if (!list.length) {
+        const e = el('div', 'pk-empty');
+        e.appendChild(el('b', null, 'এই মুহূর্তে খোলা রিকোয়েস্ট নেই'));
+        e.appendChild(document.createTextNode('নতুন রিকোয়েস্ট এলে আপনার স্কিলের হলে নোটিফিকেশন পাবেন।'));
+        box.appendChild(e);
+        return;
+      }
+      list.forEach((r) => box.appendChild(marketCard(r)));
+      if (flashId) {
+        const t = document.getElementById('pk-' + flashId);
+        if (t) setTimeout(() => t.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
+        flashId = null;
+      }
+    }
+
+    async function loadFeed() {
+      const { data, error } = await supabase.rpc('kh_market_feed');
+      if (error) return;
+      feed = Array.isArray(data) ? data : [];
+      feedLoaded = true;
+      // অফার লেখার মাঝখানে থাকলে পুরো তালিকা নতুন করে না আঁকি (লেখা হারাবে না)
+      const typing = tab === 'market' && document.activeElement && document.activeElement.closest && document.activeElement.closest('#pkList');
+      if (!typing) render();
+    }
+
     function paintCard() {
       const on = !!me.card_on;
       $('pkCard').setAttribute('aria-checked', String(on));
@@ -288,7 +427,8 @@ import Skeleton from '../../components/ui/Skeleton.astro';
       const { data, error } = await supabase.rpc('kh_my_bookings', { p_side: 'worker' });
       if (error) return;
       rows = Array.isArray(data) ? data : [];
-      render();
+      const typing = tab === 'market' && document.activeElement && document.activeElement.closest && document.activeElement.closest('#pkList');
+      if (!typing) render();
     }
 
     async function init() {
@@ -312,11 +452,11 @@ import Skeleton from '../../components/ui/Skeleton.astro';
       me = w;
       paintCard();
       $('pkMain').hidden = false;
-      await load();
+      await Promise.all([load(), loadFeed()]);
       const ch = params.get('chat');
       if (ch) { const b = rows.find((x) => x.id === ch); if (b) { tab = 'active'; render(); openChat(b.id, b.customer_name || 'কাস্টমার'); } }
       if (params.get('open')) { const b = rows.find((x) => x.id === params.get('open')); if (b) { tab = b.status === 'requested' ? 'bookings' : ACTIVE.includes(b.status) ? 'active' : 'history'; flashId = b.id; render(); } }
-      setInterval(() => { if (document.visibilityState === 'visible') load(); }, 12000);
+      setInterval(() => { if (document.visibilityState === 'visible') { load(); loadFeed(); } }, 12000);
     }
 
     $('pkCard').addEventListener('click', async () => {
