@@ -521,9 +521,31 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
     }
 
     function extOf(file) { return file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg'; }
-    async function upload(bucket, path, file) {
-      const { error } = await supabase.storage.from(bucket).upload(path, file, { contentType: file.type || 'image/jpeg', upsert: false });
-      if (error) throw new Error('UPLOAD:' + error.message);
+    const uploaded = new Map();   // File → { bucket, path } (আবার চেষ্টায় আগের আপলোড করা ছবি বাদ)
+    let upDone = 0;
+    let upTotal = 0;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    function isNetErr(m) { return /failed to fetch|networkerror|network request failed|load failed|timeout|aborted/i.test(String(m || '')); }
+    function showProgress() { $('khNext').textContent = 'ছবি যাচ্ছে (' + bn(upDone) + '/' + bn(upTotal) + ')'; }
+    async function upload(bucket, path, file, label) {
+      const prev = uploaded.get(file);
+      if (prev && prev.bucket === bucket) { upDone += 1; showProgress(); return prev.path; }
+      let lastMsg = '';
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          const { error } = await supabase.storage.from(bucket).upload(path, file, { contentType: file.type || 'image/jpeg', upsert: false });
+          if (!error) { uploaded.set(file, { bucket, path }); upDone += 1; showProgress(); return path; }
+          lastMsg = String(error.message || error);
+          // আগের চেষ্টায় আসলে আপলোড হয়ে গিয়েছিল (শুধু রেসপন্স আসেনি)
+          if (attempt > 0 && /already exists|duplicate/i.test(lastMsg)) { uploaded.set(file, { bucket, path }); upDone += 1; showProgress(); return path; }
+          if (!isNetErr(lastMsg)) break;
+        } catch (e) {
+          lastMsg = String((e && e.message) || e);
+          if (!isNetErr(lastMsg)) break;
+        }
+        if (attempt < 2) await sleep(1500 * (attempt + 1));
+      }
+      throw new Error('UPLOAD[' + label + ',' + Math.round((file.size || 0) / 1024) + 'KB,' + (file.type || '?') + ']:' + lastMsg);
     }
 
     // ===== সাবমিট =====
@@ -538,20 +560,20 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
         const uid = session.user.id;
         const ts = Date.now();
 
-        const photoPath = uid + '/kh-photo-' + ts + '.' + extOf(files.photo);
-        await upload('rider-photos', photoPath, files.photo);
+        if (navigator.onLine === false) { toast('ইন্টারনেট সংযোগ নেই, নেট চালু করে আবার চেষ্টা করুন'); return; }
+        upDone = 0;
+        upTotal = 3 + works.length;
+        showProgress();
+
+        const photoPath = await upload('rider-photos', uid + '/kh-photo-' + ts + '.' + extOf(files.photo), files.photo, 'photo');
         const photoUrl = supabase.storage.from('rider-photos').getPublicUrl(photoPath).data.publicUrl;
 
-        const nidF = uid + '/nid-front-' + ts + '.' + extOf(files.nidF);
-        const nidB = uid + '/nid-back-' + ts + '.' + extOf(files.nidB);
-        await upload('kh-docs', nidF, files.nidF);
-        await upload('kh-docs', nidB, files.nidB);
+        const nidF = await upload('kh-docs', uid + '/nid-front-' + ts + '.' + extOf(files.nidF), files.nidF, 'nid-front');
+        const nidB = await upload('kh-docs', uid + '/nid-back-' + ts + '.' + extOf(files.nidB), files.nidB, 'nid-back');
 
         const workPaths = [];
         for (let i = 0; i < works.length; i += 1) {
-          const p = uid + '/kh-work-' + ts + '-' + i + '.' + extOf(works[i]);
-          await upload('rider-photos', p, works[i]);
-          workPaths.push(p);
+          workPaths.push(await upload('rider-photos', uid + '/kh-work-' + ts + '-' + i + '.' + extOf(works[i]), works[i], 'work-' + (i + 1)));
         }
 
         const skills = picked.map((key) => (key === OTHER
@@ -584,8 +606,8 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
         await init();
       } catch (err) {
         const msg = String((err && err.message) || err);
-        if (msg.indexOf('UPLOAD:') === 0) {
-          toast('ছবি আপলোড হয়নি, আবার চেষ্টা করুন');
+        if (msg.indexOf('UPLOAD') === 0) {
+          toast(isNetErr(msg) ? 'নেট কানেকশন দুর্বল, ছবি যায়নি। নেট ঠিক করে আবার চেষ্টা করুন; আগের ছবিগুলো আবার দিতে হবে না' : 'ছবি আপলোড হয়নি, আবার চেষ্টা করুন');
           if (window.SFReportError) window.SFReportError({ kind: 'api_fail', action: 'kh_apply_upload', title: 'কাজের হিরো আবেদনের ছবি আপলোড ব্যর্থ', message: msg });
         } else {
           toast('সমস্যা হয়েছে, আবার চেষ্টা করুন');
