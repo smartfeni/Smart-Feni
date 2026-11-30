@@ -59,8 +59,7 @@ import DisputeReasonModal from '../../components/delivery/DisputeReasonModal.ast
         <div><b id="qoPayNum">—</b><button type="button" class="qo-copy" id="qoPayCopy">কপি</button></div>
       </div>
       <label class="qo-pf"><span>কত টাকা পাঠিয়েছেন <i class="required-mark">*</i></span><input id="qoPayAmt" type="number" inputmode="numeric" min="1" max="99999" /></label>
-      <label class="qo-pf"><span>TrxID বা শেষ ৪ ডিজিট <i class="required-mark">*</i></span><input id="qoPayTrx" maxlength="30" autocomplete="off" autocapitalize="characters" placeholder="যেমন: 9KX4ABCD12 বা 1234" /></label>
-      <p class="qo-hint">বিকাশ/নগদের মেসেজের TrxID, অথবা যে নম্বর থেকে পাঠিয়েছেন তার শেষ ৪ ডিজিট। যেকোনো একটা দিলেই হবে।</p>
+      <label class="qo-pf"><span>TrxID অথবা শেষ ৪ ডিজিট <i class="required-mark">*</i></span><small class="qo-pfhint">বিকাশ/নগদ মেসেজের TrxID লিখুন<br />অথবা যে নম্বর থেকে পাঠিয়েছেন তার শেষ ৪ ডিজিট</small><input id="qoPayTrx" maxlength="30" autocomplete="off" autocapitalize="characters" placeholder="9KX4ABCD12 অথবা 1234" /></label>
       <label class="qo-pf"><span>স্ক্রিনশট (ঐচ্ছিক)</span><input id="qoPayFile" type="file" accept="image/*" /></label>
       <p class="qo-bad" id="qoPayErr" role="alert" hidden></p>
       <button type="button" class="qo-btn" id="qoPayGo">পেমেন্ট জমা দিন</button>
@@ -218,6 +217,7 @@ import DisputeReasonModal from '../../components/delivery/DisputeReasonModal.ast
     .qo-pf { display: flex; flex-direction: column; gap: 5px; margin-top: 12px; flex: 1; min-width: 0; }
     .qo-pf span { font-size: 13px; font-weight: 600; color: #4A5568; }
     .qo-pf i.required-mark { color: #D14343; font-style: normal; }
+    .qo-pfhint { font-size: 12.5px; color: #6B7891; line-height: 1.55; }
     .qo-pf input { width: 100%; height: 48px; border: 1.5px solid #E2E7EF; border-radius: 14px; padding: 0 14px; font-size: 16px; color: #1B2A4A; background: #FBFCFE; }
     .qo-pf input[type=file] { height: auto; padding: 10px; font-size: 14px; }
     .qo-pf input:focus { outline: 0; border-color: #1B2A4A; }
@@ -490,7 +490,27 @@ import DisputeReasonModal from '../../components/delivery/DisputeReasonModal.ast
 
     let payMode = 'charge';
     let payMethod = 'bkash';
-    function openPay(mode, amt) {
+    // নম্বর প্রতিবার শিট খোলার সময় আনা হয় (পেজ খোলার পরে রাইডার ঠিক হতে বা বদলাতে পারে)
+    async function refreshPayNumber() {
+      const { data: pn, error } = await supabase.rpc('market_order_pay_number', { p_request_id: reqId });
+      if (error || !pn) return false;
+      const isRider = pn.receiver === 'rider';
+      const next = {
+        bkash: String(pn.bkash || '').trim(),
+        nagad: isRider ? '' : String(pn.nagad || '').trim(),
+        rider: isRider ? (pn.name || 'রাইডার') : '',
+      };
+      if (!next.bkash && !next.nagad) return false;
+      payCfg = next;
+      return true;
+    }
+
+    async function openPay(mode, amt) {
+      if (busy) return;
+      busy = true;
+      let ok = false;
+      try { ok = await refreshPayNumber(); } catch (e) { ok = false; } finally { busy = false; }
+      if (!ok) { toast('পেমেন্ট নম্বর আনা যায়নি, ইন্টারনেট দেখে আবার চাপুন', 'error'); return; }
       payMode = mode;
       $('qoPayAmt').value = String(amt);
       $('qoPayTrx').value = ''; $('qoPayFile').value = '';
@@ -896,15 +916,6 @@ import DisputeReasonModal from '../../components/delivery/DisputeReasonModal.ast
       if (!reqId) { empty('অর্ডারটি পাওয়া যায়নি।'); return; }
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) { empty('অর্ডার দেখতে লগইন করুন।'); if (window.openAuthModal) window.openAuthModal(); return; }
-      try {
-        const { data: st } = await supabase.from('site_settings').select('key, value').in('key', ['market_payment_bkash', 'market_payment_nagad']);
-        (st || []).forEach((r) => { if (r.key === 'market_payment_bkash') payCfg.bkash = (r.value || '').trim(); if (r.key === 'market_payment_nagad') payCfg.nagad = (r.value || '').trim(); });
-        if (reqId) {
-          // রাইডার-মোডে অগ্রিম যাবে অর্ডারের রাইডারের বিকাশে (না থাকলে অফিসের নম্বর)
-          const { data: pn } = await supabase.rpc('market_order_pay_number', { p_request_id: reqId });
-          if (pn && pn.receiver === 'rider' && pn.bkash) { payCfg.bkash = pn.bkash; payCfg.nagad = ''; payCfg.rider = pn.name || 'রাইডার'; }
-        }
-      } catch (e) { /* নম্বর না পেলে শুধু ফাঁকা */ }
       await load();
       if (req) live();
     }
