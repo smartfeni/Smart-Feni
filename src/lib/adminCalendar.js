@@ -71,7 +71,7 @@ const CSS = [
   '.sfcal-w span{text-align:center;font-size:12.5px;font-weight:600;color:#8FA0BC;padding:4px 0}',
   '.sfcal-d{height:48px;border:0;border-radius:12px;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;cursor:pointer;color:#1B2A4A;padding:0;font-family:inherit}',
   '.sfcal-d b{font-size:15px;font-weight:600;line-height:1.1}',
-  '.sfcal-d i{font-style:normal;font-size:11px;font-weight:700;color:#FF6B35;min-height:13px;line-height:13px}',
+  '.sfcal-d i{font-style:normal;font-size:12px;font-weight:700;color:#FF6B35;min-height:13px;line-height:13px}',
   '.sfcal-d.today b{color:#FF6B35}',
   '.sfcal-d.in{background:#FFF0E8;border-radius:0}',
   '.sfcal-d.s,.sfcal-d.e{background:#1B2A4A;color:#fff;border-radius:12px}',

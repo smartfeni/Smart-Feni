@@ -39,7 +39,7 @@ const STYLE = {
     "padding:9px 12px;border-radius:12px;font-size:14px;line-height:1.5;white-space:pre-line;word-break:break-word;",
   bubbleBot: "background:#fff;border:1px solid #e2ece4;border-bottom-left-radius:3px;color:#1B2A4A;",
   bubbleUser: "background:#1F9254;border-bottom-right-radius:3px;color:#fff;",
-  time: "font-size:10.5px;color:#9aa0aa;margin-top:3px;padding:0 3px;",
+  time: "font-size:12px;color:#9aa0aa;margin-top:3px;padding:0 3px;",
   linkCard:
     "display:inline-flex;align-items:center;gap:6px;margin-top:6px;padding:8px 12px;background:#EAF7EE;border:1px solid #BFE6CC;border-radius:8px;text-decoration:none;color:#14532D;font-size:13px;font-weight:600;max-width:100%;",
   linkIcon: "width:14px;height:14px;color:#1F9254;flex-shrink:0;",

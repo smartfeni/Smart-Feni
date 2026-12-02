@@ -98,7 +98,7 @@ function injectChatCss() {
     '.khc-list{flex:1;overflow-y:auto;padding:12px 14px;display:flex;flex-direction:column;gap:8px;background:#F8FAFC}',
     '.khc-m{max-width:80%;padding:8px 12px;border-radius:16px;font-size:14.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;background:#fff;box-shadow:0 1px 2px rgba(27,42,74,.08);align-self:flex-start}',
     '.khc-m.mine{align-self:flex-end;background:#FF6B35;color:#fff}',
-    '.khc-m small{display:block;font-size:11px;opacity:.75;margin-top:2px}',
+    '.khc-m small{display:block;font-size:12px;opacity:.75;margin-top:2px}',
     '.khc-empty{margin:auto;text-align:center;color:#6B7488;font-size:14px;line-height:1.6;padding:20px}',
     '.khc-form{display:flex;gap:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));border-top:1px solid #EEF0F4}',
     '.khc-form textarea{flex:1;min-height:46px;max-height:120px;border:1.5px solid #E3E7EE;border-radius:14px;padding:10px 12px;font:inherit;font-size:15px;resize:none;color:#1B2A4A}',
