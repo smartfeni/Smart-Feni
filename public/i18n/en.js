@@ -3931,4 +3931,10 @@ window.SF_I18N_EN = {
 "যাচাই করা দক্ষ কারিগর এখন ঘণ্টা বা দিন হিসেবে বুক করুন। আপনি নিজে দক্ষ কারিগর হলে": "Book verified skilled workers by the hour or day. If you are a skilled worker yourself,",
 "কাজের হিরো হিসেবে যুক্ত হয়ে": "join as a Kajer Hero",
 "নিজের পছন্দের কাজ খুঁজে নিন।": "and find work you like.",
+"প্রত্যাখ্যান করুন": "Reject",
+"সরিয়ে দিন": "Remove",
+"ব্রডকাস্ট করুন": "Broadcast",
+"উপরে নিন": "Move up",
+"নিচে নিন": "Move down",
+"{} স্টার": "{} stars",
 };
