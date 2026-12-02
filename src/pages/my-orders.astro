@@ -2544,28 +2544,19 @@ const ordersGuide = [
       if (serialRes.error) console.error('সিরিয়াল লোড এরর:', serialRes.error.message);
       const serialRequests = serialRes.error ? [] : (serialRes.data || []);
 
-      // ম্যানুয়াল (অফলাইন) অর্ডার: কাস্টমার ফোন রেজিস্টার্ড ইউজারের সাথে মিললে এখানে ট্র্যাক হয়
-      let manualOrders = [];
-      try {
-        const mo = await supabase.rpc('my_manual_orders');
-        if (!mo.error && Array.isArray(mo.data)) manualOrders = mo.data;
-      } catch (_) { /* ম্যানুয়াল অর্ডার লোড না হলেও বাকি অর্ডার দেখাবে */ }
-
-      // লোকাল রাইড রিকোয়েস্ট (অফার, ড্রাইভার, রিপোর্ট অবস্থাসহ)
-      let localRides = [];
-      try {
-        const lr = await supabase.rpc('local_ride_my_requests');
-        if (!lr.error && Array.isArray(lr.data)) localRides = lr.data;
-      } catch (_) { /* লোকাল রাইড লোড না হলেও বাকি অর্ডার দেখাবে */ }
+      // নিচের ৩টা কোয়েরি স্বাধীন, তাই একসাথে চলে (আগে একটার পর একটা)।
+      // যেকোনোটা ব্যর্থ হলে সেটা শুধু খালি থাকবে, বাকি অর্ডার আগের মতোই দেখাবে।
+      const safeList = (p) => Promise.resolve(p).then((r) => (!r.error && Array.isArray(r.data) ? r.data : []), () => []);
+      const [manualOrders, localRides, preorders] = await Promise.all([
+        // ম্যানুয়াল (অফলাইন) অর্ডার: কাস্টমার ফোন রেজিস্টার্ড ইউজারের সাথে মিললে এখানে ট্র্যাক হয়
+        safeList(supabase.rpc('my_manual_orders')),
+        // লোকাল রাইড রিকোয়েস্ট (অফার, ড্রাইভার, রিপোর্ট অবস্থাসহ)
+        safeList(supabase.rpc('local_ride_my_requests')),
+        // কুইক ডেলিভারির প্রি-অর্ডার (সরাসরি দোকানে)
+        safeList(supabase.from('market_preorders').select('id, order_no, status, items, items_total, delivery_date, request_id, created_at, delivery_shops(name)').eq('customer_profile_id', userId).order('created_at', { ascending: false }).limit(50)),
+      ]);
 
       const reviewedRequestIds = new Set((reviewsRes.data || []).map((r) => r.request_id));
-
-      // কুইক ডেলিভারির প্রি-অর্ডার (সরাসরি দোকানে)
-      let preorders = [];
-      try {
-        const po = await supabase.from('market_preorders').select('id, order_no, status, items, items_total, delivery_date, request_id, created_at, delivery_shops(name)').eq('customer_profile_id', userId).order('created_at', { ascending: false }).limit(50);
-        if (!po.error && Array.isArray(po.data)) preorders = po.data;
-      } catch (_) { /* প্রি-অর্ডার লোড না হলেও বাকি অর্ডার দেখাবে */ }
 
       const deliveryRequests = (deliveryRes.data || []).map((req) => ({
         ...req,

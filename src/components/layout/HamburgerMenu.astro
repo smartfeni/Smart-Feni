@@ -658,39 +658,40 @@
       }
     } catch (e) { /* উপেক্ষা */ }
 
-    const { data: modRows } = await supabase
-      .from('moderators')
-      .select('entity_type')
-      .eq('profile_id', session.user.id);
+    // নিচের ৪টা কোয়েরি একে অপরের উপর নির্ভর করে না, তাই একসাথে (Promise.all) —
+    // আগে একটার পর একটা চলত, মোবাইলে প্রতিটায় এক রাউন্ড-ট্রিপ বেশি লাগত
+    const [{ data: modRows }, { data: riderRow }, { data: lrDriver }, { data: repRows }] = await Promise.all([
+      supabase
+        .from('moderators')
+        .select('entity_type')
+        .eq('profile_id', session.user.id),
+      // ===== ডেলিভারি/রাইড হিরো — যার যেই ক্যাটাগরিতে (checkbox)
+      // রেজিস্ট্রেশন করা আছে সেটাই দেখাবে, is_active (অনলাইন/অফলাইন)
+      // যাই থাকুক না কেন — টগল অফ থাকলেও রাইডার নিজের ড্যাশবোর্ডে
+      // অ্যাক্সেস করতে পারবে =====
+      supabase
+        .from('delivery_riders')
+        .select('id, offers_delivery, offers_ride')
+        .eq('profile_id', session.user.id)
+        .maybeSingle(),
+      // ===== লোকাল রাইড ড্রাইভার — শুধু অনুমোদিত হলে মেনুতে "লোকাল রাইড" =====
+      supabase
+        .from('local_ride_drivers')
+        .select('status')
+        .eq('user_id', session.user.id)
+        .maybeSingle(),
+      // ===== ক্লিনিক প্রতিনিধি — clinic_reps-এ সক্রিয় রো + ক্লিনিক সক্রিয় =====
+      supabase
+        .from('clinic_reps')
+        .select('clinic_id, clinics!inner(is_active)')
+        .eq('user_id', session.user.id)
+        .eq('is_active', true)
+        .eq('clinics.is_active', true)
+        .limit(1),
+    ]);
 
     const isShopModerator = (modRows || []).some((m) => m.entity_type === 'shop');
     const isClubModerator = (modRows || []).some((m) => m.entity_type === 'club');
-
-    // ===== ডেলিভারি/রাইড হিরো — যার যেই ক্যাটাগরিতে (checkbox)
-    // রেজিস্ট্রেশন করা আছে সেটাই দেখাবে, is_active (অনলাইন/অফলাইন)
-    // যাই থাকুক না কেন — টগল অফ থাকলেও রাইডার নিজের ড্যাশবোর্ড
-    // অ্যাক্সেস করতে পারবে =====
-    const { data: riderRow } = await supabase
-      .from('delivery_riders')
-      .select('id, offers_delivery, offers_ride')
-      .eq('profile_id', session.user.id)
-      .maybeSingle();
-
-    // ===== লোকাল রাইড ড্রাইভার — শুধু অনুমোদিত হলে মেনুতে "লোকাল রাইড" দেখায় =====
-    const { data: lrDriver } = await supabase
-      .from('local_ride_drivers')
-      .select('status')
-      .eq('user_id', session.user.id)
-      .maybeSingle();
-
-    // ===== ক্লিনিক প্রতিনিধি — clinic_reps-এ সক্রিয় রো + ক্লিনিক সক্রিয় =====
-    const { data: repRows } = await supabase
-      .from('clinic_reps')
-      .select('clinic_id, clinics!inner(is_active)')
-      .eq('user_id', session.user.id)
-      .eq('is_active', true)
-      .eq('clinics.is_active', true)
-      .limit(1);
 
     const state = {
       userId: session.user.id,
