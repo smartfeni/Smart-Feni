@@ -62,13 +62,13 @@ function injectStyle() {
       border: 1.5px solid #E5EAF0; border-radius: 12px; background: #FBFCFE;
       color: #1B2A4A; font-family: inherit; font-size: 16px; font-weight: 600; text-align: center;
     }
-    .sf-t12-top select:focus { outline: none; border-color: #FF6B35; background: #fff; }
+    .sf-t12-top select:focus-visible, .sf-t12-per select:focus-visible { outline: 3px solid #1B2A4A; outline-offset: 2px; border-color: #1B2A4A; background: #fff; }
     .sf-t12-per select {
       width: 100%; min-width: 0; height: 44px; padding: 0 8px; box-sizing: border-box;
       border: 1.5px solid #E5EAF0; border-radius: 12px; background: #FBFCFE;
       color: #1B2A4A; font-family: inherit; font-size: 16px; font-weight: 600; text-align: center;
     }
-    .sf-t12-per select:focus { outline: none; border-color: #FF6B35; background: #fff; }
+    .sf-t12-invalid select { border-color: #E74C3C; background: #FFF5F5; }
     .sf-t12-src {
       position: absolute !important; width: 1px !important; height: 1px !important; opacity: 0 !important;
       pointer-events: none !important; padding: 0 !important; margin: 0 !important; border: 0 !important;
