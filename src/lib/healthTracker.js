@@ -578,7 +578,7 @@ function openReport() {
       contactEl.setAttribute('style', 'width:100%;border:1.5px solid #E5EAF0;border-radius:14px;padding:12px;font-size:0.9rem;font-family:inherit;color:#1B2A4A;background:#FBFCFE;box-sizing:border-box;');
       const cnote = document.createElement('p');
       cnote.textContent = 'ফাঁকা রাখলে আমরা আপনার সাথে যোগাযোগ করতে পারব না।';
-      cnote.setAttribute('style', 'font-size:0.76rem;color:#8FA0BC;line-height:1.5;margin:6px 0 0;');
+      cnote.setAttribute('style', 'font-size:0.76rem;color:#64748B;line-height:1.5;margin:6px 0 0;');
       contactWrap.appendChild(lab);
       contactWrap.appendChild(contactEl);
       contactWrap.appendChild(cnote);
@@ -599,7 +599,7 @@ function openReport() {
     const close = document.createElement('button');
     close.type = 'button';
     close.textContent = 'বন্ধ করুন';
-    close.setAttribute('style', 'width:100%;border:none;background:transparent;color:#8FA0BC;font-size:0.88rem;font-weight:700;font-family:inherit;cursor:pointer;padding:8px;');
+    close.setAttribute('style', 'width:100%;border:none;background:transparent;color:#64748B;font-size:0.88rem;font-weight:700;font-family:inherit;cursor:pointer;padding:8px;');
 
     const shut = () => { try { overlay.remove(); } catch (_) {} };
     close.addEventListener('click', shut);

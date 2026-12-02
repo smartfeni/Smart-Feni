@@ -68,7 +68,7 @@ const CSS = [
   '.sfcal-nav{width:44px;height:44px;border:0;border-radius:14px;background:#F1F5F9;color:#1B2A4A;font-size:22px;line-height:1;cursor:pointer;padding:0}',
   '.sfcal-nav:disabled{opacity:.35;cursor:not-allowed}',
   '.sfcal-w,.sfcal-g{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}',
-  '.sfcal-w span{text-align:center;font-size:12.5px;font-weight:600;color:#8FA0BC;padding:4px 0}',
+  '.sfcal-w span{text-align:center;font-size:12.5px;font-weight:600;color:#64748B;padding:4px 0}',
   '.sfcal-d{height:48px;border:0;border-radius:12px;background:transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;cursor:pointer;color:#1B2A4A;padding:0;font-family:inherit}',
   '.sfcal-d b{font-size:15px;font-weight:600;line-height:1.1}',
   '.sfcal-d i{font-style:normal;font-size:12px;font-weight:700;color:#FF6B35;min-height:13px;line-height:13px}',
