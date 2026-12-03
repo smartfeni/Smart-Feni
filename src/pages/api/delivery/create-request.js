@@ -230,8 +230,9 @@ const cleanPhone = (v) => String(v || '').replace(/[০-৯]/g, (x) => String('�
 async function resolveCustomerPhone(admin, user, given) {
   const { data: prof } = await admin.from('profiles').select('phone, full_name').eq('id', user.id).maybeSingle();
   const own = cleanPhone(prof && prof.phone);
-  if (BD_PHONE.test(own)) return { phone: own, oneTime: null, name: (prof && prof.full_name) || null };
   const g = cleanPhone(given);
+  // প্রোফাইলে নম্বর থাকলেও কাস্টমার এই অর্ডারের জন্য অন্য নম্বর দিলে সেটা ড্রপের যোগাযোগ (রাইডার এখানে কল করবে)
+  if (BD_PHONE.test(own)) return { phone: own, oneTime: BD_PHONE.test(g) && g !== own ? g : null, name: (prof && prof.full_name) || null };
   if (BD_PHONE.test(g)) return { phone: g, oneTime: g, name: (prof && prof.full_name) || null };
   return { error: 'আপনার সঠিক মোবাইল নম্বর দিন', code: 'PHONE_REQUIRED' };
 }

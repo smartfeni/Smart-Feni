@@ -190,6 +190,9 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
     let note = '';
     let busy = false;
     let profPhone = false; // প্রোফাইলে সঠিক নম্বর আছে কিনা; না থাকলে এক-বারের নম্বর ইনপুট
+    let ownPhone = ''; // প্রোফাইলের নম্বর
+    let phoneEdit = false; // প্রোফাইলের নম্বর থাকলেও এই অর্ডারের জন্য অন্য নম্বর
+    const oncePhone = () => (profPhone && !phoneEdit ? '' : phone); // সার্ভারে যাবে কিনা
     let fareApprox = false; // চার্জ হিসাব ব্যর্থ → সার্ভারের ফলব্যাক চার্জ (আনুমানিক)
     let unavailable = new Set(); // স্টকে নেই/মেনুতে নেই এমন কার্ট-আইটেম
     let oldCart = false; // ২৪ ঘণ্টার বেশি পুরনো কার্ট
@@ -493,11 +496,18 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
       const pc = card('যোগাযোগ', 'gadget');
       const pr = mk('div', 'qc-phone');
       pr.appendChild(mk('div', '', name || 'আপনি'));
-      if (phone && profPhone) pr.appendChild(mk('b', '', phone));
+      if (profPhone && !phoneEdit) {
+        pr.appendChild(mk('b', '', ownPhone));
+        // অন্য কারো জন্য অর্ডার: শুধু এই অর্ডারের নম্বর বদলানো (প্রোফাইল বদলায় না)
+        const pe = mk('button', 'qc-link', 'বদলান'); pe.type = 'button'; pe.style.marginLeft = 'auto';
+        pe.setAttribute('aria-label', 'এই অর্ডারের মোবাইল নম্বর বদলান');
+        pe.addEventListener('click', () => { phoneEdit = true; render(); const p2 = $('qcPhoneIn'); if (p2) { p2.focus(); p2.select(); } });
+        pr.appendChild(pe);
+      }
       pc.appendChild(pr);
-      if (!profPhone) {
+      if (!profPhone || phoneEdit) {
         const l = mk('label', 'qc-lbl'); l.htmlFor = 'qcPhoneIn';
-        l.appendChild(document.createTextNode('আপনার মোবাইল নম্বর ')); const rq = mk('span', '', '*'); rq.style.color = '#D92D20'; l.appendChild(rq);
+        l.appendChild(document.createTextNode(phoneEdit ? 'এই অর্ডারের মোবাইল নম্বর ' : 'আপনার মোবাইল নম্বর ')); const rq = mk('span', '', '*'); rq.style.color = '#D92D20'; l.appendChild(rq);
         l.style.cssText = 'display:block;margin:10px 0 6px;font-weight:700;font-size:14px;';
         pc.appendChild(l);
         const pi = mk('input'); pi.id = 'qcPhoneIn'; pi.type = 'tel'; pi.inputMode = 'tel'; pi.maxLength = 14; pi.required = true; pi.autocomplete = 'tel';
@@ -506,13 +516,18 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
         pi.addEventListener('input', () => {
           const was = validPhone(phone);
           phone = pi.value.replace(/[০-৯]/g, (x) => String('০১২৩৪৫৬৭৮৯'.indexOf(x))).trim();
-          try { localStorage.setItem('sf_once_phone', phone); } catch (e) {}
+          if (!profPhone) { try { localStorage.setItem('sf_once_phone', phone); } catch (e) {} }
           if (was !== validPhone(phone)) { render(); const p2 = $('qcPhoneIn'); if (p2) { p2.focus(); p2.setSelectionRange(p2.value.length, p2.value.length); } }
         });
         pc.appendChild(pi);
         pc.appendChild(errMsg('qcPhoneIn', 'মোবাইল নম্বর দিন'));
         const hn = mk('p', '', 'শুধু এই অর্ডারের জন্য। রাইডার/দোকান এই নম্বরে কল করবে।'); hn.style.cssText = 'margin:6px 0 0;font-size:12.5px;color:#6B7891;';
         pc.appendChild(hn);
+        if (phoneEdit) {
+          const keep = mk('button', 'qc-link', 'প্রোফাইলের নম্বর রাখুন'); keep.type = 'button';
+          keep.addEventListener('click', () => { phoneEdit = false; phone = ownPhone; render(); });
+          pc.appendChild(keep);
+        }
       }
       body.appendChild(pc);
 
@@ -615,7 +630,7 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
             dropInstructions: (($('qcIns') && $('qcIns').value) || d.instructions || '').trim(),
             dropLocSource: d.lat !== null ? 'map' : 'manual',
             customerFare: needCust ? Number(custFare) : undefined,
-            customerPhone: profPhone ? undefined : phone,
+            customerPhone: oncePhone() || undefined,
           }),
         });
         const out = await res.json().catch(() => ({}));
@@ -655,7 +670,7 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
         const { data, error } = await supabase.rpc('market_create_preorder', {
           p_shop_id: shop.id,
           p_items: c.lines.map((l) => ({ item_id: l.id, qty: l.qty })),
-          p_drop: { address: d.address + (ins ? ' (' + ins + ')' : ''), lat: d.lat, lng: d.lng, upazila: d.upazila || '', union: d.union || '', phone: profPhone ? '' : phone },
+          p_drop: { address: d.address + (ins ? ' (' + ins + ')' : ''), lat: d.lat, lng: d.lng, upazila: d.upazila || '', union: d.union || '', phone: oncePhone() },
           p_note: note.trim(),
           p_wanted_date: wantDate || null,
         });
@@ -712,6 +727,7 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
         }
         if (p && p.data) { phone = p.data.phone || ''; name = p.data.full_name || ''; }
         profPhone = validPhone(phone);
+        if (profPhone) ownPhone = phone;
         if (!profPhone) { try { phone = localStorage.getItem('sf_once_phone') || ''; } catch (e) { phone = ''; } }
       } catch (e) {
         loadFailed = true;

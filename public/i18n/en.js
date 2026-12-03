@@ -4006,4 +4006,7 @@ window.SF_I18N_EN = {
 "চার্জ হিসাব হচ্ছে, একটু অপেক্ষা করুন": "Calculating the charge, please wait",
 "চার্জ ৳৪০ থেকে ৳৫০০-এর মধ্যে দিন": "Enter a charge between ৳40 and ৳500",
 "{} সরান": "Remove {}",
+"এই অর্ডারের মোবাইল নম্বর": "Mobile number for this order",
+"প্রোফাইলের নম্বর রাখুন": "Keep profile number",
+"এই অর্ডারের মোবাইল নম্বর বদলান": "Change mobile number for this order",
 };
