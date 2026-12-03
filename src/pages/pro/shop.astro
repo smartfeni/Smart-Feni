@@ -140,6 +140,26 @@ const guideSteps = [
         </div>
       </div>
 
+      <!-- প্রি-অর্ডারের নিশ্চিত/বাতিলের শিট (ব্রাউজারের confirm/prompt-এর বদলে) -->
+      <div class="ps-overlay" id="psPoOv">
+        <div class="ps-sheet" role="dialog" aria-modal="true" aria-labelledby="psPoT">
+          <div class="ps-grip"></div>
+          <h2 class="ps-sh" id="psPoT"></h2>
+          <p class="ps-po-msg" id="psPoMsg"></p>
+          <form id="psPoForm" novalidate>
+            <div id="psPoWhy" hidden>
+              <label class="ps-po-lbl" for="psPoIn">বাতিলের কারণ <i class="required-mark">*</i></label>
+              <textarea class="ps-in" id="psPoIn" maxlength="300" placeholder="যেমন: এই দিনে বানানো সম্ভব না" aria-describedby="psPoInE"></textarea>
+              <em class="field-error-msg" id="psPoInE" data-error-for="psPoIn" role="alert">বাতিলের কারণ লিখুন (কমপক্ষে ৩ অক্ষর)</em>
+            </div>
+            <div class="ps-acts">
+              <button type="submit" class="ps-cta" id="psPoGo"></button>
+              <button type="button" class="ps-ghost" id="psPoClose">ফিরে যান</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
       <!-- আইটেম যোগ/এডিট -->
       <div class="ps-overlay" id="psItOv">
         <div class="ps-sheet" role="dialog" aria-label="আইটেম">
@@ -276,6 +296,7 @@ const guideSteps = [
     .ps-hours-head i { transition: transform .15s; color: #5B6B86; }
     .ps-hours-head[aria-expanded='true'] i { transform: rotate(180deg); }
     .ps-hours form { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 10px; }
+    .ps-hours form[hidden] { display: none; } /* display:flex-এ hidden কাজ করত না → ডিফল্টে ভাঁজ */
     .ps-hrs-all { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; font-size: 14.5px; cursor: pointer; }
     .ps-hrs-all input { width: 22px; height: 22px; accent-color: #FF6B35; }
     .ps-hrs-times { display: flex; gap: 10px; flex-wrap: wrap; }
@@ -340,6 +361,11 @@ const guideSteps = [
     .ps-rs { height: 44px; border: 1.5px solid #D5DCE8; border-radius: 22px; background: #fff; padding: 0 16px; font-weight: 600; font-size: 14.5px; cursor: pointer; }
     .ps-rs.sel { border-color: #FF6B35; background: #FFF6F1; }
     .ps-err { color: #B3261E; font-weight: 600; font-size: 14px; margin: 10px 0 0; }
+    .ps-po-msg { margin: 0 0 6px; font-size: 15px; line-height: 1.6; color: #33415C; white-space: pre-line; }
+    .ps-po-msg:empty { display: none; }
+    .ps-po-lbl { display: block; margin-top: 6px; font-weight: 700; font-size: 14px; color: #1B2A4A; }
+    .ps-po-lbl .required-mark { color: #D92D20; font-style: normal; }
+    #psPoForm em.field-error-msg { font-style: normal; font-size: 13px; font-weight: 600; color: #B42318; }
 
     .ps-receipt { font-size: 14.5px; }
     .ps-receipt h3 { margin: 0; text-align: center; font-size: 18px; }
@@ -430,7 +456,8 @@ const guideSteps = [
     let hlId = new URLSearchParams(window.location.search).get('o');
     let knownNew = new Set();
 
-    function toast(m, t) { if (window.showToast) window.showToast(m, t); }
+    // showToast শুধু success/error চেনে; সতর্কতা লাল
+    function toast(m, t) { if (window.showToast) window.showToast(m, t === 'warning' ? 'error' : t); }
     const bn = (n) => String(n).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]);
     const money = (n) => '৳' + bn(Number.isInteger(Number(n)) ? Number(n) : Number(n).toFixed(2));
 
@@ -613,6 +640,49 @@ const guideSteps = [
       if (error || !data || !data.ok) { toast('হয়নি: ' + ((data && data.reason) || (error && error.message) || ''), 'error'); return false; }
       return true;
     }
+    // প্রি-অর্ডারের প্রশ্নের শিট: ok → true (why থাকলে লেখা কারণ), বাতিল → null
+    let poResolve = null;
+    function poAsk({ title, msg, yes, danger, why }) {
+      if (poResolve) poResolve(null);
+      $('psPoT').textContent = title;
+      // msg: একটা লেখা বা লাইনের তালিকা (প্রতি লাইন আলাদা span — অনুবাদ লাইন ধরে মেলে)
+      const pm = $('psPoMsg'); pm.textContent = '';
+      (Array.isArray(msg) ? msg : msg ? [msg] : []).forEach((t) => { const s = h('span', '', t); s.style.display = 'block'; pm.appendChild(s); });
+      const go = $('psPoGo');
+      go.textContent = yes;
+      go.classList.toggle('ps-danger', !!danger);
+      const inp = $('psPoIn');
+      $('psPoWhy').hidden = !why;
+      inp.required = !!why;
+      inp.value = '';
+      inp.classList.remove('field-invalid');
+      $('psPoInE').classList.remove('show');
+      $('psPoOv').classList.add('active');
+      setTimeout(() => (why ? inp : go).focus(), 60);
+      return new Promise((res) => { poResolve = res; });
+    }
+    function poClose(val) {
+      $('psPoOv').classList.remove('active');
+      const r = poResolve; poResolve = null;
+      if (r) r(val);
+    }
+    $('psPoForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      if ($('psPoWhy').hidden) { poClose(true); return; }
+      const inp = $('psPoIn');
+      if (window.SFValidateForm && !window.SFValidateForm($('psPoForm'))) return;
+      const v = inp.value.trim();
+      if (v.length < 3) {
+        inp.classList.add('field-invalid'); $('psPoInE').classList.add('show'); inp.focus();
+        toast('বাতিলের কারণ লিখুন (কমপক্ষে ৩ অক্ষর)', 'error');
+        return;
+      }
+      poClose(v);
+    });
+    $('psPoClose').addEventListener('click', () => poClose(null));
+    $('psPoOv').addEventListener('click', (e) => { if (e.target === $('psPoOv')) poClose(null); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('psPoOv').classList.contains('active')) poClose(null); });
+
     function preCard(o) {
       const st = PO_ST[o.status] || PO_ST.pending;
       const c = h('div', 'ps-card');
@@ -656,11 +726,11 @@ const guideSteps = [
         const dl = h('label', ''); dl.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;';
         dl.appendChild(h('span', '', 'ডেলিভারির দিন'));
         const di = h('input'); di.type = 'date'; di.min = dhakaToday(); di.value = o.delivery_date || o.wanted_date || dhakaToday();
-        di.style.cssText = 'flex:1;min-height:42px;border:1.5px solid #E2E8F0;border-radius:12px;padding:0 10px;font:inherit;';
+        di.style.cssText = 'flex:1;min-height:44px;border:1.5px solid #E2E8F0;border-radius:12px;padding:0 10px;font:inherit;';
         dl.appendChild(di); box.appendChild(dl);
         const ni = h('input'); ni.type = 'text'; ni.maxLength = 300; ni.placeholder = 'কাস্টমারের জন্য নোট (ঐচ্ছিক) — যেমন ডেলিভারি চার্জ, পেমেন্ট'; ni.value = o.shop_note || '';
         ni.setAttribute('aria-label', 'কাস্টমারের জন্য নোট');
-        ni.style.cssText = 'min-height:42px;border:1.5px solid #E2E8F0;border-radius:12px;padding:0 10px;font:inherit;';
+        ni.style.cssText = 'min-height:44px;border:1.5px solid #E2E8F0;border-radius:12px;padding:0 10px;font:inherit;';
         box.appendChild(ni);
         const r1 = h('div', ''); r1.style.cssText = 'display:flex;gap:8px;';
         const ok = poBtn(o.status === 'pending' ? '✅ কনফার্ম করুন' : 'দিন/নোট আপডেট', '#FF6B35', '#fff');
@@ -669,13 +739,22 @@ const guideSteps = [
         if (o.status === 'confirmed') {
           const r2 = h('div', ''); r2.style.cssText = 'display:flex;gap:8px;';
           const self = poBtn('📦 নিজে দিয়েছি', '#fff', '#17663F', '#9AD8B5');
-          self.addEventListener('click', async () => { if (!confirm('অর্ডারটি কাস্টমারের কাছে পৌঁছে দিয়েছেন?')) return; self.disabled = true; if (await poAct(o, 'delivered')) { toast('ডেলিভারি হয়েছে ✓', 'success'); poSig = ''; refresh(); } self.disabled = false; });
+          self.addEventListener('click', async () => { if (!(await poAsk({ title: 'অর্ডারটি কাস্টমারের কাছে পৌঁছে দিয়েছেন?', yes: '📦 হ্যাঁ, দিয়েছি' }))) return; self.disabled = true; if (await poAct(o, 'delivered')) { toast('ডেলিভারি হয়েছে ✓', 'success'); poSig = ''; refresh(); } self.disabled = false; });
           const rider = poBtn('🛵 রাইডার দিয়ে পাঠান', '#1B2A4A', '#fff');
           rider.addEventListener('click', async () => {
             rider.disabled = true;
             const { data: fare } = await supabase.rpc('shop_preorder_fare', { p_id: o.id });
             const f = Number(fare) || 60;
-            if (!confirm('স্মার্ট ফেনী রাইডার আপনার দোকান থেকে নিয়ে কাস্টমারকে দেবে।\nডেলিভারি চার্জ আনুমানিক ' + money(f) + ' (কাস্টমার দেবেন)।\nরাইডার কাস্টমার থেকে মোট ' + money(Number(o.items_total) + f) + ' নেবে; পণ্যের টাকা আপনার "হিসাব"-এ পাওনা হিসেবে আসবে।\n\nপাঠাবেন?')) { rider.disabled = false; return; }
+            const okRider = await poAsk({
+              title: 'রাইডার দিয়ে পাঠাবেন?',
+              msg: [
+                'স্মার্ট ফেনী রাইডার আপনার দোকান থেকে নিয়ে কাস্টমারকে দেবে।',
+                'ডেলিভারি চার্জ আনুমানিক ' + money(f) + ' (কাস্টমার দেবেন)।',
+                'রাইডার কাস্টমার থেকে মোট ' + money(Number(o.items_total) + f) + ' নেবে; পণ্যের টাকা আপনার "হিসাব"-এ পাওনা হিসেবে আসবে।',
+              ],
+              yes: '🛵 রাইডার দিয়ে পাঠান',
+            });
+            if (!okRider) { rider.disabled = false; return; }
             const { data, error } = await supabase.rpc('shop_preorder_dispatch', { p_id: o.id });
             rider.disabled = false;
             if (error || !data || !data.ok) { toast('পাঠানো যায়নি: ' + ((data && data.reason) || (error && error.message) || ''), 'error'); return; }
@@ -684,8 +763,10 @@ const guideSteps = [
           r2.appendChild(self); r2.appendChild(rider); box.appendChild(r2);
         }
         const cx = h('button', '', 'বাতিল করুন'); cx.type = 'button';
-        cx.style.cssText = 'min-height:40px;border:0;background:none;color:#B3261E;font:inherit;font-weight:700;cursor:pointer;';
-        cx.addEventListener('click', async () => { const why = prompt('বাতিলের কারণ লিখুন (কাস্টমার দেখবেন)'); if (!why || why.trim().length < 3) return; if (await poAct(o, 'cancel', null, why.trim())) { toast('বাতিল হয়েছে', 'success'); poSig = ''; refresh(); } });
+        cx.style.cssText = 'min-height:44px;border:0;background:none;color:#B3261E;font:inherit;font-weight:700;cursor:pointer;';
+        cx.addEventListener('click', async () => {
+          const why = await poAsk({ title: 'প্রি-অর্ডার বাতিল', msg: 'বাতিলের কারণ কাস্টমার দেখবেন।', yes: 'বাতিল নিশ্চিত করুন', danger: true, why: true });
+          if (!why) return; if (await poAct(o, 'cancel', null, why.trim())) { toast('বাতিল হয়েছে', 'success'); poSig = ''; refresh(); } });
         box.appendChild(cx);
         c.appendChild(box);
       }
@@ -1508,7 +1589,16 @@ const guideSteps = [
       paintOpen();
       paintHours();
       orders = []; knownNew = new Set();
-      $('psPreTab').style.display = shop.delivery_kind === 'preorder' ? '' : 'none';
+      // প্রি-অর্ডার দোকান: ইনস্ট্যান্ট অর্ডারের ট্যাব/ব্যস্ত/সাউন্ড লাগে না, সরাসরি প্রি-অর্ডার ট্যাব
+      const pre = shop.delivery_kind === 'preorder';
+      $('psPreTab').style.display = pre ? '' : 'none';
+      document.querySelectorAll('.ps-tab[data-tab="orders"], .ps-tab[data-tab="done"]').forEach((x) => { x.style.display = pre ? 'none' : ''; });
+      $('psBusyRow').style.display = pre ? 'none' : '';
+      $('psSoundBtn').style.display = pre ? 'none' : '';
+      if (pre && (tab === 'orders' || tab === 'done')) tab = 'preorders';
+      else if (!pre && tab === 'preorders' && new URLSearchParams(location.search).get('tab') !== 'preorders') tab = 'orders';
+      document.querySelectorAll('.ps-tab').forEach((x) => x.classList.toggle('active', x.dataset.tab === tab));
+      $('psPane').innerHTML = '';
       paintPreBadge();
       await refresh();
     }

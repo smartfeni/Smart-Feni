@@ -4009,4 +4009,13 @@ window.SF_I18N_EN = {
 "এই অর্ডারের মোবাইল নম্বর": "Mobile number for this order",
 "প্রোফাইলের নম্বর রাখুন": "Keep profile number",
 "এই অর্ডারের মোবাইল নম্বর বদলান": "Change mobile number for this order",
+"রাইডার দিয়ে পাঠাবেন?": "Send with a rider?",
+"স্মার্ট ফেনী রাইডার আপনার দোকান থেকে নিয়ে কাস্টমারকে দেবে।": "A Smart Feni rider will pick it up from your shop and deliver it to the customer.",
+"ডেলিভারি চার্জ আনুমানিক {} (কাস্টমার দেবেন)।": "Delivery charge about {} (paid by the customer).",
+"রাইডার কাস্টমার থেকে মোট {} নেবে; পণ্যের টাকা আপনার \"হিসাব\"-এ পাওনা হিসেবে আসবে।": "The rider will collect {} in total from the customer; the product amount will show as due in your \"Account\".",
+"প্রি-অর্ডার বাতিল": "Cancel pre-order",
+"বাতিলের কারণ কাস্টমার দেখবেন।": "The customer will see the cancel reason.",
+"📦 হ্যাঁ, দিয়েছি": "📦 Yes, delivered",
+"যেমন: এই দিনে বানানো সম্ভব না": "e.g. Can't make it on this day",
+"বাতিলের কারণ লিখুন (কমপক্ষে ৩ অক্ষর)": "Write the cancel reason (at least 3 characters)",
 };
