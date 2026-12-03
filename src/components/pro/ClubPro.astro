@@ -3,9 +3,11 @@
 // ============================================================
 // Pro ক্লাব: সব রুট (/pro/club, /pro/club/posts|members|joins|donors|announce|inbox|settings) এই এক কম্পোনেন্টে।
 // স্ক্রিপ্ট location.pathname দেখে ভিউ বাছে। পুরনো ?tab= লিংক (নোটিফিকেশন) নতুন ঠিকানায় যায়।
-// ধাপ A: হোম ড্যাশবোর্ড (করণীয়, সংখ্যা, টাইল, প্রোফাইল বার) + রুট; প্রতিটা অংশে এখনো
-// শেয়ার্ড club-dashboard কম্পোনেন্ট (মেইন /my-club-ও এগুলো ব্যবহার করে, তাই ওগুলো বদলানো হয়নি)।
-// পরের ধাপে (B–F) অংশগুলো Pro-র নিজস্ব কম্পোনেন্টে বদলাবে।
+// ধাপ A: হোম ড্যাশবোর্ড (করণীয়, সংখ্যা, টাইল, প্রোফাইল বার) + রুট।
+// ধাপ B: পোস্ট → src/lib/proClubPosts.js (Pro-র নিজস্ব)।
+// বাকি অংশে এখনো শেয়ার্ড club-dashboard কম্পোনেন্ট (মেইন /my-club-ও এগুলো ব্যবহার করে, তাই ওগুলো
+// বদলানো হয়নি); পরের ধাপে (C–F) Pro-র নিজস্ব ভিউতে বদলাবে।
+// ইনবক্স পড়া/জয়েন সামলানো RLS-এ manage_orders পারমিশনে বাঁধা, তাই সেটা না থাকলে দুটোই লুকানো।
 // মডারেটর: moderators (entity_type='club')। জয়েন = can_manage_orders, সেটিংস = can_edit_settings,
 // মডারেটর-ব্যবস্থাপনা শুধু মালিক। বাকি পারমিশন body ক্লাস (mod-no-*) দিয়ে কম্পোনেন্ট নিজে মানে।
 // ============================================================
@@ -13,7 +15,6 @@ import BaseLayout from '../layout/BaseLayout.astro';
 import Skeleton from '../ui/Skeleton.astro';
 import ProfileEditTab from '../club-dashboard/ProfileEditTab.astro';
 import MembersCommitteeTab from '../club-dashboard/MembersCommitteeTab.astro';
-import PostsTab from '../club-dashboard/PostsTab.astro';
 import NotificationsInbox from '../club-dashboard/NotificationsInbox.astro';
 import JoinRequestsInbox from '../club-dashboard/JoinRequestsInbox.astro';
 import BroadcastModal from '../club-dashboard/BroadcastModal.astro';
@@ -43,7 +44,7 @@ import ImageLightbox from '../ImageLightbox.astro';
 
         <div id="cpHome" class="pd-sec" hidden></div>
 
-        <section class="cp-panel" data-view="posts" hidden><PostsTab /></section>
+        <section class="cp-panel" data-view="posts" hidden><div id="cpPosts"></div></section>
         <section class="cp-panel" data-view="members" hidden><MembersCommitteeTab /></section>
         <section class="cp-panel" data-view="joins" hidden><JoinRequestsInbox /></section>
         <section class="cp-panel" data-view="donors" hidden><DonorTab /></section>
@@ -328,6 +329,7 @@ import ImageLightbox from '../ImageLightbox.astro';
   <script>
     import { supabase } from '../../lib/supabase.js';
     import { injectStyle, secHead, todoCard, kpiRow, tileGrid, completeBar } from '../../lib/proDash.js';
+    import { mountClubPosts } from '../../lib/proClubPosts.js';
 
     injectStyle();
     const $ = (id) => document.getElementById(id);
@@ -344,6 +346,7 @@ import ImageLightbox from '../ImageLightbox.astro';
     let perms = null; // মডারেটরের পারমিশন; মালিক হলে null
     let view = 'home';
     let homeSeq = 0;
+    let postsView = null;
 
     const VIEW_PATH = {
       home: '/pro/club', posts: '/pro/club/posts', members: '/pro/club/members', joins: '/pro/club/joins',
@@ -358,7 +361,7 @@ import ImageLightbox from '../ImageLightbox.astro';
 
     function allowed(v) {
       if (isOwner) return true;
-      if (v === 'joins') return !!(perms && perms.can_manage_orders);
+      if (v === 'joins' || v === 'inbox') return !!(perms && perms.can_manage_orders);
       if (v === 'settings') return !!(perms && perms.can_edit_settings);
       return true;
     }
@@ -384,6 +387,13 @@ import ImageLightbox from '../ImageLightbox.astro';
       applyView();
       window.scrollTo(0, 0);
       if (v === 'home') renderHome();
+      if (v === 'posts' && !postsView) {
+        postsView = mountClubPosts($('cpPosts'), {
+          club,
+          canEdit: isOwner || !!(perms && perms.can_edit_listings),
+          canDelete: isOwner || !!(perms && perms.can_delete_listings),
+        });
+      }
     }
     window.addEventListener('popstate', (e) => go((e.state && e.state.cpView) || viewFromPath(), 'none'));
     $('cpSubBack').addEventListener('click', () => {
@@ -462,7 +472,7 @@ import ImageLightbox from '../ImageLightbox.astro';
       box.appendChild(secHead('করণীয়'));
       const todos = [];
       if (allowed('joins') && k.joins) todos.push({ icon: 'fa-user-plus', title: 'জয়েন রিকোয়েস্ট অপেক্ষায়', sub: 'গ্রহণ বা বাতিল করুন', count: bn(k.joins), onClick: () => go('joins', 'push') });
-      if (k.unread) todos.push({ icon: 'fa-envelope', title: 'ইনবক্সে নতুন আমন্ত্রণ', sub: 'অন্য ক্লাবের পাঠানো', count: bn(k.unread), tone: 'info', onClick: () => go('inbox', 'push') });
+      if (allowed('inbox') && k.unread) todos.push({ icon: 'fa-envelope', title: 'ইনবক্সে নতুন আমন্ত্রণ', sub: 'অন্য ক্লাবের পাঠানো', count: bn(k.unread), tone: 'info', onClick: () => go('inbox', 'push') });
       if (!club.is_published && allowed('settings')) todos.push({ icon: 'fa-eye-slash', title: 'ক্লাব পাবলিকে লুকানো আছে', sub: 'লোগো ও কভার দিয়ে চালু করলে সবাই ক্লাব পেজ দেখবে', onClick: () => go('settings', 'push') });
       if (todos.length) todos.forEach((t) => box.appendChild(todoCard(t)));
       else box.appendChild(h('p', 'pd-empty', 'সব কাজ শেষ ✓'));
