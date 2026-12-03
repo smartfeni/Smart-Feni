@@ -91,6 +91,35 @@ const guideSteps = [
           <button type="button" class="ps-ghost ps-sm" data-busy="0" id="psBusyClear" style="display:none;">ব্যস্ত বন্ধ</button>
         </div>
 
+        <!-- খোলা-বন্ধের সময় ও সাপ্তাহিক ছুটি (ভাঁজ করা) -->
+        <div class="ps-card ps-hours">
+          <button type="button" class="ps-hours-head" id="psHoursBtn" aria-expanded="false" aria-controls="psHoursBody">
+            <span><b>খোলা-বন্ধের সময়</b><small id="psHoursSum"></small></span>
+            <i class="fas fa-chevron-down" aria-hidden="true"></i>
+          </button>
+          <form id="psHoursBody" hidden novalidate>
+            <label class="ps-hrs-all"><input type="checkbox" id="psHrsAll" /> সারাদিন খোলা (নির্দিষ্ট সময় নেই)</label>
+            <div class="ps-hrs-times" id="psHrsTimes">
+              <label class="ps-hrs-f"><span>খোলে <i class="required-mark">*</i></span><input type="time" id="psHrsOpen" required /></label>
+              <label class="ps-hrs-f"><span>বন্ধ হয় <i class="required-mark">*</i></span><input type="time" id="psHrsClose" required /></label>
+            </div>
+            <label class="ps-hrs-f"><span>সাপ্তাহিক ছুটি</span>
+              <select id="psHrsOff" class="ps-in" style="margin-top:4px;">
+                <option value="">ছুটি নেই</option>
+                <option value="5">শুক্রবার</option>
+                <option value="6">শনিবার</option>
+                <option value="0">রবিবার</option>
+                <option value="1">সোমবার</option>
+                <option value="2">মঙ্গলবার</option>
+                <option value="3">বুধবার</option>
+                <option value="4">বৃহস্পতিবার</option>
+              </select>
+            </label>
+            <p class="ps-muted" style="padding:6px 0 0;">এই সময়ের বাইরে ও ছুটির দিনে কাস্টমার অর্ডার দিতে পারবে না।</p>
+            <button type="submit" class="ps-cta" id="psHrsSave" style="width:100%;margin-top:8px;">সময় সেভ করুন</button>
+          </form>
+        </div>
+
         <button type="button" class="ps-sound" id="psSoundBtn"><i class="fas fa-bell-slash"></i> সাউন্ড চালু করুন (নতুন অর্ডারে বাজবে)</button>
 
         <div id="psPane"></div>
@@ -240,6 +269,22 @@ const guideSteps = [
     .ps-openrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     .ps-openrow b { display: block; font-size: 16px; }
     .ps-openrow small { color: #5B6B86; font-size: 12.5px; }
+    .ps-hours { padding: 0; }
+    .ps-hours-head { width: 100%; min-height: 56px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px; border: 0; background: none; text-align: left; cursor: pointer; color: #1B2A4A; }
+    .ps-hours-head b { display: block; font-size: 15.5px; }
+    .ps-hours-head small { display: block; color: #5B6B86; font-size: 13px; font-weight: 600; }
+    .ps-hours-head i { transition: transform .15s; color: #5B6B86; }
+    .ps-hours-head[aria-expanded='true'] i { transform: rotate(180deg); }
+    .ps-hours form { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 10px; }
+    .ps-hrs-all { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 600; font-size: 14.5px; cursor: pointer; }
+    .ps-hrs-all input { width: 22px; height: 22px; accent-color: #FF6B35; }
+    .ps-hrs-times { display: flex; gap: 10px; flex-wrap: wrap; }
+    .ps-hrs-times[hidden] { display: none; }
+    .ps-hrs-f { display: flex; flex-direction: column; gap: 4px; flex: none; min-width: 0; font-size: 13.5px; font-weight: 600; color: #4A5568; }
+    .ps-hrs-times .ps-hrs-f { flex: 1 1 200px; }
+    .ps-hrs-f .sf-t12 { flex: none; }
+    .ps-hours form .ps-cta { flex: none; }
+    .ps-hrs-f .required-mark { color: #D14343; font-style: normal; }
     .ps-busy { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13.5px; font-weight: 600; color: #5B6B86; }
 
     .ps-cta { height: 48px; border: 0; border-radius: 16px; background: #FF6B35; color: #1B2A4A; font-weight: 700; font-size: 16px; padding: 0 16px; cursor: pointer; flex: 1; }
@@ -464,6 +509,65 @@ const guideSteps = [
       const b = e.target.closest('[data-busy]');
       if (!b) return;
       setOpen(true, parseInt(b.dataset.busy, 10) || 0);
+    });
+
+    // ---------- খোলা-বন্ধের সময় (RPC shop_update_hours: সদস্য যাচাই সার্ভারে) ----------
+    const DAY_BN = ['রবিবার', 'সোমবার', 'মঙ্গলবার', 'বুধবার', 'বৃহস্পতিবার', 'শুক্রবার', 'শনিবার'];
+    const hm = (v) => (v ? String(v).slice(0, 5) : '');
+    function time12(v) {
+      const m = /^(\d{1,2}):(\d{2})/.exec(String(v || ''));
+      if (!m) return '';
+      const H = parseInt(m[1], 10);
+      const w = H < 5 ? 'রাত' : H < 12 ? 'সকাল' : H < 15 ? 'দুপুর' : H < 18 ? 'বিকেল' : H < 20 ? 'সন্ধ্যা' : 'রাত';
+      return w + ' ' + bn(String(H % 12 || 12)) + ':' + bn(m[2]);
+    }
+    function paintHours() {
+      if (!shop) return;
+      const all = !shop.opens_at || !shop.closes_at;
+      let sum = all ? 'সারাদিন খোলা' : time12(shop.opens_at) + ' – ' + time12(shop.closes_at);
+      if (shop.weekly_off !== null && shop.weekly_off !== undefined) sum += ' · ছুটি ' + DAY_BN[Number(shop.weekly_off)];
+      $('psHoursSum').textContent = sum;
+      $('psHrsAll').checked = all;
+      $('psHrsTimes').hidden = all;
+      $('psHrsOpen').required = !all; $('psHrsClose').required = !all;
+      $('psHrsOpen').value = hm(shop.opens_at) || '10:00';
+      $('psHrsClose').value = hm(shop.closes_at) || '22:00';
+      $('psHrsOff').value = shop.weekly_off === null || shop.weekly_off === undefined ? '' : String(shop.weekly_off);
+    }
+    $('psHoursBtn').addEventListener('click', () => {
+      const open = $('psHoursBtn').getAttribute('aria-expanded') !== 'true';
+      $('psHoursBtn').setAttribute('aria-expanded', String(open));
+      $('psHoursBody').hidden = !open;
+    });
+    $('psHrsAll').addEventListener('change', () => {
+      $('psHrsTimes').hidden = $('psHrsAll').checked;
+      $('psHrsOpen').required = !$('psHrsAll').checked;
+      $('psHrsClose').required = !$('psHrsAll').checked;
+    });
+    $('psHoursBody').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!shop) return;
+      const all = $('psHrsAll').checked;
+      if (!all && window.SFValidateForm && !window.SFValidateForm($('psHoursBody'))) return;
+      const o = all ? null : hm($('psHrsOpen').value);
+      const c = all ? null : hm($('psHrsClose').value);
+      if (!all && (!o || !c)) { toast('খোলা ও বন্ধের দুটো সময়ই দিন', 'error'); return; }
+      if (!all && o === c) { toast('খোলা ও বন্ধের সময় একই হতে পারে না', 'error'); return; }
+      const offV = $('psHrsOff').value;
+      const off = offV === '' ? null : parseInt(offV, 10);
+      const btnEl = $('psHrsSave');
+      btnEl.disabled = true; btnEl.textContent = 'সেভ হচ্ছে…';
+      try {
+        const { data, error } = await supabase.rpc('shop_update_hours', { p_shop_id: shop.id, p_opens: o, p_closes: c, p_weekly_off: off });
+        if (error || !data || !data.ok) { toast('সময় সেভ হয়নি, আবার চেষ্টা করুন', 'error'); return; }
+        shop.opens_at = o; shop.closes_at = c; shop.weekly_off = off;
+        paintHours();
+        toast('খোলা-বন্ধের সময় সেভ হয়েছে', 'success');
+      } catch (_) {
+        toast('ইন্টারনেটে সমস্যা, আবার চেষ্টা করুন', 'error');
+      } finally {
+        btnEl.disabled = false; btnEl.textContent = 'সময় সেভ করুন';
+      }
     });
 
     // ---------- অর্ডার ----------
@@ -1394,7 +1498,7 @@ const guideSteps = [
     });
 
     async function pickShop(id) {
-      const { data, error } = await supabase.from('delivery_shops').select('id, name, is_open, busy_until, image_url, upazila, union_name, address, lat, lng, owner_id, delivery_kind, market_category_ids').eq('id', id).single();
+      const { data, error } = await supabase.from('delivery_shops').select('id, name, is_open, busy_until, opens_at, closes_at, weekly_off, image_url, upazila, union_name, address, lat, lng, owner_id, delivery_kind, market_category_ids').eq('id', id).single();
       if (error || !data) { toast('দোকান লোড হয়নি', 'error'); return; }
       shop = data;
       isFood = isFoodShop(shop.market_category_ids);
@@ -1402,6 +1506,7 @@ const guideSteps = [
       $('psShopName').textContent = shop.name;
       paintShopEdit();
       paintOpen();
+      paintHours();
       orders = []; knownNew = new Set();
       $('psPreTab').style.display = shop.delivery_kind === 'preorder' ? '' : 'none';
       paintPreBadge();
