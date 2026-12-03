@@ -1171,6 +1171,7 @@ const ordersGuide = [
   <script>
     import { supabase } from '../lib/supabase.js';
     import { orderTimeChip } from '../lib/orderTime.js';
+    import { marketStage, advanceLeftMs } from '../lib/marketStage.js';
     import { compressImages } from '../lib/imageCompress.js';
     import { submitReview, uploadPaymentProof, cancelRequest, expireRequests, confirmBestPrice, updateAskingPrice } from '../lib/deliveryClient.js';
 
@@ -1631,13 +1632,25 @@ const ordersGuide = [
       a.style.cssText = 'display:flex;align-items:center;gap:12px;text-decoration:none;color:#1B2A4A;';
       const it = Array.isArray(req.order_items) && req.order_items[0];
       const shopName = req.order_type === 'anything' ? 'অর্ডার এনিথিং' : req.order_type === 'send' ? 'পাঠান / এনে দাও' : ((it && it.shop_name) || 'কুইক ডেলিভারি');
+      // অবস্থা: /market/order-এর মতো একই নিয়ম (src/lib/marketStage.js)
+      const st = marketStage(req);
       let label = 'রাইডার খোঁজা হচ্ছে';
-      let color = '#E8551C';
-      if (req.publish_status === 'pending' || req.publish_status === 'hold') label = 'যাচাই হচ্ছে';
-      if (req.status === 'confirmed') label = req.pickup_done_at ? 'রাইডার পথে আছেন' : 'রাইডার দোকানে যাচ্ছেন';
-      if (req.status === 'completed' || req.status === 'delivered') { label = 'ডেলিভারি হয়েছে'; color = '#1F8A5B'; }
-      if (req.status === 'cancelled') { label = 'বাতিল'; color = '#6B7891'; }
-      if (req.status === 'disputed') { label = 'রিপোর্ট জমা হয়েছে'; color = '#6B7891'; }
+      let color = '#C2410C';
+      if (st === 'review') label = 'যাচাই হচ্ছে';
+      else if (st === 'expired') { label = 'রাইডার পাওয়া যায়নি'; color = '#6B7891'; }
+      else if (st === 'advance') {
+        const left = advanceLeftMs(req);
+        if (req.market_stage === 'advance_submitted') label = 'অগ্রিম যাচাই হচ্ছে';
+        else if (req.market_stage === 'payment_mismatch') { label = 'অগ্রিম মেলেনি, আবার দিন'; color = '#B91C1C'; }
+        else if (left === 0) { label = 'অগ্রিমের সময় শেষ'; color = '#6B7891'; }
+        else if (left !== null) { label = 'অগ্রিম দিন · ⏱ ' + toBn(Math.max(1, Math.ceil(left / 60000))) + ' মিনিট বাকি'; color = left < 10 * 60000 ? '#B91C1C' : '#C2410C'; }
+        else label = 'অগ্রিম দিন';
+      }
+      else if (st === 'pickup') label = req.order_type === 'send' ? 'রাইডার নিতে যাচ্ছেন' : 'রাইডার দোকানে যাচ্ছেন';
+      else if (st === 'onway') label = 'রাইডার পথে আছেন';
+      else if (st === 'done') { label = 'ডেলিভারি হয়েছে'; color = '#1F8A5B'; }
+      else if (st === 'cancelled') { label = 'বাতিল'; color = '#6B7891'; }
+      else if (st === 'disputed') { label = 'রিপোর্ট জমা হয়েছে'; color = '#6B7891'; }
       const total = Number(req.items_total || 0) + Number(req.final_price || req.current_price || req.initial_price || 0);
       const img = document.createElement('img');
       img.src = '/market/icons/food.webp'; img.alt = ''; img.setAttribute('aria-hidden', 'true');
@@ -1667,14 +1680,24 @@ const ordersGuide = [
       wrap.style.cssText = 'padding:0;overflow:hidden;';
       a.className = '';
       a.style.cssText += 'padding:14px 16px;';
-      const again = document.createElement('a');
-      again.href = '/market/order?id=' + encodeURIComponent(req.id) + '&reorder=1';
-      again.style.cssText = 'display:flex;align-items:center;justify-content:center;gap:8px;padding:11px;border-top:1px dashed #F1E2D7;background:#FFF8F3;color:#E0531F;font-weight:700;font-size:0.92rem;text-decoration:none;';
-      const ic = document.createElement('i');
-      ic.className = 'fas fa-rotate-right'; ic.setAttribute('aria-hidden', 'true');
-      again.appendChild(ic);
-      again.appendChild(document.createTextNode('আবার অর্ডার করুন'));
-      wrap.appendChild(a); wrap.appendChild(again);
+      const row = document.createElement('div');
+      row.style.cssText = 'display:flex;border-top:1px dashed #F1E2D7;background:#FFF8F3;';
+      const link = (href, iconCls, text, extra) => {
+        const l = document.createElement('a');
+        l.href = href;
+        l.style.cssText = 'flex:1;display:flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:0 10px;color:#C2410C;font-weight:700;font-size:0.92rem;text-decoration:none;' + (extra || '');
+        const i = document.createElement('i');
+        i.className = iconCls; i.setAttribute('aria-hidden', 'true');
+        l.appendChild(i);
+        l.appendChild(document.createTextNode(text));
+        return l;
+      };
+      // ডেলিভারি হয়েছে, রাইডার ছিলেন, এখনো রিভিউ দেননি → রেটিং চাওয়া
+      if (st === 'done' && req.accepted_rider_id && !req.__hasReview) {
+        row.appendChild(link('/market/order?id=' + encodeURIComponent(req.id) + '&open=review', 'fas fa-star', 'রেটিং দিন', 'border-right:1px dashed #F1E2D7;'));
+      }
+      row.appendChild(link('/market/order?id=' + encodeURIComponent(req.id) + '&reorder=1', 'fas fa-rotate-right', 'আবার অর্ডার করুন'));
+      wrap.appendChild(a); wrap.appendChild(row);
       return wrap;
     }
 

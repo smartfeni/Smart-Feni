@@ -183,6 +183,11 @@ import DisputeReasonModal from '../../components/delivery/DisputeReasonModal.ast
     .qo-sub { margin: 0 0 12px; font-size: 14px; color: #4A5568; line-height: 1.5; }
     .qo-rv-q { margin: 8px 0 4px; font-weight: 700; color: #1B2A4A; }
     .qo-due { margin: 0 0 12px; padding: 10px 13px; border-radius: 14px; background: #FFF4E5; color: #9C4A00; font-size: 14px; font-weight: 600; line-height: 1.5; border: 1px dashed #FBC490; }
+    .qo-due-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .qo-due-top b { font-size: 24px; font-weight: 700; color: #1B2A4A; font-variant-numeric: tabular-nums; }
+    .qo-due small { display: block; margin-top: 2px; font-size: 13px; color: #7A3E00; }
+    .qo-due.late { background: #FDECEC; border-color: #F3A6A6; color: #9B1C1C; }
+    .qo-due.late b { color: #B91C1C; }
     .qo-bad { margin: 0 0 12px; padding: 11px 13px; border-radius: 14px; background: #FDECEA; color: #A3261B; font-size: 14px; font-weight: 600; line-height: 1.5; }
     .qo-bad[hidden] { display: none; }
     .qo-opts { display: flex; flex-direction: column; gap: 10px; }
@@ -233,13 +238,17 @@ import DisputeReasonModal from '../../components/delivery/DisputeReasonModal.ast
     import { confirmBestPrice, updateAskingPrice, cancelRequest, submitReview } from '../../lib/deliveryClient.js';
     import { addItem, clearCart } from '../../lib/marketCart.js';
     import { compressImage } from '../../lib/imageCompress.js';
+    import { marketStage, advanceLeftMs, completedAtMs, REPORT_WINDOW_MS } from '../../lib/marketStage.js';
 
     const $ = (id) => document.getElementById(id);
     const reqId = new URLSearchParams(location.search).get('id');
     let wantReorder = new URLSearchParams(location.search).get('reorder') === '1';
+    // নোটিফিকেশন থেকে ?open=review এলে রিভিউ কার্ডে নিয়ে যাওয়া (একবার)
+    let wantReview = new URLSearchParams(location.search).get('open') === 'review';
     const tk = (n) => '৳' + bnNum(Math.round(Number(n) || 0));
     let req = null;
     let reviewed = false;
+    let shopReviewed = false; // দোকানের রিভিউ জমা হয়ে গেলে আবার পাঠানো হয় না
     let busy = false;
     let pollTimer = null;
     let payments = [];
@@ -270,18 +279,29 @@ import DisputeReasonModal from '../../components/delivery/DisputeReasonModal.ast
     }
 
     // ---------- অবস্থা ----------
-    function stage(r) {
-      if (r.status === 'cancelled') return 'cancelled';
-      if (r.status === 'disputed') return 'disputed';
-      if (r.status === 'completed' || r.status === 'delivered') return 'done';
-      if (r.status === 'confirmed') {
-        if (r.pickup_done_at) return 'onway';
-        return r.is_market && !r.advance_verified ? 'advance' : 'pickup';
-      }
-      if (r.publish_status === 'pending' || r.publish_status === 'hold') return 'review';
-      if (r.expires_at && new Date(r.expires_at).getTime() < Date.now()) return 'expired';
-      return 'finding';
+    const stage = marketStage;
+
+    // অগ্রিমের লাইভ কাউন্টডাউন: [data-adv-left] লেখা প্রতি সেকেন্ডে হালনাগাদ
+    function leftText(ms) {
+      const m = Math.floor(ms / 60000), s = Math.floor((ms % 60000) / 1000);
+      return bnNum(m) + ':' + bnNum(String(s).padStart(2, '0'));
     }
+    let tickTimer = null;
+    let reloadedAtZero = false;
+    function tick() {
+      const els = document.querySelectorAll('[data-adv-left]');
+      if (!els.length || !req) return;
+      const left = advanceLeftMs(req);
+      if (left === null) return;
+      els.forEach((el) => {
+        el.textContent = left > 0 ? leftText(left) : 'সময় শেষ';
+        const box = el.closest('.qo-due');
+        if (box) box.classList.toggle('late', left < 10 * 60000);
+      });
+      // সময় শেষ: অটো-বাতিল হয়েছে কিনা দেখে নিই (একবার)
+      if (left === 0 && !reloadedAtZero) { reloadedAtZero = true; setTimeout(() => load(), 60000); }
+    }
+    function startTick() { if (!tickTimer) tickTimer = setInterval(tick, 1000); }
 
     function offers() { return (req.delivery_offers || []).filter((o) => o.status === 'active'); }
     function bestOffer() { const o = offers(); return o.length ? Math.min(...o.map((x) => Number(x.offer_price))) : null; }
@@ -449,10 +469,21 @@ import DisputeReasonModal from '../../components/delivery/DisputeReasonModal.ast
         c.appendChild(e);
       }
       c.appendChild(mk('p', 'qo-sub', 'রাইডার দোকানে যাওয়ার আগে অগ্রিম দিন। বাকিটা পণ্য হাতে পেয়ে।'));
-      if (req.market_accepted_at && !(lp && lp.status === 'mismatch')) {
+      const left = advanceLeftMs(req);
+      if (left !== null) {
         const dl = new Date(new Date(req.market_accepted_at).getTime() + 3600000);
         const hh = dl.toLocaleTimeString('bn-BD', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Dhaka' });
-        c.appendChild(mk('div', 'qo-due', '⏰ ' + hh + '-এর মধ্যে অগ্রিম না দিলে অর্ডারটি অটো-বাতিল হবে।'));
+        const due = mk('div', 'qo-due');
+        due.setAttribute('role', 'timer');
+        const top = mk('div', 'qo-due-top');
+        top.appendChild(mk('span', '', '⏱ অগ্রিম দেওয়ার সময় বাকি'));
+        const cd = mk('b', '', left > 0 ? leftText(left) : 'সময় শেষ'); cd.setAttribute('data-adv-left', '');
+        top.appendChild(cd);
+        due.appendChild(top);
+        due.appendChild(mk('small', '', hh + '-এর মধ্যে না দিলে অর্ডারটি অটো-বাতিল হবে।'));
+        if (left < 10 * 60000) due.classList.add('late');
+        c.appendChild(due);
+        startTick();
       }
       const opts = mk('div', 'qo-opts');
       const k = kind();
@@ -557,6 +588,7 @@ import DisputeReasonModal from '../../components/delivery/DisputeReasonModal.ast
         const f = $('qoPayFile').files && $('qoPayFile').files[0];
         if (f) {
           const { data: { session } } = await supabase.auth.getSession();
+          if (!session) { err('লগইন শেষ হয়ে গেছে, আবার লগইন করে জমা দিন'); if (window.openAuthModal) window.openAuthModal(); return; }
           let blob = f;
           try { blob = await compressImage(f); } catch (e) { blob = f; }
           path = 'market/' + session.user.id + '/' + req.id + '-' + Date.now() + '.jpg';
@@ -721,6 +753,7 @@ import DisputeReasonModal from '../../components/delivery/DisputeReasonModal.ast
     // ---------- রিভিউ ----------
     function reviewCard() {
       const c = card(kind() === 'shop' ? 'অর্ডার কেমন ছিল?' : 'রাইডার কেমন ছিলেন?', 'scooter');
+      c.id = 'qoReview';
       if (kind() === 'shop') c.appendChild(mk('p', 'qo-sub qo-rv-q', 'রাইডার কেমন ছিলেন?'));
       let rating = 0;
       const stars = mk('div', 'qo-stars');
@@ -757,9 +790,10 @@ import DisputeReasonModal from '../../components/delivery/DisputeReasonModal.ast
       c.appendChild(btn('রিভিউ দিন', 'navy', async () => {
         if (!rating) { toast('রাইডারের জন্য তারা বেছে নিন', 'warning'); return; }
         if (isShop && !shopRating) { toast('দোকানের জন্য তারা বেছে নিন', 'warning'); return; }
-        if (isShop) {
-          const { error: se } = await supabase.rpc('market_submit_shop_review', { p_request_id: req.id, p_rating: shopRating, p_comment: ta.value.trim() });
-          if (se) { toast('দোকানের রিভিউ জমা হয়নি', 'error'); return; }
+        if (isShop && !shopReviewed) {
+          const { data: sd, error: se } = await supabase.rpc('market_submit_shop_review', { p_request_id: req.id, p_rating: shopRating, p_comment: ta.value.trim() });
+          if (se || !(sd && sd.ok)) { toast('দোকানের রিভিউ জমা হয়নি', 'error'); return; }
+          shopReviewed = true;
         }
         const { error } = await submitReview({ requestId: req.id, rating, comment: ta.value.trim() });
         if (error) toast(error, 'error'); else { toast('ধন্যবাদ! রিভিউ জমা হয়েছে', 'success'); reviewed = true; render(); }
@@ -811,7 +845,7 @@ import DisputeReasonModal from '../../components/delivery/DisputeReasonModal.ast
 
     function canReport() {
       if (req.status === 'confirmed') return true;
-      if (req.status === 'completed') return Date.now() - new Date(req.updated_at).getTime() < 60 * 60 * 1000;
+      if (req.status === 'completed') return Date.now() - completedAtMs(req) < REPORT_WINDOW_MS;
       return false;
     }
 
@@ -841,6 +875,11 @@ import DisputeReasonModal from '../../components/delivery/DisputeReasonModal.ast
         const b = btn('অর্ডার বাতিল করুন', 'danger', async () => openCancel());
         body.appendChild(b);
       }
+      if (s === 'disputed') {
+        body.appendChild(btn('অ্যাডমিনের সাথে কথা বলুন', 'navy', async () => {
+          if (window.openChatModal) window.openChatModal({ requestId: req.id, otherPartyName: 'স্মার্ট ফেনী টিম', channel: 'admin' });
+        }));
+      }
       if (s === 'done' || s === 'cancelled' || s === 'expired') {
         body.appendChild(btn('আবার অর্ডার করুন', s === 'done' ? 'ghost' : '', async () => reorder()));
       }
@@ -849,6 +888,11 @@ import DisputeReasonModal from '../../components/delivery/DisputeReasonModal.ast
         l.type = 'button';
         l.addEventListener('click', () => { if (window.openDisputeModal) window.openDisputeModal({ requestId: req.id, onSuccess: load }); });
         body.appendChild(l);
+      }
+      if (wantReview && $('qoReview')) {
+        wantReview = false;
+        const rv = $('qoReview');
+        setTimeout(() => { rv.scrollIntoView({ behavior: 'smooth', block: 'center' }); const st = rv.querySelector('.qo-stars button'); if (st) st.focus({ preventScroll: true }); }, 120);
       }
     }
 
@@ -864,7 +908,9 @@ import DisputeReasonModal from '../../components/delivery/DisputeReasonModal.ast
     }
 
     let lastSig = '';
+    let loadSeq = 0;
     async function load() {
+      const my = ++loadSeq; // একসাথে কয়েকবার চললে শুধু শেষেরটার উত্তর নেওয়া হয়
       const { data, error } = await supabase
         .from('delivery_requests')
         .select(`*,
@@ -872,24 +918,30 @@ import DisputeReasonModal from '../../components/delivery/DisputeReasonModal.ast
           accepted_rider:delivery_riders!delivery_requests_accepted_rider_id_fkey(profile_id, vehicle_type, photo_url, avg_rating, profiles!delivery_riders_profile_id_fkey(full_name, phone))`)
         .eq('id', reqId)
         .maybeSingle();
+      if (my !== loadSeq) return;
       if (error || !data) {
         if (!req) empty(error ? 'লোড করা যায়নি। একটু পরে আবার চেষ্টা করুন।' : 'অর্ডারটি পাওয়া যায়নি।');
         return;
       }
+      let pays = null;
+      let rv = null;
+      if (data.is_market) {
+        const r1 = await supabase.from('delivery_payments').select('id, mode, method, amount_claimed, trx_id, sender_last4, status, verified_amount, admin_note, created_at').eq('request_id', data.id).order('created_at', { ascending: false });
+        pays = r1.data || [];
+      }
+      if (data.status === 'completed' && !reviewed) {
+        const r2 = await supabase.from('delivery_reviews').select('request_id').eq('request_id', data.id).maybeSingle();
+        rv = r2.data;
+      }
+      if (my !== loadSeq) return;
       req = data;
+      if (pays) payments = pays;
+      if (rv) reviewed = true;
       // অর্ডার হিস্টোরির "আবার অর্ডার করুন" থেকে এলে সরাসরি কার্টে
       if (wantReorder && ['completed', 'delivered', 'cancelled'].indexOf(req.status) !== -1) { wantReorder = false; reorder(); return; }
       wantReorder = false;
-      if (req.is_market) {
-        const { data: pays } = await supabase.from('delivery_payments').select('id, mode, method, amount_claimed, trx_id, sender_last4, status, verified_amount, admin_note, created_at').eq('request_id', req.id).order('created_at', { ascending: false });
-        payments = pays || [];
-      }
-      if (req.status === 'completed' && !reviewed) {
-        const { data: rv } = await supabase.from('delivery_reviews').select('request_id').eq('request_id', req.id).maybeSingle();
-        reviewed = !!rv;
-      }
       // কিছু না বদলালে আবার আঁকি না (টাইপ/স্ক্রল নষ্ট হয় না)
-      const sig = [req.advance_verified, payments.map((p) => p.id + p.status).join(','), req.status, req.publish_status, req.pickup_done_at, req.current_price, req.admin_offer_status, req.updated_at, offers().map((o) => o.id + o.offer_price).join(','), reviewed].join('|');
+      const sig = [req.advance_verified, req.advance_verified_amount, req.cod_due, req.purchase_total, req.market_stage, payments.map((p) => p.id + p.status).join(','), req.status, req.publish_status, req.pickup_done_at, req.current_price, req.admin_offer_status, req.updated_at, offers().map((o) => o.id + o.offer_price).join(','), reviewed].join('|');
       if (sig === lastSig) return;
       lastSig = sig;
       const active = document.activeElement;
@@ -897,9 +949,10 @@ import DisputeReasonModal from '../../components/delivery/DisputeReasonModal.ast
       render();
     }
 
+    let chan = null;
     function live() {
       try {
-        supabase
+        chan = supabase
           .channel('qo-' + reqId + '-' + Math.random().toString(36).slice(2, 7))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'delivery_requests', filter: 'id=eq.' + reqId }, () => load())
           .on('postgres_changes', { event: '*', schema: 'public', table: 'delivery_offers', filter: 'request_id=eq.' + reqId }, () => load())
@@ -918,7 +971,14 @@ import DisputeReasonModal from '../../components/delivery/DisputeReasonModal.ast
       await load();
       if (req) live();
     }
-    window.addEventListener('beforeunload', () => { if (pollTimer) clearInterval(pollTimer); });
+    // পেজ ছাড়লে realtime চ্যানেল ও টাইমার বন্ধ
+    window.addEventListener('pagehide', () => {
+      if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+      if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+      if (chan) { try { supabase.removeChannel(chan); } catch (e) {} chan = null; }
+    });
+    // bfcache থেকে ফিরলে নতুন করে
+    window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
 
     init();
   </script>

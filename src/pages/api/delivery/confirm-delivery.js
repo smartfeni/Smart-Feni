@@ -202,7 +202,10 @@ export async function POST({ request }) {
         ? 'আপনার যাত্রা সম্পন্ন হয়েছে! সমস্যা থাকলে ১ ঘণ্টার মধ্যে রিপোর্ট করুন, নইলে হিরোকে রিভিউ দিন'
         : 'আপনার ডেলিভারি সম্পন্ন হয়েছে! সমস্যা থাকলে ১ ঘণ্টার মধ্যে রিপোর্ট করুন, নইলে হিরোকে রিভিউ দিন',
       category: 'delivery_hero',
-      actionUrl: '/my-orders',
+      // কুইক ডেলিভারি: সরাসরি অর্ডার পেজের রিভিউ কার্ডে
+      actionUrl: updatedRequest.is_market
+        ? '/market/order?id=' + encodeURIComponent(requestId) + '&open=review'
+        : '/my-orders',
       priority: 'high',
       relatedEntityType: 'delivery_request',
       relatedEntityId: requestId,

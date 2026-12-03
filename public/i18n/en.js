@@ -3956,4 +3956,11 @@ window.SF_I18N_EN = {
 "নির্দিষ্ট জায়গা": "Specific place",
 "কোথা থেকে": "From where",
 "ডেলিভারি ~৳{}": "Delivery ~৳{}",
+"সময় শেষ": "Time over",
+"⏱ অগ্রিম দেওয়ার সময় বাকি": "⏱ Time left to pay advance",
+"{}-এর মধ্যে না দিলে অর্ডারটি অটো-বাতিল হবে।": "If not paid by {}, the order will be auto-cancelled.",
+"লগইন শেষ হয়ে গেছে, আবার লগইন করে জমা দিন": "Your login expired, please log in again and submit",
+"অগ্রিম মেলেনি, আবার দিন": "Advance didn't match, pay again",
+"অগ্রিমের সময় শেষ": "Advance time over",
+"অগ্রিম দিন · ⏱ {} মিনিট বাকি": "Pay advance · ⏱ {} min left",
 };
