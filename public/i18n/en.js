@@ -4151,4 +4151,13 @@ window.SF_I18N_EN = {
 "সেটিংস": "Settings",
 "দোকানের বিবরণ লিখুন": "Write a shop description",
 "হিসাব শুধু দোকানের মালিক দেখতে পারেন।": "Only the shop owner can see accounts.",
+"বিক্রির গ্রাফ": "Sales chart",
+"৭ দিন": "7 days",
+"৩০ দিন": "30 days",
+"গত ৭ দিন": "Last 7 days",
+"গত ৩০ দিন": "Last 30 days",
+"দিনভিত্তিক তালিকা দেখুন": "Show day-by-day list",
+"তালিকা লুকান": "Hide list",
+"সাম্প্রতিক মন্তব্য": "Recent comments",
+"সর্বোচ্চ {}": "Max {}",
 };

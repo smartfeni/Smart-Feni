@@ -42,6 +42,24 @@ const CSS = `
 .pd-comp .pd-bar { height:8px; border-radius:99px; background:#F1F4F8; overflow:hidden; }
 .pd-comp .pd-bar i { display:block; height:100%; border-radius:99px; background:linear-gradient(90deg,#FF6B35,#FF9A6B); transition:width .3s; }
 .pd-comp small { font-size:12px; color:#6B7891; }
+.pd-chart { background:#fff; border-radius:18px; box-shadow:0 2px 12px rgba(27,42,74,.07); padding:12px 14px; display:flex; flex-direction:column; gap:8px; }
+.pd-ch-seg { display:flex; gap:6px; }
+.pd-ch-seg button { min-height:36px; padding:0 12px; border-radius:999px; border:1.5px solid #E2E8F0; background:#fff; color:#1B2A4A; font:inherit; font-size:13px; font-weight:700; cursor:pointer; }
+.pd-ch-seg button[aria-pressed="true"] { background:#1B2A4A; border-color:#1B2A4A; color:#fff; }
+.pd-ch-cap { min-height:40px; display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; color:#1B2A4A; }
+.pd-ch-cap b { font-size:18px; }
+.pd-ch-cap span { font-size:12.5px; color:#6B7891; }
+.pd-ch-plot { position:relative; height:120px; display:flex; align-items:flex-end; gap:2px; border-bottom:1px solid #D5DCE8; touch-action:pan-y; cursor:pointer; }
+.pd-ch-plot::before { content:''; position:absolute; left:0; right:0; top:0; border-top:1px dashed #EEF2F8; }
+.pd-ch-bar { flex:1; min-width:0; background:#E8551F; border-radius:4px 4px 0 0; }
+.pd-ch-bar.on { background:#1B2A4A; }
+.pd-ch-max { position:absolute; top:-2px; left:0; transform:translateY(-100%); font-size:11px; color:#6B7891; }
+.pd-ch-ax { display:flex; justify-content:space-between; font-size:11.5px; color:#6B7891; }
+.pd-ch-tblbtn { align-self:flex-start; min-height:44px; border:0; background:none; color:#C2410C; font:inherit; font-size:13px; font-weight:700; cursor:pointer; padding:0; }
+.pd-ch-tbl { display:flex; flex-direction:column; }
+.pd-ch-tbl[hidden] { display:none; }
+.pd-ch-row { display:grid; grid-template-columns:1fr auto auto; gap:12px; padding:6px 0; border-top:1px solid #F1F4F8; font-size:13px; color:#1B2A4A; }
+.pd-ch-row span:not(:first-child) { text-align:right; min-width:64px; }
 .pd-empty { padding:14px; border-radius:16px; background:#fff; color:#6B7891; font-size:14px; text-align:center; }
 `;
 
@@ -160,3 +178,48 @@ export function completeBar(c) {
   if (c.onClick) b.addEventListener('click', c.onClick);
   return b;
 }
+
+// একটা সিরিজের বার-চার্ট (যেমন দিনভিত্তিক বিক্রি)। রং #E8551F (সাদায় ≥৩:১), বাছাই করা বার নেভি।
+// o: { points: [{ value }], axis: [বাঁ লেখা, ডান লেখা], maxText, onCaption(capEl, i|null) }
+// বারে চাপ/হোভার → onCaption(i); null → পুরো সময়ের সারাংশ। টেবিল আলাদা (tableToggle)।
+export function barChart(o) {
+  const wrap = el('div');
+  wrap.style.cssText = 'display:flex;flex-direction:column;gap:8px;';
+  const cap = el('div', 'pd-ch-cap');
+  cap.setAttribute('aria-live', 'polite');
+  wrap.appendChild(cap);
+  const plot = el('div', 'pd-ch-plot');
+  const max = o.points.reduce((m, p) => Math.max(m, Number(p.value) || 0), 0);
+  o.points.forEach((p) => {
+    const b = el('span', 'pd-ch-bar');
+    const v = Number(p.value) || 0;
+    b.style.height = (v > 0 ? Math.max((v / (max || 1)) * 100, 3) : 0) + '%';
+    plot.appendChild(b);
+  });
+  if (o.maxText && max > 0) plot.appendChild(el('span', 'pd-ch-max', o.maxText));
+  plot.setAttribute('aria-hidden', 'true');
+  wrap.appendChild(plot);
+  const ax = el('div', 'pd-ch-ax');
+  ax.appendChild(el('span', '', o.axis[0]));
+  ax.appendChild(el('span', '', o.axis[1]));
+  wrap.appendChild(ax);
+  const bars = plot.querySelectorAll('.pd-ch-bar');
+  let sel = null;
+  const pick = (i) => {
+    if (sel === i) return;
+    if (sel !== null && bars[sel]) bars[sel].classList.remove('on');
+    sel = i;
+    if (i !== null && bars[i]) bars[i].classList.add('on');
+    o.onCaption(cap, i);
+  };
+  const idxAt = (x) => {
+    const r = plot.getBoundingClientRect();
+    return Math.min(o.points.length - 1, Math.max(0, Math.floor(((x - r.left) / r.width) * o.points.length)));
+  };
+  plot.addEventListener('pointermove', (e) => pick(idxAt(e.clientX)));
+  plot.addEventListener('pointerdown', (e) => pick(idxAt(e.clientX)));
+  plot.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') pick(null); });
+  o.onCaption(cap, null);
+  return wrap;
+}
+

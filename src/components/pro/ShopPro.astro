@@ -562,7 +562,7 @@ const guideSteps = [
     import { openCategorySheet } from '../../lib/menuCategories.js';
     import { isFoodShop } from '../../lib/marketFood.js';
     import { hasShopLocation, fetchShopRatings } from '../../lib/marketApi.js';
-    import { injectStyle, secHead, todoCard, kpiRow, tileGrid, completeBar } from '../../lib/proDash.js';
+    import { injectStyle, secHead, todoCard, kpiRow, tileGrid, completeBar, barChart } from '../../lib/proDash.js';
 
     const $ = (id) => document.getElementById(id);
     const POLL_MS = 8000;
@@ -1083,14 +1083,16 @@ const guideSteps = [
       const pane = $('psPane');
       pane.textContent = '';
       pane.appendChild(h('div', 'pd-empty', 'লোড হচ্ছে…'));
-      const [rt, rv] = await Promise.all([
+      const [rt, rv, sm] = await Promise.all([
         fetchShopRatings().catch(() => ({})),
         supabase.rpc('market_shop_recent_reviews', { p_shop_id: shop.id }),
+        supabase.rpc('shop_dashboard_summary', { p_shop_id: shop.id, p_days: 1 }),
       ]);
+      const full = !sm.error && sm.data && sm.data.ok && sm.data.rating && sm.data.rating.count ? sm.data.rating : null;
       if (tab !== 'reviews') return;
       pane.textContent = '';
       if (rv.error) { pane.appendChild(h('p', 'pd-empty', 'রিভিউ লোড হয়নি')); return; }
-      const all = (rt && rt[shop.id]) || null;
+      const all = full ? { avg: Number(full.avg), count: Number(full.count) } : ((rt && rt[shop.id]) || null);
       const list = rv.data || [];
       if (!all || !all.count) {
         const e = h('div', 'pd-empty', 'এখনো কোনো রিভিউ নেই। ডেলিভারির পর কাস্টমার রেটিং দিলে এখানে দেখাবে।');
@@ -1106,12 +1108,13 @@ const guideSteps = [
       sum.appendChild(big);
       const bars = h('div', 'ps-rvbars');
       for (let s = 5; s >= 1; s--) {
-        const n = list.filter((r) => Number(r.rating) === s).length;
+        const n = full ? Number(full.dist[String(s)] || 0) : list.filter((r) => Number(r.rating) === s).length;
+        const den = full ? Number(full.count) : list.length;
         const row = h('div', 'ps-rvbar');
         row.appendChild(h('span', '', bn(s) + '★'));
         const tr = h('span', 'ps-rvtr');
         const fill = h('i');
-        fill.style.width = (list.length ? Math.round((n / list.length) * 100) : 0) + '%';
+        fill.style.width = (den ? Math.round((n / den) * 100) : 0) + '%';
         tr.appendChild(fill);
         row.appendChild(tr);
         row.appendChild(h('span', '', bn(n)));
@@ -1119,7 +1122,7 @@ const guideSteps = [
       }
       sum.appendChild(bars);
       pane.appendChild(sum);
-      const cap = h('p', 'ps-meta', 'তারকার ভাগ সাম্প্রতিক ' + bn(list.length) + 'টি রিভিউ থেকে');
+      const cap = h('p', 'ps-meta', full ? 'সাম্প্রতিক মন্তব্য' : 'তারকার ভাগ সাম্প্রতিক ' + bn(list.length) + 'টি রিভিউ থেকে');
       cap.style.margin = '6px 2px 12px';
       pane.appendChild(cap);
       // মন্তব্য
@@ -2311,21 +2314,105 @@ const guideSteps = [
     async function loadAux(force) {
       if (!force && aux && aux.shopId === shop.id && Date.now() - aux.at < AUX_MS) return aux;
       const pre = shop.delivery_kind === 'preorder';
-      const [dr, ir, sr, rt] = await Promise.all([
-        pre ? Promise.resolve({ data: [] }) : supabase.rpc('shop_get_orders', { p_shop_id: shop.id, p_scope: 'done' }),
+      // মূল সংখ্যা এক কলে (shop_dashboard_summary: ৩০ দিন, ঢাকা সময়); ব্যর্থ হলে আগের পথ (শেষ ৬০ অর্ডার)
+      const [sm, ir, sr] = await Promise.all([
+        supabase.rpc('shop_dashboard_summary', { p_shop_id: shop.id, p_days: 30 }),
         supabase.from('delivery_shop_items').select('id, image_url, is_available').eq('shop_id', shop.id),
-        supabase.from('shop_settlements').select('amount').eq('shop_id', shop.id).is('paid_at', null),
-        fetchShopRatings().catch(() => ({})),
+        isOwner() ? supabase.from('shop_settlements').select('amount').eq('shop_id', shop.id).is('paid_at', null) : Promise.resolve({ data: [] }),
       ]);
+      const sum = !sm.error && sm.data && sm.data.ok && Array.isArray(sm.data.days) ? sm.data : null;
+      let done = [];
+      let rating = null;
+      if (sum) {
+        const rr = sum.rating || {};
+        rating = rr.count ? { avg: Number(rr.avg), count: Number(rr.count) } : null;
+      } else {
+        const [dr, rt] = await Promise.all([
+          pre ? Promise.resolve({ data: [] }) : supabase.rpc('shop_get_orders', { p_shop_id: shop.id, p_scope: 'done' }),
+          fetchShopRatings().catch(() => ({})),
+        ]);
+        done = dr.error || !Array.isArray(dr.data) ? [] : dr.data;
+        rating = (rt && rt[shop.id]) || null;
+      }
       aux = {
         at: Date.now(),
         shopId: shop.id,
-        done: dr.error || !Array.isArray(dr.data) ? [] : dr.data,
+        sum,
+        done,
         items: ir.error ? null : (ir.data || []),
         due: sr.error ? 0 : (sr.data || []).reduce((a, r) => a + Number(r.amount || 0), 0),
-        rating: (rt && rt[shop.id]) || null,
+        rating,
       };
       return aux;
+    }
+
+    let chartDays = 7;
+    const dLabel = (d) => new Date(d + 'T00:00:00').toLocaleDateString(LOC, { day: 'numeric', month: 'short' });
+    function salesChart(allDays) {
+      const card = h('div', 'pd-chart');
+      const seg = h('div', 'pd-ch-seg');
+      const body = h('div');
+      const paint = () => {
+        const ds = allDays.slice(-chartDays);
+        body.textContent = '';
+        const totS = ds.reduce((x, d) => x + Number(d.sales || 0), 0);
+        const totO = ds.reduce((x, d) => x + Number(d.orders || 0), 0);
+        const maxS = ds.reduce((m, d) => Math.max(m, Number(d.sales || 0)), 0);
+        body.appendChild(barChart({
+          points: ds.map((d) => ({ value: Number(d.sales || 0) })),
+          axis: [dLabel(ds[0].d), 'আজ'],
+          maxText: 'সর্বোচ্চ ' + money(Math.round(maxS)),
+          onCaption: (cap, i) => {
+            cap.textContent = '';
+            if (i === null) {
+              cap.appendChild(h('b', '', money(Math.round(totS))));
+              cap.appendChild(h('span', '', bn(totO) + ' অর্ডার'));
+              cap.appendChild(h('span', '', chartDays === 7 ? 'গত ৭ দিন' : 'গত ৩০ দিন'));
+              return;
+            }
+            const d = ds[i];
+            cap.appendChild(h('b', '', money(Math.round(Number(d.sales || 0)))));
+            cap.appendChild(h('span', '', bn(d.orders) + ' অর্ডার'));
+            cap.appendChild(h('span', '', i === ds.length - 1 ? 'আজ' : dLabel(d.d)));
+          },
+        }));
+        // টেবিল ভিউ (ভাঁজ করা)
+        const tb = h('button', 'pd-ch-tblbtn', 'দিনভিত্তিক তালিকা দেখুন');
+        tb.type = 'button';
+        tb.setAttribute('aria-expanded', 'false');
+        const tbl = h('div', 'pd-ch-tbl');
+        tbl.hidden = true;
+        ds.slice().reverse().forEach((d, k) => {
+          const row = h('div', 'pd-ch-row');
+          row.appendChild(h('span', '', k === 0 ? 'আজ' : dLabel(d.d)));
+          row.appendChild(h('span', '', bn(d.orders) + ' অর্ডার'));
+          row.appendChild(h('span', '', money(Math.round(Number(d.sales || 0)))));
+          tbl.appendChild(row);
+        });
+        tb.addEventListener('click', () => {
+          const open = tbl.hidden;
+          tbl.hidden = !open;
+          tb.setAttribute('aria-expanded', String(open));
+          tb.textContent = open ? 'তালিকা লুকান' : 'দিনভিত্তিক তালিকা দেখুন';
+        });
+        body.appendChild(tb);
+        body.appendChild(tbl);
+      };
+      [[7, '৭ দিন'], [30, '৩০ দিন']].forEach(([n, l]) => {
+        const b = h('button', '', l);
+        b.type = 'button';
+        b.setAttribute('aria-pressed', String(chartDays === n));
+        b.addEventListener('click', () => {
+          chartDays = n;
+          seg.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+          paint();
+        });
+        seg.appendChild(b);
+      });
+      card.appendChild(seg);
+      card.appendChild(body);
+      paint();
+      return card;
     }
 
     async function renderHome(quiet) {
@@ -2356,7 +2443,18 @@ const guideSteps = [
       const wR = rows.filter((r) => new Date(r.at).getTime() >= wk);
       const good = (l) => l.filter((r) => !r.bad);
       const sum = (l) => good(l).reduce((s, r) => s + r.amt, 0);
-      const badPct = wR.length ? Math.round((wR.filter((r) => r.bad).length / wR.length) * 100) : 0;
+      // KPI: সামারি থাকলে সেখান থেকে (পুরো হিসাব), না থাকলে আগের হিসাব
+      let K;
+      if (a.sum) {
+        const ds = a.sum.days;
+        const tot = (l, k) => l.reduce((x, d) => x + Number(d[k] || 0), 0);
+        const t1 = ds.slice(-1); const w7 = ds.slice(-7);
+        const wo = tot(w7, 'orders'); const wb = tot(w7, 'bad');
+        K = { tS: tot(t1, 'sales'), tO: tot(t1, 'orders'), wS: tot(w7, 'sales'), wO: wo, wB: wb, bp: wo + wb ? Math.round((wb / (wo + wb)) * 100) : 0 };
+      } else {
+        const wb = wR.filter((x) => x.bad).length;
+        K = { tS: sum(tR), tO: good(tR).length, wS: sum(wR), wO: good(wR).length, wB: wb, bp: wR.length ? Math.round((wb / wR.length) * 100) : 0 };
+      }
       const newOnes = orders.filter((o) => o.status === 'new');
       const accN = orders.filter((o) => o.status === 'accepted').length;
       const pendN = po.filter((r) => r.status === 'pending').length;
@@ -2365,7 +2463,7 @@ const guideSteps = [
       const oos = items ? items.filter((i) => i.is_available === false).length : 0;
       const noImg = items ? items.filter((i) => !i.image_url).length : 0;
 
-      const sig = JSON.stringify([shop.is_open, newOnes.map((o) => o.request_id), accN, pendN, todayDel.map((r) => r.id), tR.length, wR.length, sum(wR), oos, noImg, items && items.length, a.due, a.rating, isOwner()]);
+      const sig = JSON.stringify([shop.is_open, newOnes.map((o) => o.request_id), accN, pendN, todayDel.map((r) => r.id), K, oos, noImg, items && items.length, a.due, a.rating, isOwner()]);
       if (quiet && sig === homeSig) return;
       if (quiet && document.activeElement && box.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
       homeSig = sig;
@@ -2403,11 +2501,14 @@ const guideSteps = [
       box.appendChild(secHead('আজ ও গত ৭ দিন'));
       const r = a.rating;
       box.appendChild(kpiRow([
-        { key: 'today', label: 'আজকের বিক্রি', value: money(Math.round(sum(tR))), sub: bn(good(tR).length) + ' অর্ডার', dark: true },
-        { key: 'week', label: '৭ দিনের বিক্রি', value: money(Math.round(sum(wR))), sub: bn(good(wR).length) + ' অর্ডার' },
-        { key: 'bad', label: 'বাতিল (৭ দিন)', value: bn(badPct) + '%', sub: bn(wR.filter((x) => x.bad).length) + ' টি' },
+        { key: 'today', label: 'আজকের বিক্রি', value: money(Math.round(K.tS)), sub: bn(K.tO) + ' অর্ডার', dark: true },
+        { key: 'week', label: '৭ দিনের বিক্রি', value: money(Math.round(K.wS)), sub: bn(K.wO) + ' অর্ডার' },
+        { key: 'bad', label: 'বাতিল (৭ দিন)', value: bn(K.bp) + '%', sub: bn(K.wB) + ' টি' },
         { key: 'rate', label: 'রেটিং', value: r && r.count ? '★ ' + bn(r.avg.toFixed(1)) : '—', sub: r && r.count ? bn(r.count) + ' রিভিউ' : 'এখনো রিভিউ নেই' },
       ]));
+
+      // --- বিক্রির গ্রাফ (৭/৩০ দিন) ---
+      if (a.sum) { box.appendChild(secHead('বিক্রির গ্রাফ')); box.appendChild(salesChart(a.sum.days)); }
 
       // --- মেনু টাইল ---
       box.appendChild(secHead('মেনু'));
