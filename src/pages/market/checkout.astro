@@ -32,7 +32,7 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
 
     <footer class="qc-foot" id="qcFoot" hidden>
       <div class="qc-foot-sum">
-        <small>সর্বমোট</small>
+        <small id="qcFootLbl">সর্বমোট</small>
         <b id="qcFootTotal">৳০</b>
       </div>
       <button type="button" class="qc-order" id="qcOrder">অর্ডার দিন</button>
@@ -137,7 +137,17 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
     .qc-foot-sum small { display: block; font-size: 12.5px; color: #4A5568; }
     .qc-foot-sum b { font-size: 20px; }
     .qc-order { flex: 1; min-height: 54px; border: 0; border-radius: 16px; background: #FF6B35; color: #fff; font-size: 17px; font-weight: 700; cursor: pointer; box-shadow: 0 8px 20px rgba(232,85,28,.35); display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
-    .qc-order:disabled { background: #C9D0DB; box-shadow: none; cursor: not-allowed; }
+    .qc-order:disabled, .qc-order.off { background: #C9D0DB; box-shadow: none; cursor: not-allowed; }
+    /* বন্ধ বাটন চাপলে যে ঘর বাকি তাতে ঝলক */
+    .qc-flash { animation: qcFlash 1.2s ease-out; }
+    @keyframes qcFlash { 0%, 40% { box-shadow: 0 0 0 3px #D92D20; } 100% { box-shadow: 0 0 0 3px rgba(217,45,32,0); } }
+    .qc-card em.field-error-msg { font-style: normal; font-size: 13px; font-weight: 600; color: #B42318; }
+    .qc-step button.del { color: #C2410C; display: inline-flex; align-items: center; justify-content: center; }
+    .qc-step button.del svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .qc-undo { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(170px + env(safe-area-inset-bottom)); width: calc(100% - 32px); max-width: 568px; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 16px; border-radius: 14px; background: #1B2A4A; color: #fff; font-family: 'Hind Siliguri', system-ui, sans-serif; font-size: 14.5px; box-shadow: 0 8px 24px rgba(27,42,74,.25); z-index: 998; }
+    .qc-undo[hidden] { display: none; }
+    .qc-undo > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .qc-undo button { min-height: 44px; padding: 0 14px; border: 0; border-radius: 10px; background: #FF6B35; color: #fff; font: inherit; font-weight: 700; cursor: pointer; flex: none; }
     .qc-order.full { width: 100%; margin-top: 18px; }
     .qc-order:focus-visible, .qc-round:focus-visible, .qc-step button:focus-visible, .qc-link:focus-visible { outline: 3px solid #1B2A4A; outline-offset: 2px; }
 
@@ -167,7 +177,7 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
 
   <script>
     import { supabase } from '../../lib/supabase.js';
-    import { fetchMarketShop, fetchShopMenu, bnNum, marketAccess, marketBlockedText, marketRetryBtn, shopOpenState } from '../../lib/marketApi.js';
+    import { fetchMarketShop, fetchShopMenu, bnNum, marketAccess, marketBlockedText, marketRetryBtn, shopOpenState, bnTime } from '../../lib/marketApi.js';
     import { getCart, getDrop, addItem, decItem, clearCart, cartTotal, setDrop, syncCartWithMenu, removeLines, cartAgeMs } from '../../lib/marketCart.js';
 
     const $ = (id) => document.getElementById(id);
@@ -184,10 +194,109 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
     let unavailable = new Set(); // স্টকে নেই/মেনুতে নেই এমন কার্ট-আইটেম
     let oldCart = false; // ২৪ ঘণ্টার বেশি পুরনো কার্ট
 
-    function toast(m, t) { if (window.showToast) window.showToast(m, t || 'info'); }
+    // showToast শুধু success/error চেনে; সতর্কতা/ত্রুটি লাল
+    function toast(m, t) { if (window.showToast) window.showToast(m, t === 'warning' || t === 'error' ? 'error' : 'success'); }
     function mk(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = text; return e; }
     function icon(n) { const i = mk('img'); i.src = '/market/icons/' + n + '.webp'; i.alt = ''; i.setAttribute('aria-hidden', 'true'); return i; }
     function validPhone(p) { return /^01[3-9]\d{8}$/.test(String(p || '').replace(/[\s-]/g, '').replace(/^\+?88/, '')); }
+    // SFValidateForm-এর ঘরের নিচের লাল লেখা
+    function errMsg(forId, text) {
+      const e = mk('em', 'field-error-msg', text); e.id = forId + 'E'; e.dataset.errorFor = forId; e.setAttribute('role', 'alert');
+      return e;
+    }
+
+    // ---------- ফুটারের বাটন: কী বাকি, কী লেখা (এক জায়গায় হিসাব) ----------
+    const FOOT_TEXT = {
+      busy: 'অর্ডার হচ্ছে…', closed: 'দোকান এখন বন্ধ', addr: 'ঠিকানা দিন', phone: 'মোবাইল নম্বর দিন',
+      na: 'স্টকে নেই এমন আইটেম সরান', fare: 'চার্জ হিসাব হচ্ছে…', cust: 'চার্জ প্রস্তাব দিন (৳৪০–৫০০)',
+    };
+    function footState() {
+      const c = getCart();
+      const pre = isPre();
+      const open = pre || shopOpenState(shop).open;
+      const loadingFare = fareLoading && !pre;
+      const noFare = !pre && (fare === null || loadingFare);
+      const total = cartTotal(c) + (pre ? 0 : fare || 0);
+      const reason = busy ? 'busy' : !open ? 'closed' : !getDrop() ? 'addr' : !validPhone(phone) ? 'phone'
+        : c.lines.some((l) => unavailable.has(l.id)) ? 'na' : loadingFare ? 'fare' : noFare ? (needCust ? 'cust' : 'fare') : '';
+      return {
+        reason,
+        total,
+        text: FOOT_TEXT[reason] || (pre ? 'প্রি-অর্ডার দিন · ' : 'অর্ডার দিন · ') + tk(total),
+        label: pre ? 'পণ্যের মোট' : noFare ? 'আইটেম (চার্জ বাদে)' : 'সর্বমোট',
+      };
+    }
+    function applyFoot() {
+      const f = footState();
+      const btn = $('qcOrder');
+      // কিছু বাকি থাকলেও বাটন চাপা যায় (কী বাকি দেখাতে); শুধু অর্ডার যাওয়ার সময় সত্যিই বন্ধ
+      btn.disabled = f.reason === 'busy';
+      btn.classList.toggle('off', !!f.reason);
+      btn.setAttribute('aria-disabled', f.reason ? 'true' : 'false');
+      btn.textContent = f.text;
+      $('qcFootTotal').textContent = tk(f.total);
+      $('qcFootLbl').textContent = f.label;
+    }
+    function flash(el) {
+      if (!el) return;
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.classList.remove('qc-flash'); void el.offsetWidth; el.classList.add('qc-flash');
+      setTimeout(() => el.classList.remove('qc-flash'), 1300);
+    }
+    function fieldBad(input, msg) {
+      input.classList.add('field-invalid');
+      const e = $(input.id + 'E'); if (e) { e.textContent = msg; e.classList.add('show'); }
+      input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      input.focus({ preventScroll: true });
+      toast(msg, 'error');
+    }
+    // বন্ধ বাটন চাপলে: বাকি ঘরে নিয়ে যাওয়া
+    function nudge(r) {
+      if (r === 'busy') return;
+      if (r === 'closed') { flash($('qcClosed')); toast('দোকান এখন বন্ধ', 'error'); return; }
+      if (r === 'addr') {
+        flash($('qcAddrCard')); toast('ঠিকানা দিন', 'error');
+        if (window.SFMarketLocation) window.SFMarketLocation.open(async () => { await loadFare(); render(); });
+        return;
+      }
+      if (r === 'phone' || r === 'cust') {
+        const i = $(r === 'phone' ? 'qcPhoneIn' : 'qcCustFare');
+        if (!i) return;
+        if (!i.value.trim()) {
+          if (window.SFValidateForm) window.SFValidateForm(i.closest('.qc-card'));
+          i.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          toast(FOOT_TEXT[r], 'error');
+          return;
+        }
+        fieldBad(i, r === 'phone' ? 'সঠিক মোবাইল নম্বর দিন' : 'চার্জ ৳৪০ থেকে ৳৫০০-এর মধ্যে দিন');
+        return;
+      }
+      if (r === 'na') { flash($('qcNa')); toast('স্টকে নেই এমন আইটেম সরান', 'error'); return; }
+      toast('চার্জ হিসাব হচ্ছে, একটু অপেক্ষা করুন', 'error');
+    }
+
+    // ---------- আইটেম সরানো + ফেরত আনা ----------
+    const TRASH = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
+    let undoT = 0;
+    function removeWithUndo(line) {
+      const snap = { id: line.id, name: line.name, price: line.price };
+      decItem(line.id); // qty ১ → লাইন মুছে যায় (cart-changed → render)
+      let u = $('qcUndo');
+      if (!u) { u = mk('div', 'qc-undo'); u.id = 'qcUndo'; u.setAttribute('role', 'status'); document.body.appendChild(u); }
+      u.textContent = '';
+      const t = mk('span');
+      const nm = mk('b', '', snap.name); nm.setAttribute('data-no-i18n', '');
+      t.appendChild(nm); t.appendChild(document.createTextNode(' ')); t.appendChild(mk('span', '', 'সরানো হয়েছে'));
+      const b = mk('button', '', 'ফেরত আনুন'); b.type = 'button';
+      b.addEventListener('click', () => {
+        clearTimeout(undoT); u.hidden = true;
+        if (shop) addItem({ id: shop.id, name: shop.name }, snap);
+      });
+      u.appendChild(t); u.appendChild(b);
+      u.hidden = false;
+      clearTimeout(undoT);
+      undoT = setTimeout(() => { u.hidden = true; }, 5000);
+    }
 
     function empty(text, ic, link) {
       const d = mk('div', 'qc-empty');
@@ -212,13 +321,10 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
       i.addEventListener('input', () => {
         custFare = i.value.trim();
         fare = custOk() ? Number(custFare) : null;
-        const tot = cartTotal(getCart()) + (fare || 0);
-        $('qcFootTotal').textContent = tk(tot);
-        const b = $('qcOrder'); const d = getDrop();
-        b.disabled = busy || !d || !validPhone(phone) || fare === null || unavailable.size > 0;
-        b.textContent = fare === null ? 'চার্জ প্রস্তাব দিন (৳৪০–৫০০)' : 'অর্ডার দিন · ' + tk(tot);
+        applyFoot();
       });
       f.appendChild(i);
+      f.appendChild(errMsg('qcCustFare', 'চার্জ প্রস্তাব দিন (৳৪০–৫০০)'));
       c.appendChild(f);
       c.appendChild(mk('div', 'qc-warn', 'ঠিকানা ম্যাপে না থাকায় চার্জ হিসাব করা যাচ্ছে না, আপনি প্রস্তাব দিন। রাইডার রাজি না হলে অন্য দাম দিতে পারে। ম্যাপে পিন দিলে চার্জ নিজে থেকে হিসাব হবে।'));
       c.lastChild.style.cssText = 'margin-top:10px;background:#FFF4E5;color:#7A3E00;border-radius:14px;padding:10px 12px;font-size:13.5px;font-weight:600;line-height:1.5;';
@@ -276,10 +382,22 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
       const err = mk('p', 'qc-err'); err.id = 'qcErr'; err.hidden = true; err.setAttribute('role', 'alert');
       body.appendChild(err);
 
+      // দোকান বন্ধ/ব্যস্ত/ছুটি: কখন খুলবে (shop পেজের মতো লেখা)
+      const os = shopOpenState(shop);
+      if (!isPre() && !os.open) {
+        const cb = mk('div', 'qc-info'); cb.id = 'qcClosed'; cb.setAttribute('role', 'status');
+        const first = os.label === 'বন্ধ' && shop.opens_at ? 'দোকান এখন বন্ধ, খুলবে ' + bnTime(shop.opens_at) + '-এ।'
+          : os.label === 'ব্যস্ত' ? 'দোকান এখন ব্যস্ত।' : os.label === 'আজ ছুটি' ? 'আজ দোকানের ছুটি।' : 'দোকান এখন বন্ধ।';
+        cb.appendChild(mk('span', '', first));
+        cb.appendChild(document.createTextNode(' '));
+        cb.appendChild(mk('span', '', 'কার্ট রাখা থাকবে, খুললে অর্ডার দিন।'));
+        body.appendChild(cb);
+      }
+
       // স্টকে নেই এমন আইটেম / পুরনো কার্ট
       const naLines = c.lines.filter((l) => unavailable.has(l.id));
       if (naLines.length) {
-        const w = mk('div', 'qc-err');
+        const w = mk('div', 'qc-err'); w.id = 'qcNa';
         w.appendChild(mk('div', '', naLines.map((l) => l.name).join(', ') + ' এখন পাওয়া যাচ্ছে না। কার্ট থেকে সরিয়ে অর্ডার দিন।'));
         const rm = mk('button', '', 'সরিয়ে দিন'); rm.type = 'button';
         rm.style.cssText = 'margin-top:8px;min-height:44px;padding:0 14px;border:0;border-radius:12px;background:#A3261B;color:#fff;font-weight:700;font-family:inherit;cursor:pointer;';
@@ -312,8 +430,16 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
         if (na) { t.appendChild(document.createElement('br')); t.appendChild(mk('span', 'qc-na', 'স্টকে নেই')); }
         row.appendChild(t);
         const s = mk('div', 'qc-step');
-        const m = mk('button', '', '−'); m.type = 'button'; m.setAttribute('aria-label', l.name + ' কমান');
-        m.addEventListener('click', () => decItem(l.id));
+        const m = mk('button', l.qty === 1 ? 'del' : '', l.qty === 1 ? null : '−'); m.type = 'button';
+        if (l.qty === 1) {
+          // ১টা থাকলে "−" মানে মুছে ফেলা: ট্র্যাশ আইকন + "ফেরত আনুন"
+          m.innerHTML = TRASH; // স্থির SVG, ইউজারের লেখা নয়
+          m.setAttribute('aria-label', l.name + ' সরান');
+          m.addEventListener('click', () => removeWithUndo(l));
+        } else {
+          m.setAttribute('aria-label', l.name + ' কমান');
+          m.addEventListener('click', () => decItem(l.id));
+        }
         const p = mk('button', '', '+'); p.type = 'button'; p.setAttribute('aria-label', l.name + ' বাড়ান');
         p.addEventListener('click', () => { if (addItem({ id: shop.id, name: shop.name }, l) === 'max') toast('এর বেশি যোগ করা যাবে না', 'warning'); });
         s.appendChild(m); s.appendChild(mk('span', '', bnNum(l.qty))); s.appendChild(p);
@@ -329,7 +455,7 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
       // ঠিকানা
       const chg = mk('button', 'qc-link', 'বদলান'); chg.type = 'button';
       chg.addEventListener('click', () => { if (window.SFMarketLocation) window.SFMarketLocation.open(async () => { await loadFare(); render(); }); });
-      const ac = card('ডেলিভারি ঠিকানা', 'scooter', chg);
+      const ac = card('ডেলিভারি ঠিকানা', 'scooter', chg); ac.id = 'qcAddrCard';
       const d = getDrop();
       const ad = mk('div', 'qc-addr');
       const ai = mk('div', 'qc-addr-ic');
@@ -384,6 +510,7 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
           if (was !== validPhone(phone)) { render(); const p2 = $('qcPhoneIn'); if (p2) { p2.focus(); p2.setSelectionRange(p2.value.length, p2.value.length); } }
         });
         pc.appendChild(pi);
+        pc.appendChild(errMsg('qcPhoneIn', 'মোবাইল নম্বর দিন'));
         const hn = mk('p', '', 'শুধু এই অর্ডারের জন্য। রাইডার/দোকান এই নম্বরে কল করবে।'); hn.style.cssText = 'margin:6px 0 0;font-size:12.5px;color:#6B7891;';
         pc.appendChild(hn);
       }
@@ -427,18 +554,13 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
 
       // ফুটার
       $('qcFoot').hidden = false;
-      $('qcFootTotal').textContent = tk(total);
-      const open = isPre() || shopOpenState(shop).open;
-      const btn = $('qcOrder');
-      const loadingFare = fareLoading && !isPre();
-      btn.disabled = busy || !open || !d || !validPhone(phone) || fare === null || loadingFare || naLines.length > 0;
-      btn.textContent = busy ? 'অর্ডার হচ্ছে…' : !open ? 'দোকান এখন বন্ধ' : !d ? 'ঠিকানা দিন' : !validPhone(phone) ? 'মোবাইল নম্বর দিন' : naLines.length ? 'স্টকে নেই এমন আইটেম সরান' : loadingFare ? 'চার্জ হিসাব হচ্ছে…' : fare === null && !isPre() && needCust ? 'চার্জ প্রস্তাব দিন (৳৪০–৫০০)' : (isPre() ? 'প্রি-অর্ডার দিন · ' : 'অর্ডার দিন · ') + tk(total);
+      applyFoot();
     }
 
     // ---------- নিশ্চিত করার শিট (MarketConfirmSheet) ----------
     async function openConfirm() {
-      const btn = $('qcOrder');
-      if (busy || btn.disabled) return;
+      const f = footState();
+      if (f.reason) { nudge(f.reason); return; }
       if (window.SFValidateForm && !window.SFValidateForm($('qcBody'))) return; // ফাঁকা বাধ্যতামূলক ঘর লাল + ফোকাস
       const c = getCart();
       const d = getDrop();
