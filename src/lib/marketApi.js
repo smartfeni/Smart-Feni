@@ -36,18 +36,33 @@ export async function fetchMarketShops() {
 }
 
 // সার্চ ও খাবারের ধরন ফিল্টারের জন্য আইটেমের নাম (দোকান পিছু)। ফেরত: { [shop_id]: 'নাম ট্যাগ ...' (ছোট হাতের) }
+// - Supabase এক কোয়েরিতে ১০০০ সারির বেশি দেয় না, তাই পাতায় পাতায় আনা (আগে .limit(5000) চুপচাপ ১০০০-এ কাটত)
+// - sessionStorage-এ ১০ মিনিট ক্যাশ: হোমে বারবার ফিরলে প্রতিবার সব আইটেম আনতে হয় না
+const ITEM_IDX_KEY = 'smartfeni_market_item_idx';
+const ITEM_IDX_TTL = 10 * 60 * 1000;
 export async function fetchMarketItemIndex() {
-  const { data, error } = await supabase
-    .from('delivery_shop_items')
-    .select('shop_id, name, tags')
-    .eq('is_available', true)
-    .limit(5000);
-  if (error) throw error;
+  try {
+    const c = JSON.parse(sessionStorage.getItem(ITEM_IDX_KEY) || 'null');
+    if (c && c.at && Date.now() - c.at < ITEM_IDX_TTL && c.idx) return c.idx;
+  } catch (_) { /* ক্যাশ ছাড়া চলবে */ }
+  const rows = [];
+  for (let from = 0; from < 20000; from += 1000) {
+    const { data, error } = await supabase
+      .from('delivery_shop_items')
+      .select('shop_id, name, tags')
+      .eq('is_available', true)
+      .order('id', { ascending: true })
+      .range(from, from + 999);
+    if (error) throw error;
+    rows.push(...(data || []));
+    if (!data || data.length < 1000) break;
+  }
   const idx = {};
-  (data || []).forEach((it) => {
+  rows.forEach((it) => {
     const t = [it.name || ''].concat(Array.isArray(it.tags) ? it.tags : []).join(' ').toLowerCase();
     idx[it.shop_id] = (idx[it.shop_id] ? idx[it.shop_id] + ' ' : '') + t;
   });
+  try { sessionStorage.setItem(ITEM_IDX_KEY, JSON.stringify({ at: Date.now(), idx })); } catch (_) { /* জায়গা নেই: ক্যাশ ছাড়া */ }
   return idx;
 }
 

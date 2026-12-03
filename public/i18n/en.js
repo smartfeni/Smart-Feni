@@ -3977,4 +3977,5 @@ window.SF_I18N_EN = {
 "খোলা ও বন্ধের সময় একই হতে পারে না": "Opening and closing time can't be the same",
 "সময় সেভ হয়নি, আবার চেষ্টা করুন": "Couldn't save hours, try again",
 "খোলা-বন্ধের সময় সেভ হয়েছে": "Opening hours saved",
+"দোকান কনফার্ম করার আগে পর্যন্ত বাতিল করা যায়।": "You can cancel until the shop confirms.",
 };

@@ -126,24 +126,21 @@ async function prepareMarketOrder(client, user, body) {
   if (shop.lat === null || shop.lng === null) return { error: 'দোকানের লোকেশন সেট করা নেই', code: 'SHOP_NO_PIN', status: 409 };
   if (!dhakaOpenNow(shop)) return { error: 'দোকান এখন বন্ধ', code: 'SHOP_CLOSED', status: 409 };
 
-  // টেস্ট শপ: শুধু স্টাফ
-  if (shop.is_test) {
-    const { data: staff } = await client.rpc('has_permission', { p_key: 'delivery_orders.manage' });
-    if (staff !== true) return { error: 'দোকানটি এখন অর্ডার নিচ্ছে না', code: 'SHOP_UNAVAILABLE', status: 409 };
-  }
-
-  // ফোন নম্বর: প্রোফাইলে না থাকলে এই অর্ডারের জন্য দেওয়া নম্বর
-  const cp = await resolveCustomerPhone(admin, user, body.customerPhone);
-  if (cp.error) return cp;
-
-  // একসাথে চলমান অর্ডারের সীমা + ডাবল অর্ডার যাচাই (দুটো একসাথে)
-  // ডাবল অর্ডার: ২ মিনিটের মধ্যে একই আইটেম-সেটের চলমান অর্ডার থাকলে নতুন না বানিয়ে সেটাই ফেরত
-  // (নেটওয়ার্ক টাইমআউটের পর আবার চাপা, দুই ট্যাব)। সীমার আগে দেখা হয়, যাতে আবার চাপলে সীমার error না আসে।
+  // নিচের ৫টা কোয়েরি একে অপরের উপর নির্ভর করে না, তাই একসাথে চলে (আগে একটার পর একটা);
+  // ফলাফল আগের ক্রমেই যাচাই হয়, তাই কোন error আগে দেখাবে তা বদলায়নি।
+  // - স্টাফ কিনা (টেস্ট শপ ও নিচে isStaff, আগে দুইবার ডাকা হতো)
+  // - ফোন: প্রোফাইলে না থাকলে এই অর্ডারের জন্য দেওয়া নম্বর
+  // - চলমান অর্ডারের সীমা + ডাবল অর্ডার: ২ মিনিটের মধ্যে একই আইটেম-সেটের চলমান অর্ডার থাকলে নতুন না বানিয়ে
+  //   সেটাই ফেরত (নেটওয়ার্ক টাইমআউটের পর আবার চাপা, দুই ট্যাব)। সীমার আগে দেখা হয়, যাতে আবার চাপলে সীমার error না আসে।
+  // - চার্জ: দোকান → ড্রপ
   const sig = (list) => (Array.isArray(list) ? list : [])
     .map((it) => String((it && it.item_id) || '') + ':' + Math.min(50, Math.max(1, parseInt(it && it.qty, 10) || 1)))
     .sort()
     .join(',');
-  const [{ count }, { data: recent }] = await Promise.all([
+  const num = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+  const [isStaff, cp, { count }, { data: recent }, fareRes] = await Promise.all([
+    client.rpc('has_permission', { p_key: 'delivery_orders.manage' }).then((r) => r.data === true, () => false),
+    resolveCustomerPhone(admin, user, body.customerPhone),
     admin
       .from('delivery_requests')
       .select('id', { count: 'exact', head: true })
@@ -160,7 +157,20 @@ async function prepareMarketOrder(client, user, body) {
       .gte('created_at', new Date(Date.now() - 2 * 60 * 1000).toISOString())
       .order('created_at', { ascending: false })
       .limit(3),
+    client.rpc('calc_delivery_fare', {
+      p_pickup_lat: Number(shop.lat),
+      p_pickup_lng: Number(shop.lng),
+      p_drop_lat: num(body.dropLat),
+      p_drop_lng: num(body.dropLng),
+      p_drop_union: typeof body.dropUnion === 'string' ? body.dropUnion.trim().slice(0, 120) || null : null,
+      p_category: 'delivery',
+    }).then((r) => r, () => ({ data: null, error: true })),
   ]);
+
+  // টেস্ট শপ: শুধু স্টাফ
+  if (shop.is_test && !isStaff) return { error: 'দোকানটি এখন অর্ডার নিচ্ছে না', code: 'SHOP_UNAVAILABLE', status: 409 };
+  if (cp.error) return cp;
+
   const wantSig = sig(items.filter((it) => it && it.item_id));
   const dup = (recent || []).find((r) => sig(r.order_items) === wantSig);
   if (dup) return { duplicate: dup };
@@ -168,20 +178,8 @@ async function prepareMarketOrder(client, user, body) {
     return { error: 'আপনার ২টা অর্ডার চলমান আছে। সেগুলো শেষ হলে নতুন অর্ডার দিন।', code: 'TOO_MANY_ACTIVE', status: 409 };
   }
 
-  // চার্জ: দোকান → ড্রপ
-  const num = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
   let fare = null;
-  try {
-    const { data: fr, error: fe } = await client.rpc('calc_delivery_fare', {
-      p_pickup_lat: Number(shop.lat),
-      p_pickup_lng: Number(shop.lng),
-      p_drop_lat: num(body.dropLat),
-      p_drop_lng: num(body.dropLng),
-      p_drop_union: typeof body.dropUnion === 'string' ? body.dropUnion.trim().slice(0, 120) || null : null,
-      p_category: 'delivery',
-    });
-    if (!fe && fr && Number(fr.fare) > 0) fare = Math.round(Number(fr.fare));
-  } catch (_) { /* নিচে কাস্টমারের প্রস্তাব */ }
+  if (fareRes && !fareRes.error && fareRes.data && Number(fareRes.data.fare) > 0) fare = Math.round(Number(fareRes.data.fare));
   let customerFare = false;
   if (fare === null) {
     // পিন আছে অথচ হিসাব হয়নি (নেটওয়ার্ক) → পুরনো ফলব্যাক; পিন নেই → কাস্টমারের প্রস্তাব বাধ্যতামূলক
@@ -201,8 +199,6 @@ async function prepareMarketOrder(client, user, body) {
   const description = ('কুইক ডেলিভারি · ' + shop.name + ': ' + names.join(', ') + (note ? ' | নোট: ' + note : '')).slice(0, 1000);
   const upazila = (typeof body.upazila === 'string' && body.upazila.trim()) || shop.upazila || 'ফেনী সদর';
 
-  let isStaff = false;
-  try { const { data: st } = await client.rpc('has_permission', { p_key: 'delivery_orders.manage' }); isStaff = st === true; } catch (_) { isStaff = false; }
   return {
     isStaff,
     orderType: 'shop_order',
@@ -248,14 +244,17 @@ async function prepareMarketAny(client, user, b) {
   const dropAddress = typeof b.dropAddress === 'string' ? b.dropAddress.trim() : '';
   if (!dropAddress) return { error: 'ডেলিভারি ঠিকানা দিন', code: 'DROP_REQUIRED' };
 
-  const cp = await resolveCustomerPhone(admin, user, b.customerPhone);
+  // ফোন ও চলমান অর্ডারের সংখ্যা একসাথে (আগের ক্রমেই যাচাই)
+  const [cp, { count }] = await Promise.all([
+    resolveCustomerPhone(admin, user, b.customerPhone),
+    admin
+      .from('delivery_requests')
+      .select('id', { count: 'exact', head: true })
+      .eq('customer_profile_id', user.id)
+      .eq('is_market', true)
+      .in('status', ['open', 'confirmed']),
+  ]);
   if (cp.error) return cp;
-  const { count } = await admin
-    .from('delivery_requests')
-    .select('id', { count: 'exact', head: true })
-    .eq('customer_profile_id', user.id)
-    .eq('is_market', true)
-    .in('status', ['open', 'confirmed']);
   if ((count || 0) >= MARKET_MAX_ACTIVE) {
     return { error: 'আপনার ২টা অর্ডার চলমান আছে। সেগুলো শেষ হলে নতুন অর্ডার দিন।', code: 'TOO_MANY_ACTIVE', status: 409 };
   }
