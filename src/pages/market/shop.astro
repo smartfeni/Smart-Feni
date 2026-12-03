@@ -166,6 +166,10 @@ import MarketLocationSheet from '../../components/market/MarketLocationSheet.ast
     .qs-na { font-size: 12.5px; font-weight: 700; color: #A3261B; }
     .qs-it-r { position: relative; flex: none; width: 104px; display: flex; flex-direction: column; align-items: flex-end; justify-content: flex-end; }
     .qs-it-r.hasimg { height: 104px; }
+    .qs-it-r.hasimg.sm { height: 88px; width: 88px; }
+    .qs-it-r.sm img { width: 88px; height: 88px; }
+    .qs-tabs[hidden] { display: none; }
+    .qs-h-n { font-size: 13px; font-weight: 600; color: #5B6B86; margin-left: 4px; }
     .qs-it-r img { position: absolute; inset: 0; width: 104px; height: 104px; object-fit: cover; border-radius: 14px; }
     .qs-plus { position: relative; width: 40px; height: 40px; border-radius: 20px; border: 0; background: #FF6B35; color: #fff; font-size: 24px; line-height: 1; cursor: pointer; box-shadow: 0 4px 10px rgba(232,85,28,.35); margin: 0 -4px -4px 0; }
     .qs-step { position: relative; display: inline-flex; align-items: center; background: #1B2A4A; color: #fff; border-radius: 22px; height: 44px; box-shadow: 0 4px 10px rgba(27,42,74,.25); margin: 0 -4px -4px 0; }
@@ -212,7 +216,7 @@ import MarketLocationSheet from '../../components/market/MarketLocationSheet.ast
     import { supabase } from '../../lib/supabase.js';
     import { mountMarketActions } from '../../lib/marketHeaderBtns.js';
     import { menuWord, isFoodShop } from '../../lib/marketFood.js';
-    import { fetchMarketShop, fetchShopMenu, fetchMarketCategories, shopOpenState, bnNum, marketAccess, marketBlockedText, marketRetryBtn, distanceKm, searchNeedles, etaLabel, bnTime, fetchShopRatings, fetchShopReviews, fetchFavoriteIds, setFavorite } from '../../lib/marketApi.js';
+    import { fetchMarketShop, fetchShopMenu, fetchMarketCategories, shopOpenState, bnNum, marketAccess, marketBlockedText, marketRetryBtn, distanceKm, hasShopLocation, onImgFail, searchNeedles, etaLabel, bnTime, fetchShopRatings, fetchShopReviews, fetchFavoriteIds, setFavorite } from '../../lib/marketApi.js';
     import { getDrop, getCart, addItem, decItem, qtyOf, cartCount, cartTotal } from '../../lib/marketCart.js';
 
     const $ = (id) => document.getElementById(id);
@@ -271,7 +275,7 @@ import MarketLocationSheet from '../../components/market/MarketLocationSheet.ast
       const pre = shop.delivery_kind === 'preorder';
       const st = pre ? { open: true, label: 'প্রি-অর্ডার' } : shopOpenState(shop);
       const d = getDrop();
-      const km = d ? distanceKm(d.lat, d.lng, shop.lat, shop.lng) : null;
+      const km = d && hasShopLocation(shop) ? distanceKm(d.lat, d.lng, shop.lat, shop.lng) : null;
       const chips = mk('div', 'qs-chips');
       chips.appendChild(mk('span', 'qs-chip ' + (pre ? 'pre' : st.open ? 'ok' : 'no'), pre ? '🗓️ প্রি-অর্ডার' : st.label));
       if (st.open && !pre) {
@@ -431,8 +435,12 @@ import MarketLocationSheet from '../../components/market/MarketLocationSheet.ast
       t.appendChild(priceRow(it));
       if (!avail) t.appendChild(mk('div', 'qs-na', 'এখন নেই'));
       b.appendChild(t);
-      const r = mk('div', 'qs-it-r' + (it.image_url ? ' hasimg' : ''));
-      if (it.image_url) { const i = mk('img'); i.src = it.image_url; i.alt = ''; i.loading = 'lazy'; i.decoding = 'async'; r.appendChild(i); }
+      const r = mk('div', 'qs-it-r' + (it.image_url ? ' hasimg' + (it.description ? '' : ' sm') : ''));
+      if (it.image_url) {
+        const i = mk('img');
+        onImgFail(i, (x) => { r.classList.remove('hasimg', 'sm'); x.remove(); });
+        i.src = it.image_url; i.alt = ''; i.loading = 'lazy'; i.decoding = 'async'; r.appendChild(i);
+      }
       if (avail && canAdd) r.appendChild(stepper(it));
       b.appendChild(r);
       const open = () => openSheet(it);
@@ -452,6 +460,7 @@ import MarketLocationSheet from '../../components/market/MarketLocationSheet.ast
         box.appendChild(emptyBox(q ? '"' + q + '" নামে এই দোকানে কিছু পাওয়া যায়নি।' : 'এই দোকানের ' + menuWord(shop && shop.market_category_ids) + ' এখনো যোগ হয়নি।'));
         return;
       }
+      tabs.hidden = gs.length < 2; // একটাই ভাগ হলে চিপ বাড়তি
       gs.forEach((g, i) => {
         const tb = mk('button', 'qs-tab', g.name + ' (' + bnNum(g.items.length) + ')');
         tb.type = 'button';
@@ -466,7 +475,9 @@ import MarketLocationSheet from '../../components/market/MarketLocationSheet.ast
         const sec = mk('section', 'qs-sec');
         sec.id = 'qsg-' + g.id;
         sec.dataset.g = g.id;
-        sec.appendChild(mk('h3', '', g.name));
+        const h = mk('h3', '', g.name);
+        if (gs.length < 2) { h.appendChild(document.createTextNode(' ')); h.appendChild(mk('small', 'qs-h-n', bnNum(g.items.length) + 'টি আইটেম')); }
+        sec.appendChild(h);
         g.items.forEach((it) => sec.appendChild(itemCard(it)));
         box.appendChild(sec);
       });
@@ -545,7 +556,8 @@ import MarketLocationSheet from '../../components/market/MarketLocationSheet.ast
       const img = $('qsItImg');
       img.textContent = '';
       const i = mk('img');
-      if (it.image_url) { i.src = it.image_url; i.alt = it.name; }
+      const icon = (x) => { x.src = '/market/icons/food.webp'; x.alt = ''; x.className = 'ic'; x.setAttribute('aria-hidden', 'true'); };
+      if (it.image_url) { onImgFail(i, icon); i.src = it.image_url; i.alt = it.name; }
       else { i.src = '/market/icons/food.webp'; i.alt = ''; i.className = 'ic'; i.setAttribute('aria-hidden', 'true'); }
       img.appendChild(i);
       $('qsItName').textContent = it.name;

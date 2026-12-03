@@ -77,6 +77,21 @@ export function distanceKm(aLat, aLng, bLat, bLng) {
   return 2 * R * Math.asin(Math.sqrt(s));
 }
 
+// দোকানের লোকেশন আসল কিনা: lat/lng নেই বা ম্যাপের শুরুর বিন্দুতেই (ফেনী সেন্টার, পিন সরানো হয়নি) → false।
+// তখন দূরত্ব দেখানো হয় না, "কাছে" সাজানোয় শেষে যায়।
+const MAP_START = [23.0159, 91.3976];
+export function hasShopLocation(s) {
+  if (!s || s.lat === null || s.lng === null || s.lat === undefined || s.lng === undefined) return false;
+  const d = distanceKm(s.lat, s.lng, MAP_START[0], MAP_START[1]);
+  return d !== null && d > 0.15;
+}
+
+// ছবি লোড ব্যর্থ হলে ভাঙা আইকনের বদলে onFail() (একবারই)। img DOM-এ বসানোর আগে ডাকো।
+export function onImgFail(img, onFail) {
+  img.addEventListener('error', () => { try { onFail(img); } catch (_) { /* নীরবে */ } }, { once: true });
+  return img;
+}
+
 // ইংরেজি/বাংলিশ/বাংলা — যেকোনোভাবে লিখলে মিলবে (একই গ্রুপের সব শব্দে খোঁজে)
 const SYN = [
   ['pizza', 'piza', 'pizza', 'পিৎজা', 'পিজ্জা', 'পিজা'],
