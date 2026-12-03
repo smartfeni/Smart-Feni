@@ -5,7 +5,8 @@
 //   delivery_payments (পড়া: delivery_orders.view) · যাচাই RPC admin_verify_advance(p_payment_id, p_ok, p_amount, p_note)
 //   স্ক্রিনশট: প্রাইভেট payment-docs → signed URL
 // বাড়তি: টাকা কোন নম্বরে গেছে (receiver rider/admin + receiver_number), কে যাচাই করেছে (রাইডার/অফিস),
-//   দাবি আর হওয়ার কথার অমিল লাল, কাস্টমারের ৩০ দিনে নিজে বাতিল করা অর্ডার।
+//   দাবি আর হওয়ার কথার অমিল লাল, কাস্টমারের ৩০ দিনে নিজে বাতিল করা অর্ডার,
+//   একই TrxID অন্য পেমেন্টেও থাকলে লাল চিহ্ন। শেষ ২০০টা + সব যাচাই-বাকি পেমেন্ট আসে।
 // রাইডারের নম্বরে আসা পেমেন্ট সাধারণত রাইডার নিজে যাচাই করেন; দরকারে অফিসও করতে পারে।
 // ============================================================
 export const prerender = false;
@@ -36,6 +37,8 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   .py-list { display: flex; flex-direction: column; gap: 10px; }
   .py-card { background: #fff; border: 1px solid #E7E2DA; border-radius: 16px; padding: 13px 15px; display: flex; flex-direction: column; gap: 10px; }
   .py-card.pending { border-color: #F2B8A0; box-shadow: inset 3px 0 0 #C2410C; }
+  .py-card.dup { border-color: #E89B95; box-shadow: inset 3px 0 0 #B3261E; }
+  .py-dup { margin: 0; padding: 9px 12px; border-radius: 12px; background: #FDECEA; color: #B3261E; font-size: 13.5px; font-weight: 700; }
   .py-top { display: flex; align-items: center; gap: 10px; }
   .py-top img { width: 36px; height: 36px; object-fit: contain; flex: none; }
   .py-top-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
@@ -83,6 +86,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   let tab = 'pending';
   let rows = [];
   let cancels = {};
+  let trxUse = {}; // TrxID (বড় হাতের) → কয়টা আলাদা পেমেন্টে আছে
   let verifiers = {};
   let canManage = false;
   let busy = false;
@@ -117,7 +121,8 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     const expected = p.mode === 'full' ? Number(r.items_total || 0) + fare : fare;
     const mism = Math.round(expected) !== Math.round(Number(p.amount_claimed));
     const method = p.method === 'nagad' ? 'নগদ' : 'বিকাশ';
-    const c = el('article', 'py-card' + (p.status === 'pending' ? ' pending' : ''));
+    const dupN = p.trx_id ? (trxUse[String(p.trx_id).trim().toUpperCase()] || 0) : 0;
+    const c = el('article', 'py-card' + (p.status === 'pending' ? ' pending' : '') + (dupN > 1 ? ' dup' : ''));
 
     const top = el('div', 'py-top');
     const logo = el('img');
@@ -127,6 +132,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     tt.append(el('b', null, tk(p.amount_claimed)), el('span', null, method + ' · ' + (p.mode === 'full' ? 'পুরো টাকা' : 'শুধু ডেলিভারি চার্জ') + ' · ' + when(p.created_at)));
     top.append(logo, tt, el('span', 'py-st ' + p.status, ST[p.status] || p.status));
     c.appendChild(top);
+    if (dupN > 1) c.appendChild(el('p', 'py-dup', '⚠ এই TrxID আরো ' + bn(dupN - 1) + 'টা পেমেন্টে দেওয়া হয়েছে। মিলিয়ে দেখুন।'));
 
     // কোন নম্বরে গেছে
     const to = el('div', 'py-to' + (p.receiver === 'rider' ? ' rider' : ''));
@@ -218,10 +224,30 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   async function load() {
     if (!rows.length) $('pyList').innerHTML = window.SFSkeleton ? window.SFSkeleton.html('row', 4) : '';
     const cols = 'id, request_id, customer_id, mode, method, amount_claimed, trx_id, sender_last4, screenshot_path, status, verified_amount, verified_by, verified_at, verified_by_role, admin_note, receiver, receiver_number, created_at, delivery_requests(order_no, items_total, final_price, current_price, initial_price, status, accepted_rider_id)';
-    let res = await supabase.from('delivery_payments').select(cols + ', customer:profiles!delivery_payments_customer_id_fkey(full_name, phone)').order('created_at', { ascending: false }).limit(200);
-    if (res.error) res = await supabase.from('delivery_payments').select(cols).order('created_at', { ascending: false }).limit(200);
+    // শেষ ২০০টা + সব যাচাই-বাকি (পুরনো pending ২০০-র বাইরে পড়ে হারিয়ে যেত না)
+    const fetchSet = (withCust, pendingOnly) => {
+      let q = supabase.from('delivery_payments').select(withCust ? cols + ', customer:profiles!delivery_payments_customer_id_fkey(full_name, phone)' : cols).order('created_at', { ascending: false });
+      q = pendingOnly ? q.eq('status', 'pending').limit(1000) : q.limit(200);
+      return q;
+    };
+    let [res, pend] = await Promise.all([fetchSet(true, false), fetchSet(true, true)]);
+    if (res.error) [res, pend] = await Promise.all([fetchSet(false, false), fetchSet(false, true)]);
     if (res.error) { $('pyList').textContent = ''; $('pyList').appendChild(el('div', 'py-empty', 'লোড করা যায়নি। একটু পরে আবার চেষ্টা করুন।')); return; }
-    rows = res.data || [];
+    const byId = new Map();
+    (res.data || []).concat(pend.error ? [] : (pend.data || [])).forEach((r) => byId.set(r.id, r));
+    rows = [...byId.values()].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+
+    // একই TrxID সব পেমেন্টে (শুধু লোড হওয়াগুলোতে নয়) খোঁজা
+    const trxs = [...new Set(rows.map((r) => String(r.trx_id || '').trim()).filter(Boolean))];
+    trxUse = {};
+    for (let i = 0; i < trxs.length; i += 150) {
+      const part = trxs.slice(i, i + 150);
+      const variants = [...new Set(part.flatMap((x) => [x, x.toUpperCase(), x.toLowerCase()]))];
+      const { data: tr } = await supabase.from('delivery_payments').select('id, trx_id').in('trx_id', variants);
+      const seen = {};
+      (tr || []).forEach((x) => { const k = String(x.trx_id || '').trim().toUpperCase(); (seen[k] = seen[k] || new Set()).add(x.id); });
+      Object.keys(seen).forEach((k) => { trxUse[k] = seen[k].size; });
+    }
 
     const custIds = [...new Set(rows.map((r) => r.customer_id).filter(Boolean))].slice(0, 150);
     const riderIds = [...new Set(rows.filter((r) => r.receiver === 'rider').map((r) => r.delivery_requests && r.delivery_requests.accepted_rider_id).filter(Boolean))];

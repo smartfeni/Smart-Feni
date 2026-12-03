@@ -4,7 +4,8 @@
 // ডাটা (পুরনো /admin/delivery-shops-এর একই টেবিল, নতুন DB বদল নেই):
 //   delivery_shops (RLS: চালু দোকান সবাই, বাকিগুলো delivery_shops.view)
 //   delivery_shop_items (shop_id গুনে পণ্যের সংখ্যা) · delivery_market_categories · profiles (মালিকের নাম)
-// খোঁজা: দোকানের নাম, ফোন, মালিকের নাম/ফোন, এলাকা। ফিল্টার: দেখাচ্ছে/লুকানো, এখনই/প্রি-অর্ডার, ক্যাটাগরি, মালিক নেই।
+// খোঁজা: দোকানের নাম, ফোন, মালিকের নাম/ফোন, এলাকা। ফিল্টার: দেখাচ্ছে/লুকানো, এখনই/প্রি-অর্ডার, ক্যাটাগরি, মালিক নেই,
+//   ডেটার মান: সময় নেই, ছবি ছাড়া পণ্য, সব পণ্য বন্ধ (কার্ডে "ছবি নেই: N")।
 // কার্ডে চাপলে /console/shop?id=... · "+ নতুন দোকান" → /console/shop-edit
 // "ক্রম বদলান": টেনে সাজানো (sortable.js) → RPC admin_reorder_delivery_shops(p_ids)
 // ============================================================
@@ -84,6 +85,8 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   const st = { q: '', show: 'all', kind: 'all', cat: 'all' };
   let shops = [];
   let counts = {};
+  let noImg = {};   // দোকানপ্রতি ছবি ছাড়া পণ্য
+  let avail = {};   // দোকানপ্রতি চালু পণ্য
   let owners = {};
   let cats = [];
   let ordering = false;
@@ -101,6 +104,9 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     ['hidden', 'লুকানো', (s) => !s.is_active],
     ['noowner', 'মালিক নেই', (s) => !s.owner_id],
     ['empty', 'পণ্য নেই', (s) => !counts[s.id]],
+    ['nohours', 'সময় নেই', (s) => !s.opens_at || !s.closes_at],
+    ['noimg', 'ছবি ছাড়া পণ্য', (s) => (noImg[s.id] || 0) > 0],
+    ['noavail', 'সব পণ্য বন্ধ', (s) => counts[s.id] > 0 && !avail[s.id]],
   ];
   const KIND = [['all', 'সব ধরন'], ['instant', 'এখনই (রাইডার)'], ['preorder', 'প্রি-অর্ডার']];
 
@@ -150,6 +156,9 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     if (s.is_active && !os.open) tags.appendChild(el('span', 'sh-tag warn', os.label));
     tags.appendChild(el('span', 'sh-tag', s.delivery_kind === 'preorder' ? 'প্রি-অর্ডার' : 'এখনই'));
     tags.appendChild(el('span', 'sh-tag' + (counts[s.id] ? '' : ' warn'), bn(counts[s.id] || 0) + 'টা পণ্য'));
+    if (noImg[s.id]) tags.appendChild(el('span', 'sh-tag warn', 'ছবি নেই: ' + bn(noImg[s.id])));
+    if (counts[s.id] > 0 && !avail[s.id]) tags.appendChild(el('span', 'sh-tag warn', 'সব পণ্য বন্ধ'));
+    if (!s.opens_at || !s.closes_at) tags.appendChild(el('span', 'sh-tag', 'সময় নেই'));
     if (s.commission_pct != null) tags.appendChild(el('span', 'sh-tag', 'কমিশন ' + bn(Number(s.commission_pct)) + '%'));
     if (s.is_popular) tags.appendChild(el('span', 'sh-tag pop', 'জনপ্রিয়'));
     t.appendChild(tags);
@@ -198,7 +207,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   async function allItemShopIds() {
     const out = [];
     for (let from = 0; from < 50000; from += 1000) {
-      const r = await supabase.from('delivery_shop_items').select('shop_id').order('id', { ascending: true }).range(from, from + 999);
+      const r = await supabase.from('delivery_shop_items').select('shop_id, image_url, is_available').order('id', { ascending: true }).range(from, from + 999);
       if (r.error) return { data: out, error: r.error };
       out.push(...(r.data || []));
       if (!r.data || r.data.length < 1000) break;
@@ -223,8 +232,12 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       return;
     }
     shops = sr.data || [];
-    counts = {};
-    (ir.data || []).forEach((r) => { counts[r.shop_id] = (counts[r.shop_id] || 0) + 1; });
+    counts = {}; noImg = {}; avail = {};
+    (ir.data || []).forEach((r) => {
+      counts[r.shop_id] = (counts[r.shop_id] || 0) + 1;
+      if (!String(r.image_url || '').trim()) noImg[r.shop_id] = (noImg[r.shop_id] || 0) + 1;
+      if (r.is_available !== false) avail[r.shop_id] = (avail[r.shop_id] || 0) + 1;
+    });
     cats = cr.data || [];
     const oids = [...new Set(shops.map((s) => s.owner_id).filter(Boolean))];
     if (oids.length) {

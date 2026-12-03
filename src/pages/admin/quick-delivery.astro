@@ -36,6 +36,19 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
 
       <div class="qda-body">
 
+        <!-- মেট্রিক: শুধু delivery_orders.view থাকলে (RLS-ও তাই) -->
+        <section class="qda-stats" id="qdaStats" hidden>
+          <div class="qda-sh">
+            <div class="qda-h" style="margin:0;">অর্ডারের হিসাব</div>
+            <div class="qda-seg" role="group" aria-label="সময়">
+              <button type="button" data-days="7" aria-pressed="true">৭ দিন</button>
+              <button type="button" data-days="30" aria-pressed="false">৩০ দিন</button>
+            </div>
+          </div>
+          <div class="qda-kpis" id="qdaKpis"></div>
+          <div class="qda-reasons" id="qdaReasons"></div>
+        </section>
+
         <section class="qda-group">
           <div class="qda-h">প্রতিদিনের কাজ</div>
           <div class="qda-grid">
@@ -135,6 +148,24 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
     .qda-card small { font-size: 12.5px; color: #5B6B86; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
     .qda-badge { position: absolute; top: 10px; right: 10px; background: #D14343; color: #fff; font-size: 12px; font-weight: 700; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 22px; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 2px #fff; }
     .qda-view { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 22px; min-height: 48px; border-radius: 16px; border: 1.5px dashed #C5CEDD; color: #1B2A4A; font-size: 14.5px; font-weight: 600; text-decoration: none; background: #fff; }
+    .qda-stats { margin-top: 14px; background: #fff; border: 1px solid #E5EAF0; border-radius: 18px; padding: 14px; }
+    .qda-stats[hidden] { display: none; }
+    .qda-sh { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+    .qda-seg { display: flex; background: #EEF1F6; border-radius: 12px; padding: 3px; }
+    .qda-seg button { min-height: 38px; min-width: 64px; border: 0; border-radius: 10px; background: none; font-family: inherit; font-weight: 700; font-size: 13.5px; color: #5B6B86; cursor: pointer; }
+    .qda-seg button[aria-pressed='true'] { background: #fff; color: #1B2A4A; box-shadow: 0 1px 4px rgba(15,23,42,.12); }
+    .qda-kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .qda-kpi { background: #F8FAFC; border-radius: 14px; padding: 10px; min-width: 0; }
+    .qda-kpi b { display: block; font-size: 20px; line-height: 1.2; }
+    .qda-kpi span { display: block; font-size: 12px; color: #5B6B86; font-weight: 600; line-height: 1.35; }
+    .qda-kpi.bad b { color: #B91C1C; }
+    .qda-reasons { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+    .qda-rs-h { font-size: 13px; font-weight: 700; color: #4A5568; }
+    .qda-rs { display: grid; grid-template-columns: minmax(0, 1fr) 90px 28px; align-items: center; gap: 8px; font-size: 13px; }
+    .qda-rs > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .qda-bar { height: 8px; border-radius: 4px; background: #EEF1F6; overflow: hidden; }
+    .qda-bar i { display: block; height: 100%; background: #E8551C; border-radius: 4px; }
+    .qda-rs b { text-align: right; }
     .qda-none { text-align: center; color: #5B6B86; padding: 20px 0; font-size: 14px; }
   </style>
 
@@ -199,6 +230,76 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
       }
     }
 
+    // ---------- মেট্রিক: গত ৩০ দিনের কুইক ডেলিভারি অর্ডার থেকে ব্রাউজারে হিসাব ----------
+    const bnN = (n) => String(n).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]);
+    let statDays = 7;
+    let statRows = null; // ৩০ দিনের ডেটা একবার আনা হয়, ৭ দিন তার থেকে
+    function mins(a, b) { return a && b ? (new Date(b).getTime() - new Date(a).getTime()) / 60000 : null; }
+    function avg(list) { const l = list.filter((x) => x !== null && x >= 0); return l.length ? Math.round(l.reduce((s, x) => s + x, 0) / l.length) : null; }
+    function reasonOf(r) {
+      const t = String(r.cancel_reason || '').replace(/^কাস্টমার:\s*/, '').trim();
+      return t || 'কারণ নেই';
+    }
+    function kpi(label, val, bad) {
+      const d = document.createElement('div'); d.className = 'qda-kpi' + (bad ? ' bad' : '');
+      const b = document.createElement('b'); b.textContent = val;
+      const s = document.createElement('span'); s.textContent = label;
+      d.appendChild(b); d.appendChild(s); return d;
+    }
+    function paintStats() {
+      if (!statRows) return;
+      const since = Date.now() - statDays * 86400000;
+      const rows = statRows.filter((r) => new Date(r.created_at).getTime() >= since);
+      const done = rows.filter((r) => r.status === 'completed' || r.status === 'delivered');
+      const canc = rows.filter((r) => r.status === 'cancelled');
+      const ended = done.length + canc.length;
+      const cancPct = ended ? Math.round((canc.length / ended) * 100) : 0;
+      const acc = avg(rows.map((r) => mins(r.created_at, r.market_accepted_at)));
+      const del = avg(done.map((r) => mins(r.created_at, r.market_completed_at)));
+      const byCust = {};
+      rows.forEach((r) => { if (r.customer_profile_id) byCust[r.customer_profile_id] = (byCust[r.customer_profile_id] || 0) + 1; });
+      const custs = Object.keys(byCust).length;
+      const repeat = Object.values(byCust).filter((n) => n > 1).length;
+      const k = document.getElementById('qdaKpis');
+      k.textContent = '';
+      k.appendChild(kpi('মোট অর্ডার', bnN(rows.length)));
+      k.appendChild(kpi('সম্পন্ন', bnN(done.length)));
+      k.appendChild(kpi('বাতিলের হার', bnN(cancPct) + '%', cancPct >= 40));
+      k.appendChild(kpi('রাইডার কনফার্মে গড়', acc === null ? '—' : bnN(acc) + ' মি'));
+      k.appendChild(kpi('ডেলিভারিতে গড়', del === null ? '—' : bnN(del) + ' মি'));
+      k.appendChild(kpi('কাস্টমার (আবার এসেছেন)', bnN(custs) + ' (' + bnN(repeat) + ')'));
+      const rs = document.getElementById('qdaReasons');
+      rs.textContent = '';
+      if (!canc.length) return;
+      const cnt = {};
+      canc.forEach((r) => { const t = reasonOf(r); cnt[t] = (cnt[t] || 0) + 1; });
+      const list = Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 6);
+      const h = document.createElement('div'); h.className = 'qda-rs-h'; h.textContent = 'বাতিলের কারণ'; rs.appendChild(h);
+      list.forEach(([t, n]) => {
+        const row = document.createElement('div'); row.className = 'qda-rs';
+        const a = document.createElement('span'); a.textContent = t; a.title = t;
+        const bar = document.createElement('span'); bar.className = 'qda-bar';
+        const i = document.createElement('i'); i.style.width = Math.round((n / canc.length) * 100) + '%'; bar.appendChild(i);
+        const b = document.createElement('b'); b.textContent = bnN(n);
+        row.appendChild(a); row.appendChild(bar); row.appendChild(b); rs.appendChild(row);
+      });
+    }
+    async function loadStats() {
+      const since = new Date(Date.now() - 30 * 86400000).toISOString();
+      const { data, error } = await supabase.from('delivery_requests')
+        .select('status, created_at, market_accepted_at, market_completed_at, cancel_reason, customer_profile_id')
+        .eq('is_market', true).gte('created_at', since).order('created_at', { ascending: false }).limit(1000);
+      if (error) return;
+      statRows = data || [];
+      document.getElementById('qdaStats').hidden = false;
+      paintStats();
+    }
+    document.querySelectorAll('.qda-seg button').forEach((b) => b.addEventListener('click', () => {
+      statDays = parseInt(b.dataset.days, 10) || 7;
+      document.querySelectorAll('.qda-seg button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      paintStats();
+    }));
+
     let started = false;
     window.addEventListener('smartfeni:admin-ready', (e) => {
       if (started) return;
@@ -208,6 +309,7 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
       isAdmin = role === 'admin';
       applyVisibility();
       loadCounts();
+      if (!access || !access.isStaff || access.can('delivery_orders.view')) loadStats();
       setInterval(() => { if (!document.hidden) loadCounts(); }, 30000);
     });
 
