@@ -78,6 +78,7 @@ export const MENU = [
       { name: 'নতুন দোকান যোগ', desc: 'নাম, ছবি, লোকেশন, ক্যাটাগরি, সময়', href: '/console/shop-edit', perm: '/admin/delivery-shops', keys: 'আইটেম দাম ছবি মেনু' },
       { name: 'শপ ক্যাটাগরি', desc: 'মার্কেটের ক্যাটাগরি (খাবার, মুদি…): যোগ, নাম, আইকন, ক্রম, চালু/বন্ধ', href: '/console/market-cats', adminOnly: true },
       { name: 'দোকানপ্রতি কমিশন', desc: 'কোন দোকান থেকে কত % কমিশন', href: '/console/shop-commission', perm: '/admin/delivery-shop-settings', keys: 'কমিশন' },
+      { name: 'কুইক ডেলিভারির হিসাব', desc: 'অর্ডার, বাতিলের হার ও কারণ, গড় সময় (৭/৩০ দিন)', href: '/console/qd-stats', perm: '/admin/delivery-orders', keys: 'রিপোর্ট বাতিল মেট্রিক হিসাব পরিসংখ্যান' },
     ],
   },
   {
