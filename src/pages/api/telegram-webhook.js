@@ -263,7 +263,7 @@ async function getMenuShops() {
     .select('id, name, upazila')
     .order('sort_order', { ascending: true })
     .order('name', { ascending: true })
-    .limit(40);
+    .limit(98); // Telegram ইনলাইন কীবোর্ডে সর্বোচ্চ ১০০ বাটন (আগে ৪০-এ কেটে কিছু দোকান বাদ পড়ত)
   return data || [];
 }
 
@@ -307,9 +307,12 @@ async function handleMenuCategorySelected(chatId, messageId, importId, chatConfi
     .eq('id', importId)
     .eq('telegram_chat_id', chatId);
 
-  const buttons = shops.map((s) => [
-    { text: s.upazila ? `${s.name} · ${s.upazila}` : s.name, callback_data: `shp:${importId}:${s.id.slice(0, 8)}` },
-  ]);
+  // এক সারিতে ২টা দোকান (লম্বা তালিকা ছোট দেখায়)
+  const buttons = [];
+  shops.forEach((s, i) => {
+    const b = { text: s.upazila ? `${s.name} · ${s.upazila}` : s.name, callback_data: `shp:${importId}:${s.id.slice(0, 8)}` };
+    if (i % 2 === 0) buttons.push([b]); else buttons[buttons.length - 1].push(b);
+  });
 
   await tg('editMessageText', {
     chat_id: chatId,

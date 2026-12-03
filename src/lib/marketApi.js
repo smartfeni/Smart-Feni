@@ -106,21 +106,39 @@ export function searchNeedles(raw) {
 
 // কুইক ডেলিভারি সুইচ: site_settings.marketplace_enabled ('true' | 'false')।
 // বন্ধ থাকলে শুধু স্টাফ (delivery_shops.view) ঢুকতে পারে, টেস্টের জন্য।
-// ফেরত: { enabled, staff, allowed }
+// ফেরত: { enabled, staff, allowed, failed } — failed = নেটওয়ার্কে আনা যায়নি ("শীঘ্রই আসছে" নয়)
 export async function marketAccess() {
   let enabled = false;
   let staff = false;
+  let failed = false;
   try {
-    const { data } = await supabase.from('site_settings').select('value').eq('key', 'marketplace_enabled').maybeSingle();
+    const { data, error } = await supabase.from('site_settings').select('value').eq('key', 'marketplace_enabled').maybeSingle();
+    if (error) failed = true;
     enabled = !!(data && String(data.value).toLowerCase() === 'true');
-  } catch (_) { enabled = false; }
+  } catch (_) { enabled = false; failed = true; }
   if (!enabled) {
     try {
       const { data } = await supabase.rpc('has_permission', { p_key: 'delivery_shops.view' });
       staff = data === true;
     } catch (_) { staff = false; }
   }
-  return { enabled, staff, allowed: enabled || staff };
+  const allowed = enabled || staff;
+  return { enabled, staff, allowed, failed: failed && !allowed };
+}
+
+// marketAccess ব্যর্থ বা বন্ধ হলে দেখানোর লেখা
+export function marketBlockedText(access) {
+  return access && access.failed ? 'লোড করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।' : 'কুইক ডেলিভারি শীঘ্রই আসছে।';
+}
+
+// "আবার চেষ্টা করুন" বাটন (পেজ রিলোড)
+export function marketRetryBtn() {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.textContent = 'আবার চেষ্টা করুন';
+  b.style.cssText = 'min-height:48px;margin-top:14px;padding:0 22px;border:0;border-radius:14px;background:#FF6B35;color:#fff;font-size:16px;font-weight:700;font-family:inherit;cursor:pointer;';
+  b.addEventListener('click', () => location.reload());
+  return b;
 }
 
 function minutesOf(t) {

@@ -101,6 +101,18 @@ async function prepareMarketOrder(client, user, body) {
     .select('id, name, shop_id, is_available')
     .in('id', ids);
   if (itemErr) return { error: 'আইটেম যাচাই করা যায়নি, আবার চেষ্টা করুন', status: 500 };
+  // মুছে যাওয়া বা স্টকে নেই এমন আইটেম: নাম দিয়ে জানানো (চেকআউট ওই লাইনগুলো চিহ্নিত করে)
+  const found = new Map((rows || []).map((r) => [r.id, r]));
+  const badIds = ids.filter((id) => !found.has(id) || found.get(id).is_available === false);
+  if (badIds.length) {
+    const names = badIds.map((id) => (found.get(id) || {}).name).filter(Boolean).slice(0, 3);
+    return {
+      error: (names.length ? names.join(', ') + ' — ' : 'কিছু আইটেম ') + 'এখন পাওয়া যাচ্ছে না। কার্ট থেকে সরিয়ে আবার অর্ডার দিন।',
+      code: 'ITEM_UNAVAILABLE',
+      status: 409,
+      itemIds: badIds,
+    };
+  }
   const shopIds = [...new Set((rows || []).map((r) => r.shop_id))];
   if (shopIds.length !== 1) return { error: 'এক অর্ডারে এক দোকানের আইটেম দিন', code: 'ONE_SHOP' };
 
@@ -399,7 +411,7 @@ export async function POST({ request }) {
           orderItems, dropAddress, dropLat, dropLng, dropUnion, upazila, dropInstructions, marketNote, customerFare, customerPhone,
         });
       if (r.error) {
-        return new Response(JSON.stringify({ error: r.error, code: r.code }), {
+        return new Response(JSON.stringify({ error: r.error, code: r.code, itemIds: r.itemIds }), {
           status: r.status || 400,
           headers: { 'Content-Type': 'application/json' },
         });

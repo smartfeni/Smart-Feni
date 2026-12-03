@@ -3963,4 +3963,7 @@ window.SF_I18N_EN = {
 "অগ্রিম মেলেনি, আবার দিন": "Advance didn't match, pay again",
 "অগ্রিমের সময় শেষ": "Advance time over",
 "অগ্রিম দিন · ⏱ {} মিনিট বাকি": "Pay advance · ⏱ {} min left",
+"লোড করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।": "Couldn't load. Check your internet and try again.",
+"{} — এখন পাওয়া যাচ্ছে না। কার্ট থেকে সরিয়ে আবার অর্ডার দিন।": "{} — not available now. Remove from cart and order again.",
+"কিছু আইটেম এখন পাওয়া যাচ্ছে না। কার্ট থেকে সরিয়ে আবার অর্ডার দিন।": "Some items are not available now. Remove them from the cart and order again.",
 };

@@ -167,7 +167,7 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
 
   <script>
     import { supabase } from '../../lib/supabase.js';
-    import { fetchMarketShop, fetchShopMenu, bnNum, marketAccess, shopOpenState } from '../../lib/marketApi.js';
+    import { fetchMarketShop, fetchShopMenu, bnNum, marketAccess, marketBlockedText, marketRetryBtn, shopOpenState } from '../../lib/marketApi.js';
     import { getCart, getDrop, addItem, decItem, clearCart, cartTotal, setDrop, syncCartWithMenu, removeLines, cartAgeMs } from '../../lib/marketCart.js';
 
     const $ = (id) => document.getElementById(id);
@@ -496,6 +496,12 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
           busy = false; render();
           showErr(out.error || 'অর্ডার দেওয়া যায়নি, আবার চেষ্টা করুন');
           if (out.code === 'ITEM_UNAVAILABLE' || out.code === 'SHOP_CLOSED') { try { shop = await fetchMarketShop(shop.id) || shop; } catch (e) {} }
+          // কোন আইটেম নেই সার্ভার জানালে কার্টে চিহ্ন দিয়ে "সরিয়ে দিন" ব্যানার
+          if (out.code === 'ITEM_UNAVAILABLE') {
+            try { const m = await fetchShopMenu(shop.id); if (m && Array.isArray(m.items)) unavailable = syncCartWithMenu(m.items).unavailable; } catch (e) {}
+            if (Array.isArray(out.itemIds)) out.itemIds.forEach((id) => unavailable.add(id));
+            render();
+          }
           return;
         }
         const r = out.request || {};
@@ -559,8 +565,9 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
         return;
       }
       const access = await marketAccess();
-      if (!access.allowed) { body.textContent = ''; body.appendChild(empty('কুইক ডেলিভারি শীঘ্রই আসছে।', 'scooter')); return; }
+      if (!access.allowed) { body.textContent = ''; body.appendChild(empty(marketBlockedText(access), 'scooter')); if (access.failed) body.firstChild.appendChild(marketRetryBtn()); return; }
       const c = getCart();
+      let loadFailed = false;
       try {
         const [s, p, menu] = await Promise.all([
           c.shopId ? fetchMarketShop(c.shopId) : Promise.resolve(null),
@@ -580,7 +587,15 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
         profPhone = validPhone(phone);
         if (!profPhone) { try { phone = localStorage.getItem('sf_once_phone') || ''; } catch (e) { phone = ''; } }
       } catch (e) {
+        loadFailed = true;
         if (window.SFReportError) { try { window.SFReportError(e, 'market-checkout-load'); } catch (_) {} }
+      }
+      if (c.lines.length && !shop && loadFailed) {
+        // নেটওয়ার্ক সমস্যা: "দোকান অর্ডার নিচ্ছে না" নয়
+        body.textContent = '';
+        body.appendChild(empty('লোড করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।', 'scooter'));
+        body.firstChild.appendChild(marketRetryBtn());
+        return;
       }
       if (c.lines.length && !shop) {
         body.textContent = '';
