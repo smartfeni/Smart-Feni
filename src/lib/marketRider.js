@@ -57,8 +57,14 @@ export function marketRiderHtml(req, esc) {
         + '<b style="display:block;color:#1B2A4A;margin-bottom:4px;">দোকানে দাম জেনে পাঠান</b>'
         + '<p style="margin:0 0 8px;font-size:0.82rem;color:#5A6B85;font-weight:600;">কাস্টমার দাম দেখে অগ্রিম দেবেন। অগ্রিম যাচাইয়ের আগে কিনবেন না।</p>'
         + '<div data-qd-rows>' + rows + '</div>'
-        + '<button type="button" data-qd-addrow style="min-height:40px;border:0;background:none;color:#E8551C;font-weight:800;font-family:inherit;cursor:pointer;padding:0;">+ আরেকটা দাম</button>'
-        + '<label style="display:block;margin-top:8px;font-size:0.82rem;font-weight:700;color:#4A5568;">রসিদের ছবি (ঐচ্ছিক)<input type="file" accept="image/*" data-qd-receipt style="display:block;margin-top:4px;width:100%;" /></label>'
+        + '<button type="button" data-qd-addrow style="min-height:44px;border:0;background:none;color:#C2410C;font-weight:800;font-family:inherit;cursor:pointer;padding:0 4px;">+ আরেকটা দাম</button>'
+        // ব্রাউজারের ইংরেজি "Choose file"-এর বদলে বাংলা বাটন (ইনপুট লুকানো, লেবেল চাপলে খোলে)
+        + '<span style="display:block;margin-top:8px;font-size:0.82rem;font-weight:700;color:#4A5568;">রসিদের ছবি (ঐচ্ছিক)</span>'
+        + '<label style="display:flex;align-items:center;gap:10px;margin-top:4px;cursor:pointer;">'
+        + '<input type="file" accept="image/*" data-qd-receipt style="position:absolute;width:1px;height:1px;opacity:0;" />'
+        + '<span style="display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:12px;border:1.5px solid #D5DCE8;background:#F8FAFC;color:#1B2A4A;font-weight:700;font-size:0.9rem;"><i class="fas fa-camera" aria-hidden="true"></i> ছবি বেছে নিন</span>'
+        + '<span data-qd-fname data-no-i18n style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:0.85rem;color:#5A6B85;font-weight:600;"></span>'
+        + '</label>'
         + '<p data-qd-err style="display:none;margin:8px 0 0;color:#B42318;font-weight:700;font-size:0.88rem;"></p>'
         + '<button type="button" data-qd-send style="display:block;width:100%;margin-top:10px;min-height:50px;border:0;border-radius:14px;background:#FF6B35;color:#fff;font-weight:800;font-size:1rem;font-family:inherit;cursor:pointer;">' + (lines.length ? 'দাম আবার পাঠান' : 'দাম পাঠান') + '</button>'
         + '</div>';
@@ -156,7 +162,8 @@ export function foldRiderCard(card, req) {
 function qRow(label, amount) {
   return '<div data-qd-row style="display:flex;gap:8px;margin-bottom:8px;">'
     + '<input data-qd-lbl maxlength="80" placeholder="কী (যেমন: চাল ২ কেজি)" value="' + label + '" style="flex:1;min-width:0;height:46px;border:1.5px solid #E2E7EF;border-radius:12px;padding:0 10px;font-size:15px;font-family:inherit;" />'
-    + '<input data-qd-amt type="number" inputmode="numeric" min="1" placeholder="৳" value="' + amount + '" style="width:96px;height:46px;border:1.5px solid #E2E7EF;border-radius:12px;padding:0 10px;font-size:16px;font-family:inherit;" />'
+    + '<input data-qd-amt type="number" inputmode="numeric" min="1" placeholder="৳" value="' + amount + '" style="width:88px;height:46px;border:1.5px solid #E2E7EF;border-radius:12px;padding:0 10px;font-size:16px;font-family:inherit;" />'
+    + '<button type="button" data-qd-del aria-label="সারি সরান" style="flex:none;width:44px;height:46px;border:0;border-radius:12px;background:#FDECEA;color:#B42318;font-size:1rem;cursor:pointer;"><i class="fas fa-xmark" aria-hidden="true"></i></button>'
     + '</div>';
 }
 
@@ -177,6 +184,20 @@ export function bindMarketRider(card, req, supabase, onDone) {
     if (rows.children.length >= 15) return;
     rows.insertAdjacentHTML('beforeend', qRow('', ''));
   });
+  // ভুল সারি মোছা (শেষ সারি থাকলে শুধু খালি করে)
+  box.querySelector('[data-qd-rows]').addEventListener('click', (e) => {
+    const del = e.target.closest('[data-qd-del]');
+    if (!del) return;
+    const rows = box.querySelector('[data-qd-rows]');
+    const row = del.closest('[data-qd-row]');
+    if (rows.children.length > 1) row.remove();
+    else row.querySelectorAll('input').forEach((i) => { i.value = ''; });
+  });
+  const recIn = box.querySelector('[data-qd-receipt]');
+  const recName = box.querySelector('[data-qd-fname]');
+  const paintName = () => { const f = recIn.files && recIn.files[0]; recName.textContent = f ? f.name : 'কোনো ছবি বাছা হয়নি'; recName.toggleAttribute('data-no-i18n', !!f); };
+  recIn.addEventListener('change', paintName);
+  paintName();
   const err = (m) => { const e = box.querySelector('[data-qd-err]'); e.textContent = m; e.style.display = m ? 'block' : 'none'; };
   const btn = box.querySelector('[data-qd-send]');
   btn.addEventListener('click', async () => {
@@ -202,7 +223,8 @@ export function bindMarketRider(card, req, supabase, onDone) {
         if (!up.error) receipt = path;
       }
       const { error } = await supabase.rpc('rider_submit_purchase_price', { p_request_id: req.id, p_lines: lines, p_receipt: receipt });
-      if (error) { err(error.message || 'পাঠানো যায়নি'); btn.disabled = false; btn.textContent = old; return; }
+      // সার্ভারের নিজের বার্তা বাংলায়; ইংরেজি (নেটওয়ার্ক/সিস্টেম) হলে সাধারণ বাংলা বার্তা
+      if (error) { err(/[ঀ-৿]/.test(error.message || '') ? error.message : 'পাঠানো যায়নি, আবার চেষ্টা করুন'); btn.disabled = false; btn.textContent = old; return; }
       if (window.showToast) window.showToast('দাম পাঠানো হয়েছে, কাস্টমার অগ্রিম দিলে জানানো হবে', 'success');
       if (typeof onDone === 'function') onDone();
     } catch (_) {

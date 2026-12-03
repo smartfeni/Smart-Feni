@@ -4018,4 +4018,5 @@ window.SF_I18N_EN = {
 "📦 হ্যাঁ, দিয়েছি": "📦 Yes, delivered",
 "যেমন: এই দিনে বানানো সম্ভব না": "e.g. Can't make it on this day",
 "বাতিলের কারণ লিখুন (কমপক্ষে ৩ অক্ষর)": "Write the cancel reason (at least 3 characters)",
+"সারি সরান": "Remove row",
 };
