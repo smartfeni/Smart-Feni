@@ -1326,6 +1326,24 @@ const ordersGuide = [
       return new Date(iso).toLocaleDateString('bn-BD', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     }
 
+    // কুইক ডেলিভারি/প্রি-অর্ডার কার্ডের ছোট সময় ও দিন (English মোডে ইংরেজি ফরম্যাট; তাই data-no-i18n)
+    function moLocale() { return window.SFLang && window.SFLang.get() === 'en' ? 'en-GB' : 'bn-BD'; }
+    function shortWhen(iso) {
+      const d = new Date(iso);
+      return isNaN(d) ? '' : d.toLocaleString(moLocale(), { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+    }
+    function shortDay(dateStr) {
+      const d = new Date(String(dateStr) + 'T00:00:00');
+      return isNaN(d) ? '' : d.toLocaleDateString(moLocale(), { weekday: 'short', day: 'numeric', month: 'short' });
+    }
+    function moWhenEl(iso) {
+      const w = document.createElement('span');
+      w.setAttribute('data-no-i18n', '');
+      w.style.cssText = 'display:block;font-size:0.78rem;color:#6B7891;margin-top:1px;';
+      w.textContent = shortWhen(iso);
+      return w;
+    }
+
     function formatMinutesLeft(expiresAt) {
       if (!expiresAt) return null;
       const diffMs = new Date(expiresAt).getTime() - Date.now();
@@ -1653,7 +1671,8 @@ const ordersGuide = [
       else if (st === 'disputed') { label = 'রিপোর্ট জমা হয়েছে'; color = '#6B7891'; }
       const total = Number(req.items_total || 0) + Number(req.final_price || req.current_price || req.initial_price || 0);
       const img = document.createElement('img');
-      img.src = '/market/icons/food.webp'; img.alt = ''; img.setAttribute('aria-hidden', 'true');
+      img.src = '/market/icons/' + (req.order_type === 'anything' ? 'any' : req.order_type === 'send' ? 'scooter' : 'food') + '.webp';
+      img.alt = ''; img.setAttribute('aria-hidden', 'true');
       img.style.cssText = 'width:52px;height:52px;object-fit:contain;flex:none;background:#FFF1E8;border-radius:16px;padding:6px;';
       const mid = document.createElement('div');
       mid.style.cssText = 'flex:1;min-width:0;';
@@ -1666,7 +1685,9 @@ const ordersGuide = [
       const t3 = document.createElement('span');
       t3.style.cssText = 'display:inline-block;margin-top:4px;font-size:0.8rem;font-weight:700;color:' + color + ';';
       t3.textContent = label;
-      mid.appendChild(t1); mid.appendChild(t2); mid.appendChild(t3);
+      mid.appendChild(t1); mid.appendChild(t2);
+      if (req.created_at) mid.appendChild(moWhenEl(req.created_at));
+      mid.appendChild(t3);
       const ch = document.createElement('i');
       ch.className = 'fas fa-chevron-right';
       ch.setAttribute('aria-hidden', 'true');
@@ -2330,10 +2351,11 @@ const ordersGuide = [
     }
 
     // ============ ধরন ফিল্টার ============
-    const TYPE_ORDER = ['shop_order', 'preorder', 'delivery', 'local_ride', 'serial', 'manual_order'];
+    const TYPE_ORDER = ['quick', 'preorder', 'delivery', 'local_ride', 'serial', 'manual_order', 'shop_order'];
     const TYPE_LABELS = {
       all: 'সব ধরন',
       shop_order: 'অনলাইন শপ',
+      quick: 'কুইক ডেলিভারি',
       preorder: 'প্রি-অর্ডার',
       delivery: 'ডেলিভারি',
       local_ride: 'লোকাল রাইড',
@@ -2343,6 +2365,7 @@ const ordersGuide = [
     // পুরনো Ride Hero রিকোয়েস্ট (category='ride') "লোকাল রাইড" ধরনের সাথে একসাথে দেখায়
     function typeKey(item) {
       if (item.__type === 'delivery' && item.category === 'ride') return 'local_ride';
+      if (item.__type === 'delivery' && item.is_market) return 'quick';
       return item.__type;
     }
     let lastFilterSig = '';
@@ -2358,6 +2381,7 @@ const ordersGuide = [
       all.textContent = TYPE_LABELS.all + ' (' + toBn(tabItems.length) + ')';
       typeFilter.appendChild(all);
       TYPE_ORDER.forEach((k) => {
+        if (!counts[k] && k !== activeType) return; // ০টা অর্ডারের ধরন দেখানো হয় না
         const o = document.createElement('option');
         o.value = k;
         o.textContent = TYPE_LABELS[k] + ' (' + toBn(counts[k] || 0) + ')';
@@ -2375,7 +2399,7 @@ const ordersGuide = [
     // ============ মার্জ ও রেন্ডার ============
     function isOngoingItem(item) {
       if (item.__type === 'local_ride') return item.status === 'open' || item.status === 'confirmed';
-      if (item.__type === 'preorder') return item.status === 'pending' || item.status === 'confirmed';
+      if (item.__type === 'preorder') return ['pending', 'confirmed', 'dispatched'].includes(item.status); // রাইডার দিয়ে পাঠানো = এখনো পথে
       if (item.__type === 'manual_order') return ['new', 'rider_assigned', 'picked_up'].includes(item.status);
       if (item.__type === 'shop_order') return item.status === 'pending' || item.status === 'confirmed';
       if (item.__type === 'serial') {
@@ -2509,11 +2533,37 @@ const ordersGuide = [
       const t3 = document.createElement('span');
       t3.style.cssText = 'display:inline-block;margin-top:4px;font-size:0.8rem;font-weight:700;color:' + st[1] + ';';
       t3.textContent = st[0];
-      mid.appendChild(t1); mid.appendChild(t2); mid.appendChild(t3);
+      mid.appendChild(t1); mid.appendChild(t2);
+      if (p.created_at) mid.appendChild(moWhenEl(p.created_at));
+      mid.appendChild(t3);
+      // দোকানের ঠিক করা ডেলিভারির দিন (চলমান প্রি-অর্ডারে সবচেয়ে দরকারি তথ্য)
+      if (p.delivery_date && ['pending', 'confirmed', 'dispatched'].includes(p.status)) {
+        const dd = document.createElement('span');
+        dd.style.cssText = 'display:flex;width:fit-content;align-items:center;gap:6px;margin:6px 0 0;padding:2px 8px;border-radius:8px;background:#F1ECFF;color:#4C2FB0;font-size:0.78rem;font-weight:700;';
+        const lb = document.createElement('span'); lb.textContent = 'ডেলিভারির দিন';
+        const dv = document.createElement('span'); dv.setAttribute('data-no-i18n', ''); dv.textContent = shortDay(p.delivery_date);
+        dd.appendChild(lb); dd.appendChild(dv);
+        mid.appendChild(dd);
+      }
       const ch = document.createElement('i');
       ch.className = 'fas fa-chevron-right'; ch.setAttribute('aria-hidden', 'true'); ch.style.color = '#9AA6BA';
       a.appendChild(img); a.appendChild(mid); a.appendChild(ch);
-      return a;
+      // শেষ হওয়া প্রি-অর্ডারে দোকানে আবার অর্ডারের লিংক
+      if (!p.shop_id || (p.status !== 'delivered' && p.status !== 'cancelled')) return a;
+      const wrap = document.createElement('div');
+      wrap.className = 'order-card';
+      wrap.dataset.reqId = p.id;
+      wrap.style.cssText = 'padding:0;overflow:hidden;';
+      a.className = '';
+      a.removeAttribute('data-req-id');
+      a.style.cssText += 'padding:14px 16px;';
+      const again = document.createElement('a');
+      again.href = '/market/shop?id=' + encodeURIComponent(p.shop_id);
+      again.style.cssText = 'display:flex;align-items:center;justify-content:center;gap:8px;min-height:46px;border-top:1px dashed #E4DCFF;background:#F8F5FF;color:#4C2FB0;font-weight:700;font-size:0.92rem;text-decoration:none;';
+      const ic = document.createElement('i'); ic.className = 'fas fa-rotate-right'; ic.setAttribute('aria-hidden', 'true');
+      again.appendChild(ic); again.appendChild(document.createTextNode('দোকানে আবার অর্ডার'));
+      wrap.appendChild(a); wrap.appendChild(again);
+      return wrap;
     }
 
     function renderAll(shopOrders, deliveryRequests, serialRequests, reviewedRequestIds, manualOrders = [], localRides = []) {
@@ -2576,7 +2626,7 @@ const ordersGuide = [
         // লোকাল রাইড রিকোয়েস্ট (অফার, ড্রাইভার, রিপোর্ট অবস্থাসহ)
         safeList(supabase.rpc('local_ride_my_requests')),
         // কুইক ডেলিভারির প্রি-অর্ডার (সরাসরি দোকানে)
-        safeList(supabase.from('market_preorders').select('id, order_no, status, items, items_total, delivery_date, request_id, created_at, delivery_shops(name)').eq('customer_profile_id', userId).order('created_at', { ascending: false }).limit(50)),
+        safeList(supabase.from('market_preorders').select('id, order_no, status, items, items_total, delivery_date, request_id, created_at, shop_id, delivery_shops(name)').eq('customer_profile_id', userId).order('created_at', { ascending: false }).limit(50)),
       ]);
 
       const reviewedRequestIds = new Set((reviewsRes.data || []).map((r) => r.request_id));

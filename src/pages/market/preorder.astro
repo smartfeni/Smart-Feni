@@ -55,7 +55,9 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
     .qp-btn { width: 100%; min-height: 50px; border-radius: 16px; border: 0; font: inherit; font-weight: 700; font-size: 16px; cursor: pointer; display: flex; align-items: center; justify-content: center; text-decoration: none; }
     .qp-btn.go { background: linear-gradient(135deg, #FF8A5B, #FF6B35); color: #fff; box-shadow: 0 8px 20px rgba(255,107,53,.3); }
     .qp-btn.ghost { background: #fff; color: #B3261E; border: 1.5px solid #FAD4D0; }
-    .qp-empty { text-align: center; padding: 60px 12px; color: #5B6B86; font-weight: 600; }
+    .qp-empty { text-align: center; padding: 60px 12px; color: #5B6B86; font-weight: 600; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+    .qp-empty p { margin: 0; }
+    .qp-empty .qp-btn { max-width: 260px; }
     .qp-round:focus-visible, .qp-btn:focus-visible, .qp-call:focus-visible { outline: 3px solid #FF6B35; outline-offset: 2px; }
   </style>
 
@@ -65,7 +67,7 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
     const $ = (id) => document.getElementById(id);
     const BN = (n) => String(n).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]);
     const TK = (n) => '৳' + BN(Math.round(Number(n) || 0));
-    const toast = (m, t) => { if (window.showToast) window.showToast(m, t || 'info'); };
+    const toast = (m, t) => { if (window.showToast) window.showToast(m, t || 'success'); }; // showToast শুধু success/error চেনে
     function mk(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = text; return e; }
     function dateBn(d) { return d ? new Date(d + 'T00:00:00').toLocaleDateString('bn-BD', { weekday: 'long', day: 'numeric', month: 'long' }) : ''; }
 
@@ -104,7 +106,12 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
         const sh = mk('div', 'qp-shop');
         const lg = mk('div', 'qp-logo');
         const pic = shop.logo_url || shop.image_url;
-        if (pic) lg.style.backgroundImage = 'url("' + encodeURI(pic) + '")'; else lg.textContent = String(shop.name || '?').charAt(0);
+        lg.textContent = String(shop.name || '?').charAt(0); // ছবি লোড হলে তবেই বদলায় (ব্যর্থ হলে অক্ষরই থাকে)
+        if (pic) {
+          const pre = new Image();
+          pre.onload = () => { lg.style.backgroundImage = 'url("' + encodeURI(pic) + '")'; lg.textContent = ''; };
+          pre.src = pic;
+        }
         sh.appendChild(lg);
         const t = mk('div'); t.appendChild(mk('b', '', shop.name)); t.appendChild(mk('small', '', shop.upazila || '')); sh.appendChild(t);
         if (shop.phone && po.status !== 'cancelled') { const a = mk('a', 'qp-call', '📞 কল'); a.href = 'tel:' + shop.phone; sh.appendChild(a); }
@@ -156,10 +163,29 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
       body.appendChild(more);
     }
 
+    // খালি/সমস্যার বার্তা + একটা বাটন (আবার চেষ্টা বা আমার অর্ডার)
+    function showMsg(text, btnText, onBtn, href) {
+      const body = $('qpBody');
+      body.textContent = '';
+      const box = mk('div', 'qp-empty');
+      box.appendChild(mk('p', '', text));
+      if (btnText) {
+        const b = mk(href ? 'a' : 'button', 'qp-btn go', btnText);
+        if (href) b.href = href; else { b.type = 'button'; b.addEventListener('click', onBtn); }
+        box.appendChild(b);
+      }
+      body.appendChild(box);
+    }
+
     let lastSig = '';
     async function load() {
       const { data, error } = await supabase.from('market_preorders').select('*').eq('id', id).maybeSingle();
-      if (error || !data) { $('qpBody').textContent = ''; $('qpBody').appendChild(mk('div', 'qp-empty', 'প্রি-অর্ডারটি পাওয়া যায়নি।')); return; }
+      if (error) {
+        if (po) return; // আগে দেখানো তথ্য থাকুক; পরের চেষ্টায় আবার আনবে
+        showMsg('লোড করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।', 'আবার চেষ্টা করুন', () => { if (window.SFLoader) $('qpBody').innerHTML = window.SFLoader.block('লোড হচ্ছে…'); load(); });
+        return;
+      }
+      if (!data) { showMsg('প্রি-অর্ডারটি পাওয়া যায়নি।', 'আমার অর্ডারে যান', null, '/my-orders'); return; }
       po = data;
       if (!shop) {
         const { data: s } = await supabase.from('delivery_shops').select('id, name, logo_url, image_url, upazila, phone').eq('id', po.shop_id).maybeSingle();
@@ -174,7 +200,8 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
     async function init() {
       if (window.SFLoader) $('qpBody').innerHTML = window.SFLoader.block('লোড হচ্ছে…');
       const { data: { session } } = await supabase.auth.getSession();
-      if (!session || !id) { $('qpBody').textContent = ''; $('qpBody').appendChild(mk('div', 'qp-empty', 'দেখতে লগইন করুন।')); if (window.openAuthModal) window.openAuthModal(); return; }
+      if (!id) { showMsg('প্রি-অর্ডারটি পাওয়া যায়নি।', 'আমার অর্ডারে যান', null, '/my-orders'); return; }
+      if (!session) { showMsg('দেখতে লগইন করুন।'); if (window.openAuthModal) window.openAuthModal(); return; }
       await load();
       setInterval(() => { if (!document.hidden) load(); }, 20000);
     }
