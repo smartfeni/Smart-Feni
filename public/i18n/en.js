@@ -3988,4 +3988,9 @@ window.SF_I18N_EN = {
 "ডাক্তার সিরিয়াল ({})": "Doctor serial ({})",
 "অফলাইন অর্ডার ({})": "Offline orders ({})",
 "অনলাইন শপ ({})": "Online shop ({})",
+"সরাসরি রাইডারদের কাছে গেছে": "Sent straight to riders",
+"রাইডার পিকআপের জায়গা থেকে নেবেন": "Rider will collect from the pickup point",
+"রাইডার দোকান থেকে কিনে নেবেন": "Rider will buy it from the shop",
+"ছবি বেছে নিন": "Choose photo",
+"কোনো ছবি বাছা হয়নি": "No photo chosen",
 };
