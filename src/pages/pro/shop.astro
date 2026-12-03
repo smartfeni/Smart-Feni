@@ -65,7 +65,7 @@ const guideSteps = [
           <button type="button" class="ps-round" id="psSwBtn" aria-label="রোল বা দোকান বদলান" style="display:none;"><i class="fas fa-repeat"></i></button>
           <GuideSheet id="pro-shop" title="অর্ডার ও মেনুর নিয়ম" subtitle="Pro · ইনস্ট্যান্ট শপ" showButton buttonTone="dark" steps={guideSteps} />
         </div>
-        <div class="ps-tabs" id="psTabs" role="tablist">
+        <div class="ps-tabs" id="psTabs" role="tablist" hidden>
           <button type="button" class="ps-tab active" data-tab="orders" role="tab">অর্ডার <span class="ps-bdg" id="psBdgNew" style="display:none;"></span></button>
           <button type="button" class="ps-tab" data-tab="preorders" role="tab" id="psPreTab" style="display:none;">প্রি-অর্ডার <span class="ps-bdg" id="psBdgPre" style="display:none;"></span></button>
           <button type="button" class="ps-tab" data-tab="done" role="tab">সম্পন্ন</button>
@@ -75,8 +75,13 @@ const guideSteps = [
       </div>
 
       <div class="ps-body">
+        <!-- হোম ছাড়া অন্য ভিউতে: ← হোম · ভিউর নাম -->
+        <div class="ps-subh" id="psSubH" hidden>
+          <button type="button" class="ps-subback" id="psSubBack"><i class="fas fa-arrow-left" aria-hidden="true"></i> হোম</button>
+          <b id="psSubT"></b>
+        </div>
         <!-- খোলা/বন্ধ -->
-        <div class="ps-card ps-openrow">
+        <div class="ps-card ps-openrow" id="psStatusCard">
           <div>
             <b id="psOpenTxt">দোকান খোলা</b>
             <small id="psOpenSub"></small>
@@ -92,7 +97,7 @@ const guideSteps = [
         </div>
 
         <!-- খোলা-বন্ধের সময় ও সাপ্তাহিক ছুটি (ভাঁজ করা) -->
-        <div class="ps-card ps-hours">
+        <div class="ps-card ps-hours" id="psHoursCard">
           <button type="button" class="ps-hours-head" id="psHoursBtn" aria-expanded="false" aria-controls="psHoursBody">
             <span><b>খোলা-বন্ধের সময়</b><small id="psHoursSum"></small></span>
             <i class="fas fa-chevron-down" aria-hidden="true"></i>
@@ -122,6 +127,7 @@ const guideSteps = [
 
         <button type="button" class="ps-sound" id="psSoundBtn"><i class="fas fa-bell-slash"></i> সাউন্ড চালু করুন (নতুন অর্ডারে বাজবে)</button>
 
+        <div id="psHome" class="pd-sec" hidden></div>
         <div id="psPane"></div>
       </div>
 
@@ -283,6 +289,11 @@ const guideSteps = [
     .ps-tab.active { color: #fff; border-bottom-color: #FF6B35; }
     .ps-bdg { min-width: 22px; height: 22px; border-radius: 11px; background: #FF6B35; color: #1B2A4A; font-size: 12.5px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; padding: 0 6px; }
 
+    .ps-subh { display: flex; align-items: center; gap: 10px; }
+    .ps-tabs[hidden], .ps-subh[hidden], #psHome[hidden], #psPane[hidden], .ps-card[hidden], .ps-busy[hidden], .ps-sound[hidden] { display: none !important; }
+    .ps-subback { min-height: 44px; padding: 0 14px; border-radius: 999px; border: 1.5px solid #E2E8F0; background: #fff; color: #1B2A4A; font: inherit; font-weight: 700; font-size: 14px; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
+    .ps-subh b { font-size: 17px; color: #1B2A4A; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .ps-head-in { padding-bottom: 12px; }
     .ps-body { max-width: 520px; margin: 0 auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
     .ps-card { background: #fff; border-radius: 20px; box-shadow: 0 2px 12px rgba(27,42,74,.08); padding: 14px 16px; }
     .ps-muted { color: #5B6B86; font-size: 14px; padding: 8px 2px; }
@@ -434,6 +445,8 @@ const guideSteps = [
     import { makeSortable } from '../../lib/sortable.js';
     import { openCategorySheet } from '../../lib/menuCategories.js';
     import { isFoodShop } from '../../lib/marketFood.js';
+    import { hasShopLocation, fetchShopRatings } from '../../lib/marketApi.js';
+    import { injectStyle, secHead, todoCard, kpiRow, tileGrid, completeBar } from '../../lib/proDash.js';
 
     const $ = (id) => document.getElementById(id);
     const POLL_MS = 8000;
@@ -443,7 +456,7 @@ const guideSteps = [
     let shops = [];
     let proRolesList = [];
     let shop = null;       // { id, name, is_open, busy_until }
-    let tab = 'orders';
+    let tab = 'home';
     let orders = [];
     let menu = [];
     let audioCtx = null;
@@ -529,6 +542,7 @@ const guideSteps = [
       shop.is_open = open;
       shop.busy_until = busyMin ? new Date(Date.now() + busyMin * 60000).toISOString() : null;
       paintOpen();
+      if (tab === 'home') renderHome(true);
     }
 
     $('psOpenSw').addEventListener('click', () => setOpen($('psOpenSw').getAttribute('aria-checked') !== 'true', 0));
@@ -619,6 +633,8 @@ const guideSteps = [
         list = act;
       }
       if (list === null) return;
+      if (tab === 'home') { await renderHome(quiet); return; }
+      if (tab === 'settings') return;
       if (tab === 'menu') { if (!quiet || !menu.length) await loadMenu(); return; }
       if (tab === 'account') { if (!quiet) await renderAccount(); return; }
       if (tab === 'preorders') { await renderPreorders(quiet); return; }
@@ -1568,6 +1584,193 @@ const guideSteps = [
       } catch (e) { pfErr('ছবি প্রসেস হয়নি, আবার চেষ্টা করুন'); }
     });
 
+    // ---------- হোম ড্যাশবোর্ড (করণীয় · মূল সংখ্যা · মেনু টাইল) ----------
+    injectStyle();
+    const TAB_NAME = () => ({ orders: 'অর্ডার', preorders: 'প্রি-অর্ডার', done: 'সম্পন্ন অর্ডার', menu: MW(), account: 'হিসাব', settings: 'খোলা-বন্ধের সময়' });
+    const VALID_TABS = ['home', 'orders', 'preorders', 'done', 'menu', 'account', 'settings'];
+    const AUX_MS = 120000;
+    let aux = null;      // { at, shopId, done, items, due, rating }
+    let homeSig = '';
+    const dayKey = (iso) => new Date(new Date(iso).getTime() + 6 * 3600000).toISOString().slice(0, 10);
+    const isOwner = () => !!(shop && myUid && shop.owner_id === myUid);
+
+    function applyView() {
+      const pre = !!(shop && shop.delivery_kind === 'preorder');
+      const home = tab === 'home';
+      $('psSubH').hidden = home;
+      $('psSubT').textContent = home ? '' : (TAB_NAME()[tab] || '');
+      $('psStatusCard').hidden = !home;
+      $('psBusyRow').hidden = !home || pre;
+      $('psSoundBtn').hidden = pre || !(home || tab === 'orders');
+      $('psHoursCard').hidden = tab !== 'settings';
+      if (tab === 'settings') { $('psHoursBtn').setAttribute('aria-expanded', 'true'); $('psHoursBody').hidden = false; }
+      $('psHome').hidden = !home;
+      $('psPane').hidden = home || tab === 'settings';
+    }
+
+    // mode: 'push' (নতুন ইতিহাস) | 'replace' | 'none' (popstate থেকে)
+    function go(t, mode) {
+      if (VALID_TABS.indexOf(t) === -1) t = 'home';
+      tab = t;
+      if (mode !== 'none') {
+        const u = new URL(window.location.href);
+        u.searchParams.delete('o');
+        if (t === 'home') u.searchParams.delete('tab'); else u.searchParams.set('tab', t);
+        history[mode === 'replace' ? 'replaceState' : 'pushState']({ psTab: t }, '', u.pathname + u.search);
+      }
+      homeSig = '';
+      $('psPane').innerHTML = '';
+      document.querySelectorAll('.ps-tab').forEach((x) => x.classList.toggle('active', x.dataset.tab === tab));
+      applyView();
+      window.scrollTo(0, 0);
+      refresh();
+    }
+    window.addEventListener('popstate', (e) => { go((e.state && e.state.psTab) || 'home', 'none'); });
+    $('psSubBack').addEventListener('click', () => {
+      if (history.state && history.state.psTab && history.state.psTab !== 'home') history.back();
+      else go('home', 'replace');
+    });
+
+    async function loadAux(force) {
+      if (!force && aux && aux.shopId === shop.id && Date.now() - aux.at < AUX_MS) return aux;
+      const pre = shop.delivery_kind === 'preorder';
+      const [dr, ir, sr, rt] = await Promise.all([
+        pre ? Promise.resolve({ data: [] }) : supabase.rpc('shop_get_orders', { p_shop_id: shop.id, p_scope: 'done' }),
+        supabase.from('delivery_shop_items').select('id, image_url, is_available').eq('shop_id', shop.id),
+        supabase.from('shop_settlements').select('amount').eq('shop_id', shop.id).is('paid_at', null),
+        fetchShopRatings().catch(() => ({})),
+      ]);
+      aux = {
+        at: Date.now(),
+        shopId: shop.id,
+        done: dr.error || !Array.isArray(dr.data) ? [] : dr.data,
+        items: ir.error ? null : (ir.data || []),
+        due: sr.error ? 0 : (sr.data || []).reduce((a, r) => a + Number(r.amount || 0), 0),
+        rating: (rt && rt[shop.id]) || null,
+      };
+      return aux;
+    }
+
+    async function renderHome(quiet) {
+      const box = $('psHome');
+      const pre = shop.delivery_kind === 'preorder';
+      if (!quiet && !box.childElementCount) {
+        box.textContent = '';
+        const sk = h('div', 'pd-empty', 'লোড হচ্ছে…');
+        box.appendChild(sk);
+      }
+      const a = await loadAux(!quiet);
+      let po = [];
+      if (pre) {
+        const { data, error } = await supabase.from('market_preorders')
+          .select('id, order_no, status, items_total, customer_name, delivery_date, created_at')
+          .eq('shop_id', shop.id).order('created_at', { ascending: false }).limit(200);
+        if (!error) po = data || [];
+      }
+      if (tab !== 'home') return;
+
+      // --- হিসাব ---
+      const today = dhakaToday();
+      const wk = Date.now() - 7 * 86400000;
+      const rows = pre
+        ? po.map((r) => ({ at: r.created_at, amt: Number(r.items_total || 0), bad: r.status === 'cancelled' }))
+        : orders.concat(a.done).map((o) => ({ at: o.created_at, amt: Number(o.shop_total || 0), bad: o.status === 'rejected' || o.request_status === 'cancelled' }));
+      const tR = rows.filter((r) => dayKey(r.at) === today);
+      const wR = rows.filter((r) => new Date(r.at).getTime() >= wk);
+      const good = (l) => l.filter((r) => !r.bad);
+      const sum = (l) => good(l).reduce((s, r) => s + r.amt, 0);
+      const badPct = wR.length ? Math.round((wR.filter((r) => r.bad).length / wR.length) * 100) : 0;
+      const newOnes = orders.filter((o) => o.status === 'new');
+      const accN = orders.filter((o) => o.status === 'accepted').length;
+      const pendN = po.filter((r) => r.status === 'pending').length;
+      const todayDel = po.filter((r) => r.status === 'confirmed' && r.delivery_date === today);
+      const items = a.items;
+      const oos = items ? items.filter((i) => i.is_available === false).length : 0;
+      const noImg = items ? items.filter((i) => !i.image_url).length : 0;
+
+      const sig = JSON.stringify([shop.is_open, newOnes.map((o) => o.request_id), accN, pendN, todayDel.map((r) => r.id), tR.length, wR.length, sum(wR), oos, noImg, items && items.length, a.due, a.rating, isOwner()]);
+      if (quiet && sig === homeSig) return;
+      if (quiet && document.activeElement && box.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+      homeSig = sig;
+      box.textContent = '';
+
+      // --- লাইভ ---
+      if (pre) {
+        box.appendChild(secHead('আজ ডেলিভারি', { text: 'সব প্রি-অর্ডার', onClick: () => go('preorders', 'push') }));
+        if (!todayDel.length) box.appendChild(h('div', 'pd-empty', 'আজ কোনো ডেলিভারি নেই'));
+        todayDel.slice(0, 5).forEach((r) => {
+          const c = todoCard({ icon: 'fa-box', tone: 'info', title: '#' + (r.order_no || '') + ' · ' + (r.customer_name || 'কাস্টমার'), sub: money(r.items_total), onClick: () => go('preorders', 'push') });
+          c.setAttribute('data-no-i18n', '');
+          box.appendChild(c);
+        });
+      } else {
+        box.appendChild(secHead('নতুন অর্ডার', { text: 'সব অর্ডার', onClick: () => go('orders', 'push') }));
+        if (!newOnes.length) box.appendChild(h('div', 'pd-empty', 'এখন নতুন অর্ডার নেই — এলে এখানে দেখাবে'));
+        newOnes.forEach((o) => box.appendChild(orderCard(o, false)));
+      }
+
+      // --- করণীয় ---
+      const todos = [];
+      if (!shop.is_open) todos.push({ icon: 'fa-store-slash', title: 'দোকান বন্ধ আছে', sub: 'অর্ডার নিতে উপরের সুইচ চালু করুন', onClick: () => window.scrollTo({ top: 0, behavior: 'smooth' }) });
+      if (accN && !pre) todos.push({ icon: 'fa-bell-concierge', title: 'রেডি দেওয়া বাকি', sub: 'প্রস্তুত হলে "রেডি" চাপুন', count: bn(accN), onClick: () => go('orders', 'push') });
+      if (pendN) todos.push({ icon: 'fa-hourglass-half', title: 'কনফার্ম করা বাকি', sub: 'কাস্টমার অপেক্ষায় আছেন', count: bn(pendN), onClick: () => go('preorders', 'push') });
+      if (items && !items.length) todos.push({ icon: 'fa-plus', title: 'প্রথম আইটেম যোগ করুন', sub: 'আইটেম না থাকলে কাস্টমার অর্ডার দিতে পারবে না', onClick: () => go('menu', 'push') });
+      if (oos) todos.push({ icon: 'fa-ban', tone: 'info', title: 'স্টকে নেই', sub: 'আবার পাওয়া গেলে চালু করুন', count: bn(oos), onClick: () => go('menu', 'push') });
+      if (noImg) todos.push({ icon: 'fa-image', tone: 'info', title: 'ছবি ছাড়া আইটেম', sub: 'ছবি থাকলে বিক্রি বেশি হয়', count: bn(noImg), onClick: () => go('menu', 'push') });
+      box.appendChild(secHead('করণীয়'));
+      if (!todos.length) box.appendChild(h('div', 'pd-empty', 'সব কাজ শেষ ✓'));
+      todos.forEach((t) => box.appendChild(todoCard(t)));
+
+      // --- মূল সংখ্যা ---
+      box.appendChild(secHead('আজ ও গত ৭ দিন'));
+      const r = a.rating;
+      box.appendChild(kpiRow([
+        { key: 'today', label: 'আজকের বিক্রি', value: money(Math.round(sum(tR))), sub: bn(good(tR).length) + ' অর্ডার', dark: true },
+        { key: 'week', label: '৭ দিনের বিক্রি', value: money(Math.round(sum(wR))), sub: bn(good(wR).length) + ' অর্ডার' },
+        { key: 'bad', label: 'বাতিল (৭ দিন)', value: bn(badPct) + '%', sub: bn(wR.filter((x) => x.bad).length) + ' টি' },
+        { key: 'rate', label: 'রেটিং', value: r && r.count ? '★ ' + bn(r.avg.toFixed(1)) : '—', sub: r && r.count ? bn(r.count) + ' রিভিউ' : 'এখনো রিভিউ নেই' },
+      ]));
+
+      // --- মেনু টাইল ---
+      box.appendChild(secHead('মেনু'));
+      const tiles = [];
+      if (pre) tiles.push({ key: 'preorders', icon: 'fa-calendar-check', label: 'প্রি-অর্ডার', badge: pendN ? bn(pendN) : '', onClick: () => go('preorders', 'push') });
+      else {
+        tiles.push({ key: 'orders', icon: 'fa-receipt', label: 'অর্ডার', badge: newOnes.length ? bn(newOnes.length) : '', onClick: () => go('orders', 'push') });
+        tiles.push({ key: 'done', icon: 'fa-circle-check', label: 'সম্পন্ন', onClick: () => go('done', 'push') });
+      }
+      tiles.push({ key: 'menu', icon: isFood ? 'fa-utensils' : 'fa-box-open', label: MW(), badge: oos ? bn(oos) : '', soft: true, onClick: () => go('menu', 'push') });
+      tiles.push({ key: 'account', icon: 'fa-wallet', label: 'হিসাব', sub: a.due ? money(Math.round(a.due)) : '', onClick: () => go('account', 'push') });
+      tiles.push({ key: 'settings', icon: 'fa-clock', label: 'সময়', onClick: () => go('settings', 'push') });
+      if (isOwner()) tiles.push({ key: 'info', icon: 'fa-store', label: 'দোকানের তথ্য', onClick: openProfile });
+      tiles.push({ key: 'help', icon: 'fa-circle-question', label: 'সাহায্য', onClick: () => { const g = document.querySelector('[data-sf-guide-open="pro-shop"]'); if (g) g.click(); } });
+      box.appendChild(tileGrid(tiles));
+
+      // --- প্রোফাইল কতটা পূর্ণ ---
+      const checks = [
+        ['img', !!shop.image_url, 'দোকানের ছবি দিন'],
+        ['loc', hasShopLocation(shop), 'ম্যাপে দোকানের পিন বসান'],
+      ];
+      if (items) {
+        checks.push(['items', items.length > 0, 'আইটেম যোগ করুন']);
+        checks.push(['photos', items.length > 0 && (items.length - noImg) / items.length >= 0.8, 'বেশিরভাগ আইটেমে ছবি দিন']);
+      }
+      const doneN = checks.filter((c) => c[1]).length;
+      const miss = checks.find((c) => !c[1]);
+      if (miss) {
+        box.appendChild(completeBar({
+          title: 'দোকানের প্রোফাইল',
+          pct: (doneN / checks.length) * 100,
+          pctText: bn(Math.round((doneN / checks.length) * 100)) + '%',
+          next: miss[2],
+          onClick: () => {
+            if (miss[0] === 'items' || miss[0] === 'photos') { go('menu', 'push'); return; }
+            if (isOwner()) openProfile(); else toast('শুধু মালিক দোকানের তথ্য বদলাতে পারেন', 'error');
+          },
+        }));
+      }
+    }
+
     // ---------- ট্যাব ও দোকান ----------
     $('psTabs').addEventListener('click', (e) => {
       const b = e.target.closest('.ps-tab');
@@ -1585,7 +1788,7 @@ const guideSteps = [
       isFood = isFoodShop(shop.market_category_ids);
       $('psMenuTab').textContent = MW();
       $('psShopName').textContent = shop.name;
-      paintShopEdit();
+      await paintShopEdit();
       paintOpen();
       paintHours();
       orders = []; knownNew = new Set();
@@ -1593,10 +1796,10 @@ const guideSteps = [
       const pre = shop.delivery_kind === 'preorder';
       $('psPreTab').style.display = pre ? '' : 'none';
       document.querySelectorAll('.ps-tab[data-tab="orders"], .ps-tab[data-tab="done"]').forEach((x) => { x.style.display = pre ? 'none' : ''; });
-      $('psBusyRow').style.display = pre ? 'none' : '';
-      $('psSoundBtn').style.display = pre ? 'none' : '';
+      aux = null; homeSig = ''; $('psHome').textContent = '';
       if (pre && (tab === 'orders' || tab === 'done')) tab = 'preorders';
-      else if (!pre && tab === 'preorders' && new URLSearchParams(location.search).get('tab') !== 'preorders') tab = 'orders';
+      else if (!pre && tab === 'preorders' && new URLSearchParams(location.search).get('tab') !== 'preorders') tab = 'home';
+      applyView();
       document.querySelectorAll('.ps-tab').forEach((x) => x.classList.toggle('active', x.dataset.tab === tab));
       $('psPane').innerHTML = '';
       paintPreBadge();
@@ -1641,6 +1844,7 @@ const guideSteps = [
               if (cur) return;
               const sel = $('psShopSel');
               if (sel) sel.value = s.id;
+              if (tab !== 'home') go('home', 'replace');
               await pickShop(s.id);
             });
             list.appendChild(row);
@@ -1690,12 +1894,24 @@ const guideSteps = [
         const sel = $('psShopSel');
         sel.style.display = '';
         shops.forEach((s) => { const o = document.createElement('option'); o.value = s.id; o.textContent = s.name; sel.appendChild(o); });
-        sel.addEventListener('change', () => pickShop(sel.value));
+        sel.addEventListener('change', () => { if (tab !== 'home') go('home', 'replace'); pickShop(sel.value); });
       }
       const wanted = new URLSearchParams(window.location.search).get('shop');
       const start = shops.find((s) => s.id === wanted) || shops[0];
       if (shops.length > 1) $('psShopSel').value = start.id;
-      if (new URLSearchParams(window.location.search).get('tab') === 'preorders') tab = 'preorders';
+      // ডিপ লিংক: ?tab=… বা নোটিফিকেশনের ?o=… → সেই ভিউ; ইতিহাসে আগে হোম, তাই back চাপলে হোমে ফেরে
+      const qp = new URLSearchParams(window.location.search);
+      let want = qp.get('tab');
+      if (VALID_TABS.indexOf(want) === -1) want = qp.get('o') ? 'orders' : 'home';
+      tab = want;
+      if (want !== 'home') {
+        const u = new URL(window.location.href);
+        u.searchParams.delete('tab'); u.searchParams.delete('o');
+        history.replaceState({ psTab: 'home' }, '', u.pathname + u.search);
+        u.searchParams.set('tab', want);
+        if (qp.get('o')) u.searchParams.set('o', qp.get('o'));
+        history.pushState({ psTab: want }, '', u.pathname + u.search);
+      } else history.replaceState({ psTab: 'home' }, '', window.location.pathname + window.location.search);
       await pickShop(start.id);
       if (tab === 'preorders') { $('psPreTab').style.display = ''; document.querySelectorAll('.ps-tab').forEach((x) => x.classList.toggle('active', x.dataset.tab === 'preorders')); }
       pollTimer = setInterval(() => { refresh(true); paintPreBadge(); }, POLL_MS);
