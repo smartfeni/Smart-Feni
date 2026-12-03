@@ -13,6 +13,7 @@ export const prerender = false;
 
 import BaseLayout from '../../components/layout/BaseLayout.astro';
 import MarketLocationSheet from '../../components/market/MarketLocationSheet.astro';
+import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro';
 ---
 
 <BaseLayout title="চেকআউট | কুইক ডেলিভারি">
@@ -37,7 +38,6 @@ import MarketLocationSheet from '../../components/market/MarketLocationSheet.ast
       <button type="button" class="qc-order" id="qcOrder">অর্ডার দিন</button>
     </footer>
   </div>
-
   <!-- সফল -->
   <div class="qc-done" id="qcDone" hidden role="dialog" aria-modal="true" aria-labelledby="qcDoneT">
     <div class="qc-done-in">
@@ -63,6 +63,7 @@ import MarketLocationSheet from '../../components/market/MarketLocationSheet.ast
   </div>
 
   <MarketLocationSheet />
+  <MarketConfirmSheet />
 
   <style is:global>
     #siteNavbar { display: none !important; }
@@ -140,6 +141,10 @@ import MarketLocationSheet from '../../components/market/MarketLocationSheet.ast
     .qc-order.full { width: 100%; margin-top: 18px; }
     .qc-order:focus-visible, .qc-round:focus-visible, .qc-step button:focus-visible, .qc-link:focus-visible { outline: 3px solid #1B2A4A; outline-offset: 2px; }
 
+    .qc-na { display: inline-block; margin-top: 3px; padding: 2px 8px; border-radius: 8px; background: #FDECEA; color: #A3261B; font-size: 12.5px; font-weight: 700; }
+    .qc-line.na .qc-line-t b { text-decoration: line-through; color: #6B7891; }
+    .qc-info { margin: 0 0 14px; padding: 12px 14px; border-radius: 14px; background: #FFF4E5; color: #7A3E00; font-size: 14px; font-weight: 600; line-height: 1.5; }
+
     .qc-done { position: fixed; inset: 0; z-index: 9800; background: #fff; display: flex; align-items: center; justify-content: center; padding: 24px; font-family: 'Hind Siliguri', system-ui, sans-serif; color: #1B2A4A; overflow-y: auto; }
     .qc-done[hidden] { display: none; }
     .qc-done-in { width: 100%; max-width: 420px; text-align: center; }
@@ -162,8 +167,8 @@ import MarketLocationSheet from '../../components/market/MarketLocationSheet.ast
 
   <script>
     import { supabase } from '../../lib/supabase.js';
-    import { fetchMarketShop, bnNum, marketAccess, shopOpenState } from '../../lib/marketApi.js';
-    import { getCart, getDrop, addItem, decItem, clearCart, cartTotal, setDrop } from '../../lib/marketCart.js';
+    import { fetchMarketShop, fetchShopMenu, bnNum, marketAccess, shopOpenState } from '../../lib/marketApi.js';
+    import { getCart, getDrop, addItem, decItem, clearCart, cartTotal, setDrop, syncCartWithMenu, removeLines, cartAgeMs } from '../../lib/marketCart.js';
 
     const $ = (id) => document.getElementById(id);
     const tk = (n) => '৳' + bnNum(Math.round(Number(n) || 0));
@@ -175,6 +180,9 @@ import MarketLocationSheet from '../../components/market/MarketLocationSheet.ast
     let note = '';
     let busy = false;
     let profPhone = false; // প্রোফাইলে সঠিক নম্বর আছে কিনা; না থাকলে এক-বারের নম্বর ইনপুট
+    let fareApprox = false; // চার্জ হিসাব ব্যর্থ → সার্ভারের ফলব্যাক চার্জ (আনুমানিক)
+    let unavailable = new Set(); // স্টকে নেই/মেনুতে নেই এমন কার্ট-আইটেম
+    let oldCart = false; // ২৪ ঘণ্টার বেশি পুরনো কার্ট
 
     function toast(m, t) { if (window.showToast) window.showToast(m, t || 'info'); }
     function mk(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = text; return e; }
@@ -207,7 +215,7 @@ import MarketLocationSheet from '../../components/market/MarketLocationSheet.ast
         const tot = cartTotal(getCart()) + (fare || 0);
         $('qcFootTotal').textContent = tk(tot);
         const b = $('qcOrder'); const d = getDrop();
-        b.disabled = busy || !d || !validPhone(phone) || fare === null;
+        b.disabled = busy || !d || !validPhone(phone) || fare === null || unavailable.size > 0;
         b.textContent = fare === null ? 'চার্জ প্রস্তাব দিন (৳৪০–৫০০)' : 'অর্ডার দিন · ' + tk(tot);
       });
       f.appendChild(i);
@@ -226,16 +234,19 @@ import MarketLocationSheet from '../../components/market/MarketLocationSheet.ast
       if (isPre()) { fare = 0; fareLoading = false; return; }
       if (!shop || !d) { fare = null; return; }
       fareLoading = true;
+      if (getCart().lines.length) render(); // "হিসাব হচ্ছে…" দেখাতে
+      // হিসাব না হলে পিন থাকলে সার্ভারও একই ৳৬০ ধরে (create-request.js MARKET_FALLBACK_FARE), তাই "আনুমানিক"
+      fareApprox = false;
       try {
         const { data, error } = await supabase.rpc('calc_delivery_fare', {
           p_pickup_lat: Number(shop.lat), p_pickup_lng: Number(shop.lng),
           p_drop_lat: d.lat, p_drop_lng: d.lng, p_drop_union: d.union || null, p_category: 'delivery',
         });
         if (!error && data && Number(data.fare) > 0) { fare = Math.round(Number(data.fare)); needCust = false; }
-        else if (d.lat !== null && d.lat !== undefined) { fare = 60; needCust = false; }
+        else if (d.lat !== null && d.lat !== undefined) { fare = 60; fareApprox = true; needCust = false; }
         else { needCust = true; fare = custOk() ? Number(custFare) : null; }
       } catch (e) {
-        if (d.lat !== null && d.lat !== undefined) { fare = 60; needCust = false; } else { needCust = true; fare = custOk() ? Number(custFare) : null; }
+        if (d.lat !== null && d.lat !== undefined) { fare = 60; fareApprox = true; needCust = false; } else { needCust = true; fare = custOk() ? Number(custFare) : null; }
       }
       fareLoading = false;
     }
@@ -265,6 +276,20 @@ import MarketLocationSheet from '../../components/market/MarketLocationSheet.ast
       const err = mk('p', 'qc-err'); err.id = 'qcErr'; err.hidden = true; err.setAttribute('role', 'alert');
       body.appendChild(err);
 
+      // স্টকে নেই এমন আইটেম / পুরনো কার্ট
+      const naLines = c.lines.filter((l) => unavailable.has(l.id));
+      if (naLines.length) {
+        const w = mk('div', 'qc-err');
+        w.appendChild(mk('div', '', naLines.map((l) => l.name).join(', ') + ' এখন পাওয়া যাচ্ছে না। কার্ট থেকে সরিয়ে অর্ডার দিন।'));
+        const rm = mk('button', '', 'সরিয়ে দিন'); rm.type = 'button';
+        rm.style.cssText = 'margin-top:8px;min-height:44px;padding:0 14px;border:0;border-radius:12px;background:#A3261B;color:#fff;font-weight:700;font-family:inherit;cursor:pointer;';
+        rm.addEventListener('click', () => { const ids = new Set(unavailable); unavailable = new Set(); removeLines(ids); });
+        w.appendChild(rm);
+        body.appendChild(w);
+      } else if (oldCart) {
+        body.appendChild(mk('div', 'qc-info', 'এই কার্টটি আগের দিনের। দাম মেনুর সাথে মিলিয়ে নেওয়া হয়েছে, অর্ডারের আগে আইটেমগুলো একবার দেখে নিন।'));
+      }
+
       // দোকান + আইটেম
       const ic = card('আপনার অর্ডার', 'food');
       const sh = mk('div', 'qc-shop');
@@ -277,8 +302,10 @@ import MarketLocationSheet from '../../components/market/MarketLocationSheet.ast
       ic.appendChild(sh);
       const list = mk('div'); list.style.marginTop = '12px';
       c.lines.forEach((l) => {
-        const row = mk('div', 'qc-line');
+        const na = unavailable.has(l.id);
+        const row = mk('div', na ? 'qc-line na' : 'qc-line');
         const t = mk('div', 'qc-line-t'); t.appendChild(mk('b', '', l.name)); t.appendChild(mk('small', '', tk(l.price) + ' প্রতিটি'));
+        if (na) { t.appendChild(document.createElement('br')); t.appendChild(mk('span', 'qc-na', 'স্টকে নেই')); }
         row.appendChild(t);
         const s = mk('div', 'qc-step');
         const m = mk('button', '', '−'); m.type = 'button'; m.setAttribute('aria-label', l.name + ' কমান');
@@ -373,10 +400,10 @@ import MarketLocationSheet from '../../components/market/MarketLocationSheet.ast
       const bc = card('বিলের হিসাব');
       const bill = mk('div', 'qc-bill');
       const r1 = mk('div'); r1.appendChild(mk('span', '', 'আইটেমের দাম')); r1.appendChild(mk('b', '', tk(sub))); bill.appendChild(r1);
-      const r2 = mk('div'); r2.appendChild(mk('span', '', needCust && !isPre() ? 'ডেলিভারি চার্জ (আপনার প্রস্তাব)' : 'ডেলিভারি চার্জ')); r2.appendChild(mk('b', '', isPre() ? 'দোকান জানাবে' : fareLoading ? 'হিসাব হচ্ছে…' : fare !== null ? tk(fare) : '—')); bill.appendChild(r2);
+      const r2 = mk('div'); r2.appendChild(mk('span', '', needCust && !isPre() ? 'ডেলিভারি চার্জ (আপনার প্রস্তাব)' : fareApprox && !isPre() ? 'ডেলিভারি চার্জ (আনুমানিক)' : 'ডেলিভারি চার্জ')); r2.appendChild(mk('b', '', isPre() ? 'দোকান জানাবে' : fareLoading ? 'হিসাব হচ্ছে…' : fare !== null ? tk(fare) : '—')); bill.appendChild(r2);
       const total = sub + (isPre() ? 0 : fare || 0);
       const r3 = mk('div', 'tot'); r3.appendChild(mk('span', '', isPre() ? 'পণ্যের মোট' : 'সর্বমোট')); r3.appendChild(mk('span', '', tk(total))); bill.appendChild(r3);
-      bill.appendChild(mk('div', 'muted', isPre() ? 'ডেলিভারি চার্জ দোকান কনফার্মের সময় জানাবে।' : 'দাম দোকানের মেনু অনুযায়ী। চার্জ দূরত্ব থেকে হিসাব হয়।'));
+      bill.appendChild(mk('div', 'muted', isPre() ? 'ডেলিভারি চার্জ দোকান কনফার্মের সময় জানাবে।' : 'দাম দোকানের মেনু অনুযায়ী। চার্জ দূরত্ব থেকে হিসাব করা প্রস্তাব; রাইডার অন্য দাম অফার করতে পারেন, আপনি মেনে নিলে তবেই চূড়ান্ত।'));
       bc.appendChild(bill);
       body.appendChild(bc);
 
@@ -399,8 +426,36 @@ import MarketLocationSheet from '../../components/market/MarketLocationSheet.ast
       $('qcFootTotal').textContent = tk(total);
       const open = isPre() || shopOpenState(shop).open;
       const btn = $('qcOrder');
-      btn.disabled = busy || !open || !d || !validPhone(phone) || fare === null;
-      btn.textContent = busy ? 'অর্ডার হচ্ছে…' : !open ? 'দোকান এখন বন্ধ' : !d ? 'ঠিকানা দিন' : !validPhone(phone) ? 'মোবাইল নম্বর দিন' : fare === null && !isPre() && needCust ? 'চার্জ প্রস্তাব দিন (৳৪০–৫০০)' : (isPre() ? 'প্রি-অর্ডার দিন · ' : 'অর্ডার দিন · ') + tk(total);
+      const loadingFare = fareLoading && !isPre();
+      btn.disabled = busy || !open || !d || !validPhone(phone) || fare === null || loadingFare || naLines.length > 0;
+      btn.textContent = busy ? 'অর্ডার হচ্ছে…' : !open ? 'দোকান এখন বন্ধ' : !d ? 'ঠিকানা দিন' : !validPhone(phone) ? 'মোবাইল নম্বর দিন' : naLines.length ? 'স্টকে নেই এমন আইটেম সরান' : loadingFare ? 'চার্জ হিসাব হচ্ছে…' : fare === null && !isPre() && needCust ? 'চার্জ প্রস্তাব দিন (৳৪০–৫০০)' : (isPre() ? 'প্রি-অর্ডার দিন · ' : 'অর্ডার দিন · ') + tk(total);
+    }
+
+    // ---------- নিশ্চিত করার শিট (MarketConfirmSheet) ----------
+    async function openConfirm() {
+      const btn = $('qcOrder');
+      if (busy || btn.disabled) return;
+      const c = getCart();
+      const d = getDrop();
+      if (!c.lines.length || !d || !shop) return;
+      if (!window.SFMarketConfirm) { placeOrder(); return; }
+      const sub = cartTotal(c);
+      const rows = [
+        ['দোকান', shop.name],
+        ['আইটেম', c.lines.map((l) => l.name + ' × ' + bnNum(l.qty)).join(', ')],
+        ['ঠিকানা', d.address],
+        ['আইটেমের দাম', tk(sub)],
+      ];
+      let note;
+      if (isPre()) {
+        rows.push(['ডেলিভারি চার্জ', 'দোকান জানাবে'], ['পণ্যের মোট', tk(sub), 'tot']);
+        note = 'এখন টাকা লাগবে না। দোকান আপনাকে কল করে দিন ও পেমেন্ট কনফার্ম করবে।';
+      } else {
+        rows.push([needCust ? 'ডেলিভারি চার্জ (আপনার প্রস্তাব)' : fareApprox ? 'ডেলিভারি চার্জ (আনুমানিক)' : 'ডেলিভারি চার্জ', tk(fare)], ['সর্বমোট', tk(sub + (fare || 0)), 'tot']);
+        note = 'এখন টাকা লাগবে না। রাইডার কনফার্ম হলে ১ ঘণ্টার মধ্যে অগ্রিম দিতে হবে: কমপক্ষে ডেলিভারি চার্জ (বিকাশ/নগদ), নাহলে অর্ডার অটো-বাতিল হবে। রাইডার অন্য চার্জ অফার করলে আপনি মেনে নিলে তবেই চূড়ান্ত।';
+      }
+      const ok = await window.SFMarketConfirm.open({ rows, note, yes: isPre() ? 'প্রি-অর্ডার নিশ্চিত করুন' : 'নিশ্চিত করুন' });
+      if (ok) placeOrder();
     }
 
     function showErr(msg) {
@@ -489,7 +544,7 @@ import MarketLocationSheet from '../../components/market/MarketLocationSheet.ast
         showErr('ইন্টারনেটে সমস্যা, আবার চেষ্টা করুন');
       }
     }
-    $('qcOrder').addEventListener('click', placeOrder);
+    $('qcOrder').addEventListener('click', openConfirm);
 
     window.addEventListener('smartfeni:market-cart-changed', () => { if (!busy) render(); });
 
@@ -507,11 +562,20 @@ import MarketLocationSheet from '../../components/market/MarketLocationSheet.ast
       if (!access.allowed) { body.textContent = ''; body.appendChild(empty('কুইক ডেলিভারি শীঘ্রই আসছে।', 'scooter')); return; }
       const c = getCart();
       try {
-        const [s, p] = await Promise.all([
+        const [s, p, menu] = await Promise.all([
           c.shopId ? fetchMarketShop(c.shopId) : Promise.resolve(null),
           supabase.from('profiles').select('full_name, phone').eq('id', session.user.id).maybeSingle(),
+          // পুরনো কার্ট: দাম/স্টক মেনুর সাথে মেলানো (ব্যর্থ হলে আগের মতো, সার্ভার নিজে যাচাই করে)
+          c.shopId ? fetchShopMenu(c.shopId).catch(() => null) : Promise.resolve(null),
         ]);
         shop = s;
+        const age = cartAgeMs(c);
+        oldCart = age !== null && age > 24 * 3600000;
+        if (s && menu && Array.isArray(menu.items)) {
+          const r = syncCartWithMenu(menu.items);
+          unavailable = r.unavailable;
+          if (r.priceChanged.length) toast(r.priceChanged.join(', ') + ' — দাম বদলেছে, নতুন দাম বসানো হয়েছে', 'warning');
+        }
         if (p && p.data) { phone = p.data.phone || ''; name = p.data.full_name || ''; }
         profPhone = validPhone(phone);
         if (!profPhone) { try { phone = localStorage.getItem('sf_once_phone') || ''; } catch (e) { phone = ''; } }

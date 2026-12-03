@@ -49,9 +49,46 @@ export function getCart() {
 }
 
 function saveCart(c) {
+  c.updatedAt = Date.now();
   memCart = c;
   write(CART_KEY, c);
   emit();
+}
+
+// কার্ট শেষ কবে বদলেছে (ms); পুরনো কার্টে updatedAt না থাকলে null
+export function cartAgeMs(c = getCart()) {
+  return c && c.updatedAt ? Date.now() - Number(c.updatedAt) : null;
+}
+
+// চেকআউটে মেনুর সাথে মেলানো: দাম/নাম হালনাগাদ। ফেরত: { priceChanged: [নাম], unavailable: Set(item_id) }
+// (আসল দাম অর্ডারের সময় DB ট্রিগার বসায়; এটা শুধু কাস্টমারকে ঠিক দাম দেখানোর জন্য)
+export function syncCartWithMenu(menuItems) {
+  const c = getCart();
+  const out = { priceChanged: [], unavailable: new Set() };
+  if (!c.lines.length || !Array.isArray(menuItems)) return out;
+  const byId = new Map(menuItems.map((it) => [it.id, it]));
+  let changed = false;
+  c.lines.forEach((l) => {
+    const it = byId.get(l.id);
+    if (!it || it.is_available === false) { out.unavailable.add(l.id); return; }
+    const p = Number(it.price) || 0;
+    if (p !== Number(l.price)) { out.priceChanged.push(l.name); l.price = p; changed = true; }
+    if (it.name && it.name !== l.name) { l.name = it.name; changed = true; }
+  });
+  if (changed) {
+    memCart = c;
+    write(CART_KEY, c); // updatedAt বদলায় না: কাস্টমার নিজে কিছু বদলায়নি
+    emit();
+  }
+  return out;
+}
+
+// স্টকে নেই এমন লাইন বাদ
+export function removeLines(ids) {
+  const c = getCart();
+  c.lines = c.lines.filter((l) => !ids.has(l.id));
+  if (!c.lines.length) { c.shopId = null; c.shopName = ''; }
+  saveCart(c);
 }
 
 export function cartCount(c = getCart()) {

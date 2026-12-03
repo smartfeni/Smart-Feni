@@ -221,6 +221,19 @@ import MarketLocationSheet from '../../components/market/MarketLocationSheet.ast
     let shop = null;
     let menu = { cats: [], items: [] };
     let rating = null;
+    let shopFare = null; // আনুমানিক ডেলিভারি চার্জ (calc_delivery_fare, লগইন + ম্যাপ পিন থাকলে)
+    // চেকআউটে গিয়ে দামের ধাক্কা না লাগে: দোকানের পেজেই আনুমানিক চার্জ
+    async function loadShopFare(catNames) {
+      const d = getDrop();
+      if (!shop || shop.delivery_kind === 'preorder' || !d || d.lat === null || d.lat === undefined) return;
+      try {
+        const { data, error } = await supabase.rpc('calc_delivery_fare', {
+          p_pickup_lat: Number(shop.lat), p_pickup_lng: Number(shop.lng),
+          p_drop_lat: d.lat, p_drop_lng: d.lng, p_drop_union: d.union || null, p_category: 'delivery',
+        });
+        if (!error && data && Number(data.fare) > 0) { shopFare = Math.round(Number(data.fare)); renderInfo(catNames); }
+      } catch (e) { /* চার্জ না দেখালেও চলে; চেকআউটে আবার হিসাব হয় */ }
+    }
     let reviews = [];
     let canAdd = false;
     let q = params.get('q') || '';
@@ -267,6 +280,7 @@ import MarketLocationSheet from '../../components/market/MarketLocationSheet.ast
       if (km !== null) {
         const c = mk('span', 'qs-chip'); c.appendChild(svg(['M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7Z'])); c.appendChild(document.createTextNode(bnNum(km < 1 ? km.toFixed(1) : Math.round(km)) + ' কিমি')); chips.appendChild(c);
       }
+      if (shopFare !== null && !pre) chips.appendChild(mk('span', 'qs-chip', 'ডেলিভারি ~৳' + bnNum(shopFare)));
       if (shop.opens_at && shop.closes_at) chips.appendChild(mk('span', 'qs-chip', bnTime(shop.opens_at) + ' – ' + bnTime(shop.closes_at)));
       if (rating && rating.count) chips.appendChild(mk('span', 'qs-chip star', '★ ' + bnNum(rating.avg.toFixed(1)) + ' · ' + bnNum(rating.count) + 'টি রিভিউ'));
       if (shop.is_test) chips.appendChild(mk('span', 'qs-chip test', 'টেস্ট শপ'));
@@ -631,15 +645,16 @@ import MarketLocationSheet from '../../components/market/MarketLocationSheet.ast
       try {
         const [s, m, cats, rts, favs, rvs] = await Promise.all([fetchMarketShop(shopId), fetchShopMenu(shopId), fetchMarketCategories().catch(() => []), fetchShopRatings(), fetchFavoriteIds().catch(() => new Set()), fetchShopReviews(shopId)]);
         shop = s; menu = m;
+        if (!shop) { fail('দোকানটি এখন পাওয়া যাচ্ছে না।'); return; }
         { const w = menuWord(s.market_category_ids); $('qsQ').placeholder = 'এই দোকানের ' + w + 'তে খুঁজুন'; $('qsQ').setAttribute('aria-label', w + 'তে খুঁজুন'); $('qsSearchBtn').setAttribute('aria-label', w + 'তে খুঁজুন'); const nt = document.querySelector('.qs-it-note'); if (nt) nt.textContent = 'দাম দোকানের ' + w + ' অনুযায়ী।'; } rating = rts[shopId] || null; reviews = rvs || [];
         isFav = favs.has(shopId);
-        if (!shop) { fail('দোকানটি এখন পাওয়া যাচ্ছে না।'); return; }
         document.title = shop.name + ' | কুইক ডেলিভারি';
         const names = (shop.market_category_ids || []).map((id) => { const c = cats.find((x) => x.id === id); return c ? c.name : ''; }).filter(Boolean).join(', ');
         canAdd = shop.delivery_kind === 'preorder' || shopOpenState(shop).open; // টেস্ট শপ RLS-এ শুধু স্টাফ পায়
         renderInfo(names);
         renderReviews(reviews);
         paintFav();
+        if (session) loadShopFare(names);
       } catch (err) {
         if (window.SFReportError) { try { window.SFReportError(err, 'market-shop-load'); } catch (e) {} }
         fail('লোড করতে সমস্যা হয়েছে। একটু পরে আবার চেষ্টা করুন।');

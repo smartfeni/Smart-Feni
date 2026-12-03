@@ -1,0 +1,89 @@
+---
+// path: src/components/market/MarketConfirmSheet.astro
+// ============================================================
+// কুইক ডেলিভারি — অর্ডার নিশ্চিত করার শিট (ভুলে অর্ডার ঠেকাতে)।
+// ব্যবহার: const ok = await window.SFMarketConfirm.open({ title, rows: [[label, value, 'tot'?]], note, yes })
+// - ফেরত true (নিশ্চিত) / false (ফিরে যান, ব্যাকড্রপ, Esc)
+// - সব লেখা textContent দিয়ে বসানো (এস্কেপ)
+// ============================================================
+---
+
+<div class="mcs" id="mcs" hidden>
+  <div class="mcs-bg" id="mcsBg"></div>
+  <div class="mcs-sheet" role="dialog" aria-modal="true" aria-labelledby="mcsT">
+    <div class="mcs-grab" aria-hidden="true"></div>
+    <h2 id="mcsT">অর্ডারটি নিশ্চিত করুন</h2>
+    <div id="mcsBody"></div>
+    <div class="mcs-act">
+      <button type="button" class="mcs-no" id="mcsNo">ফিরে যান</button>
+      <button type="button" class="mcs-yes" id="mcsYes">নিশ্চিত করুন</button>
+    </div>
+  </div>
+</div>
+
+<style is:global>
+  .mcs { position: fixed; inset: 0; z-index: 9700; font-family: 'Hind Siliguri', system-ui, sans-serif; color: #1B2A4A; }
+  .mcs[hidden] { display: none; }
+  .mcs * { box-sizing: border-box; }
+  .mcs-bg { position: absolute; inset: 0; background: rgba(15,23,42,.5); }
+  .mcs-sheet { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%); width: 100%; max-width: 600px; max-height: 88vh; overflow-y: auto; background: #fff; border-radius: 24px 24px 0 0; padding: 10px 18px calc(18px + env(safe-area-inset-bottom)); box-shadow: 0 -10px 30px rgba(27,42,74,.18); animation: mcsUp .22s ease-out; }
+  @keyframes mcsUp { from { transform: translate(-50%, 40px); opacity: .6; } to { transform: translate(-50%, 0); opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .mcs-sheet { animation: none; } }
+  .mcs-grab { width: 44px; height: 5px; border-radius: 3px; background: #D5DBE5; margin: 0 auto 12px; }
+  .mcs h2 { margin: 0 0 12px; font-size: 20px; }
+  .mcs-row { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid #EEF1F5; font-size: 15px; line-height: 1.45; }
+  .mcs-row:first-child { border-top: 0; }
+  .mcs-row span { color: #4A5568; flex: none; }
+  .mcs-row b { text-align: right; min-width: 0; overflow-wrap: anywhere; }
+  .mcs-row.tot { border-top: 1.5px dashed #E2E7EF; font-size: 18px; }
+  .mcs-row.tot span { color: #1B2A4A; font-weight: 700; }
+  .mcs-note { margin: 10px 0 0; padding: 12px; border-radius: 14px; background: #FFF4E5; color: #7A3E00; font-size: 14px; font-weight: 600; line-height: 1.55; }
+  .mcs-act { display: flex; gap: 10px; margin-top: 16px; }
+  .mcs-no { flex: 0 0 auto; min-height: 54px; padding: 0 18px; border: 1.5px solid #E2E7EF; border-radius: 16px; background: #fff; color: #1B2A4A; font-size: 16px; font-weight: 700; font-family: inherit; cursor: pointer; }
+  .mcs-yes { flex: 1; min-height: 54px; border: 0; border-radius: 16px; background: #FF6B35; color: #fff; font-size: 17px; font-weight: 700; font-family: inherit; cursor: pointer; box-shadow: 0 8px 20px rgba(232,85,28,.35); }
+  .mcs-no:focus-visible, .mcs-yes:focus-visible { outline: 3px solid #1B2A4A; outline-offset: 2px; }
+</style>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  let resolver = null;
+  let lastFocus = null;
+
+  function mk(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = text; return e; }
+
+  function close(ok) {
+    $('mcs').hidden = true;
+    document.body.style.overflow = '';
+    if (lastFocus && lastFocus.focus) { try { lastFocus.focus(); } catch (e) {} }
+    const r = resolver; resolver = null;
+    if (r) r(ok);
+  }
+
+  function open(opts = {}) {
+    if (resolver) close(false);
+    $('mcsT').textContent = opts.title || 'অর্ডারটি নিশ্চিত করুন';
+    const b = $('mcsBody');
+    b.textContent = '';
+    (opts.rows || []).forEach((r) => {
+      if (!r) return;
+      const row = mk('div', 'mcs-row' + (r[2] ? ' ' + r[2] : ''));
+      row.appendChild(mk('span', '', r[0]));
+      row.appendChild(mk('b', '', r[1]));
+      b.appendChild(row);
+    });
+    if (opts.note) b.appendChild(mk('p', 'mcs-note', opts.note));
+    $('mcsYes').textContent = opts.yes || 'নিশ্চিত করুন';
+    lastFocus = document.activeElement;
+    $('mcs').hidden = false;
+    document.body.style.overflow = 'hidden';
+    setTimeout(() => $('mcsNo').focus(), 30);
+    return new Promise((res) => { resolver = res; });
+  }
+
+  $('mcsNo').addEventListener('click', () => close(false));
+  $('mcsBg').addEventListener('click', () => close(false));
+  $('mcsYes').addEventListener('click', () => close(true));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('mcs').hidden) close(false); });
+
+  window.SFMarketConfirm = { open };
+</script>

@@ -124,13 +124,34 @@ async function prepareMarketOrder(client, user, body) {
   const cp = await resolveCustomerPhone(admin, user, body.customerPhone);
   if (cp.error) return cp;
 
-  // একসাথে চলমান অর্ডারের সীমা
-  const { count } = await admin
-    .from('delivery_requests')
-    .select('id', { count: 'exact', head: true })
-    .eq('customer_profile_id', user.id)
-    .eq('is_market', true)
-    .in('status', ['open', 'confirmed']);
+  // একসাথে চলমান অর্ডারের সীমা + ডাবল অর্ডার যাচাই (দুটো একসাথে)
+  // ডাবল অর্ডার: ২ মিনিটের মধ্যে একই আইটেম-সেটের চলমান অর্ডার থাকলে নতুন না বানিয়ে সেটাই ফেরত
+  // (নেটওয়ার্ক টাইমআউটের পর আবার চাপা, দুই ট্যাব)। সীমার আগে দেখা হয়, যাতে আবার চাপলে সীমার error না আসে।
+  const sig = (list) => (Array.isArray(list) ? list : [])
+    .map((it) => String((it && it.item_id) || '') + ':' + Math.min(50, Math.max(1, parseInt(it && it.qty, 10) || 1)))
+    .sort()
+    .join(',');
+  const [{ count }, { data: recent }] = await Promise.all([
+    admin
+      .from('delivery_requests')
+      .select('id', { count: 'exact', head: true })
+      .eq('customer_profile_id', user.id)
+      .eq('is_market', true)
+      .in('status', ['open', 'confirmed']),
+    admin
+      .from('delivery_requests')
+      .select('*')
+      .eq('customer_profile_id', user.id)
+      .eq('is_market', true)
+      .eq('order_type', 'shop_order')
+      .in('status', ['open', 'confirmed'])
+      .gte('created_at', new Date(Date.now() - 2 * 60 * 1000).toISOString())
+      .order('created_at', { ascending: false })
+      .limit(3),
+  ]);
+  const wantSig = sig(items.filter((it) => it && it.item_id));
+  const dup = (recent || []).find((r) => sig(r.order_items) === wantSig);
+  if (dup) return { duplicate: dup };
   if ((count || 0) >= MARKET_MAX_ACTIVE) {
     return { error: 'আপনার ২টা অর্ডার চলমান আছে। সেগুলো শেষ হলে নতুন অর্ডার দিন।', code: 'TOO_MANY_ACTIVE', status: 409 };
   }
@@ -380,6 +401,12 @@ export async function POST({ request }) {
       if (r.error) {
         return new Response(JSON.stringify({ error: r.error, code: r.code }), {
           status: r.status || 400,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (r.duplicate) {
+        return new Response(JSON.stringify({ success: true, duplicate: true, request: r.duplicate }), {
+          status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
       }
