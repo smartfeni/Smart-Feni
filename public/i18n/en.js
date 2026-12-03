@@ -3993,4 +3993,6 @@ window.SF_I18N_EN = {
 "রাইডার দোকান থেকে কিনে নেবেন": "Rider will buy it from the shop",
 "ছবি বেছে নিন": "Choose photo",
 "কোনো ছবি বাছা হয়নি": "No photo chosen",
+"টাকার পরিমাণ ঠিকভাবে লিখুন": "Enter a valid amount",
+"লাল ঘরগুলো পূরণ করুন": "Please fill in the fields marked red",
 };
