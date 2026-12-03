@@ -109,16 +109,17 @@ function normPhone(v) {
 }
 const toast = (m, t) => window.showToast && window.showToast(m, t || 'success');
 
-async function uploadImage(file, clubId) {
+// ক্লাবের ছবি আপলোড (/api/upload-image, সার্ভিস রোলে)। folder: 'club-posts' | 'club-members'
+export async function uploadClubImage(file, folder, clubId) {
   const ext = (file.name && file.name.split('.').pop()) || 'jpg';
   const fd = new FormData();
   fd.append('file', file);
-  fd.append('path', 'club-posts/' + clubId + '-' + Date.now() + '.' + ext);
+  fd.append('path', folder + '/' + clubId + '-' + Date.now() + '.' + ext);
   const res = await authFetch('/api/upload-image', { method: 'POST', body: fd });
   let out = {};
   try { out = await res.json(); } catch (e) { /* খালি উত্তর */ }
   if (!res.ok || !out.url) {
-    window.SFReportError && window.SFReportError({ kind: 'api_fail', action: 'club_post_image_upload', title: 'ক্লাব পোস্ট ছবি আপলোড ব্যর্থ', message: String(out.error || res.status) });
+    window.SFReportError && window.SFReportError({ kind: 'api_fail', action: folder === 'club-members' ? 'club_member_photo_upload' : 'club_post_image_upload', title: 'ক্লাবের ছবি আপলোড ব্যর্থ (' + folder + ')', message: String(out.error || res.status) });
     return null;
   }
   return out.url;
@@ -471,7 +472,7 @@ export function mountClubPosts(root, ctx) {
       const run = async () => {
         let image = keepUrl || null;
         if (file) {
-          image = await uploadImage(file, club.id);
+          image = await uploadClubImage(file, 'club-posts', club.id);
           if (!image) { toast('ছবি আপলোড হয়নি, আবার চেষ্টা করুন', 'error'); return; }
         }
         const dated = type === 'achievement' || type === 'event';

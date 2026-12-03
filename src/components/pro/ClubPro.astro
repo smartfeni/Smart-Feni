@@ -5,6 +5,7 @@
 // স্ক্রিপ্ট location.pathname দেখে ভিউ বাছে। পুরনো ?tab= লিংক (নোটিফিকেশন) নতুন ঠিকানায় যায়।
 // ধাপ A: হোম ড্যাশবোর্ড (করণীয়, সংখ্যা, টাইল, প্রোফাইল বার) + রুট।
 // ধাপ B: পোস্ট → src/lib/proClubPosts.js (Pro-র নিজস্ব)।
+// ধাপ C: সদস্য ও জয়েন রিকোয়েস্ট → src/lib/proClubMembers.js।
 // বাকি অংশে এখনো শেয়ার্ড club-dashboard কম্পোনেন্ট (মেইন /my-club-ও এগুলো ব্যবহার করে, তাই ওগুলো
 // বদলানো হয়নি); পরের ধাপে (C–F) Pro-র নিজস্ব ভিউতে বদলাবে।
 // ইনবক্স পড়া/জয়েন সামলানো RLS-এ manage_orders পারমিশনে বাঁধা, তাই সেটা না থাকলে দুটোই লুকানো।
@@ -14,9 +15,7 @@
 import BaseLayout from '../layout/BaseLayout.astro';
 import Skeleton from '../ui/Skeleton.astro';
 import ProfileEditTab from '../club-dashboard/ProfileEditTab.astro';
-import MembersCommitteeTab from '../club-dashboard/MembersCommitteeTab.astro';
 import NotificationsInbox from '../club-dashboard/NotificationsInbox.astro';
-import JoinRequestsInbox from '../club-dashboard/JoinRequestsInbox.astro';
 import BroadcastModal from '../club-dashboard/BroadcastModal.astro';
 import DonorTab from '../club-dashboard/DonorTab.astro';
 import ModeratorsTab from '../club-dashboard/ModeratorsTab.astro';
@@ -45,8 +44,8 @@ import ImageLightbox from '../ImageLightbox.astro';
         <div id="cpHome" class="pd-sec" hidden></div>
 
         <section class="cp-panel" data-view="posts" hidden><div id="cpPosts"></div></section>
-        <section class="cp-panel" data-view="members" hidden><MembersCommitteeTab /></section>
-        <section class="cp-panel" data-view="joins" hidden><JoinRequestsInbox /></section>
+        <section class="cp-panel" data-view="members" hidden><div id="cpMembers"></div></section>
+        <section class="cp-panel" data-view="joins" hidden><div id="cpJoins"></div></section>
         <section class="cp-panel" data-view="donors" hidden><DonorTab /></section>
         <section class="cp-panel" data-view="announce" hidden><MemberAnnounceTab /></section>
         <section class="cp-panel" data-view="inbox" hidden><NotificationsInbox /></section>
@@ -330,6 +329,7 @@ import ImageLightbox from '../ImageLightbox.astro';
     import { supabase } from '../../lib/supabase.js';
     import { injectStyle, secHead, todoCard, kpiRow, tileGrid, completeBar } from '../../lib/proDash.js';
     import { mountClubPosts } from '../../lib/proClubPosts.js';
+    import { mountClubMembers, mountClubJoins } from '../../lib/proClubMembers.js';
 
     injectStyle();
     const $ = (id) => document.getElementById(id);
@@ -347,6 +347,9 @@ import ImageLightbox from '../ImageLightbox.astro';
     let view = 'home';
     let homeSeq = 0;
     let postsView = null;
+    let membersView = null;
+    let joinsView = null;
+    const canManage = () => isOwner || !!(perms && perms.can_manage_orders);
 
     const VIEW_PATH = {
       home: '/pro/club', posts: '/pro/club/posts', members: '/pro/club/members', joins: '/pro/club/joins',
@@ -393,6 +396,13 @@ import ImageLightbox from '../ImageLightbox.astro';
           canEdit: isOwner || !!(perms && perms.can_edit_listings),
           canDelete: isOwner || !!(perms && perms.can_delete_listings),
         });
+      }
+      // সদস্য ⇄ জয়েন: একটায় বদল হলে অন্যটা (খোলা থাকলে) নতুন করে আনে
+      if (v === 'members' && !membersView) {
+        membersView = mountClubMembers($('cpMembers'), { club, canManage: canManage(), onChange: () => joinsView && joinsView.reload() });
+      }
+      if (v === 'joins' && !joinsView) {
+        joinsView = mountClubJoins($('cpJoins'), { club, onChange: () => membersView && membersView.reload() });
       }
     }
     window.addEventListener('popstate', (e) => go((e.state && e.state.cpView) || viewFromPath(), 'none'));
