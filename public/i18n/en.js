@@ -4433,4 +4433,11 @@ window.SF_I18N_EN = {
 "হ্যাঁ, লুকান": "Yes, hide",
 "১৯০০ থেকে এ বছরের মধ্যে সাল দিন": "Enter a year between 1900 and this year",
 "লোগো ও কভার": "Logo & cover",
+"পোস্ট, গত ৬ মাস": "Posts, last 6 months",
+"এ মাস": "This month",
+"সর্বোচ্চ {}টি": "Max {}",
+"{}টি পোস্ট": "{} posts",
+"গত ৬ মাসে": "in the last 6 months",
+"মাসভিত্তিক তালিকা দেখুন": "Show monthly list",
+"+{} গত ৩০ দিনে": "+{} in last 30 days",
 };

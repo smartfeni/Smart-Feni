@@ -321,7 +321,7 @@ import ImageLightbox from '../ImageLightbox.astro';
 
   <script>
     import { supabase } from '../../lib/supabase.js';
-    import { injectStyle, secHead, todoCard, kpiRow, tileGrid, completeBar } from '../../lib/proDash.js';
+    import { injectStyle, secHead, todoCard, kpiRow, tileGrid, completeBar, barChart } from '../../lib/proDash.js';
     import { mountClubPosts } from '../../lib/proClubPosts.js';
     import { mountClubMembers, mountClubJoins } from '../../lib/proClubMembers.js';
     import { mountClubDonors } from '../../lib/proClubDonors.js';
@@ -438,8 +438,23 @@ import ImageLightbox from '../ImageLightbox.astro';
     }
     const cnt = (q) => Promise.resolve(q).then((r) => (r && !r.error ? (r.count || 0) : null)).catch(() => null);
 
+    // হোমের সংখ্যা: আগে এক কলের RPC club_dashboard_summary; না চললে নিচের পুরনো ৮টা গোনা
     async function loadHome() {
       const id = club.id;
+      const [cr0, sm] = await Promise.all([
+        supabase.from('clubs').select('*').eq('id', id).maybeSingle(),
+        supabase.rpc('club_dashboard_summary', { p_club_id: id }),
+      ]);
+      if (sm && !sm.error && sm.data && typeof sm.data === 'object') {
+        if (cr0 && !cr0.error && cr0.data) club = cr0.data;
+        const d = sm.data;
+        const nn = (x) => (x === null || x === undefined ? null : Number(x));
+        return {
+          mem: nn(d.members), com: nn(d.committee), don: nn(d.donors_active), mPosts: nn(d.posts_month),
+          allPosts: nn(d.posts_total), joins: nn(d.joins_pending), unread: nn(d.inbox_unread),
+          newMem: nn(d.members_new_30d), byMonth: Array.isArray(d.posts_by_month) ? d.posts_by_month : null,
+        };
+      }
       const head = { count: 'exact', head: true };
       const [cr, mem, com, don, mPosts, allPosts, joins, unread] = await Promise.all([
         supabase.from('clubs').select('*').eq('id', id).maybeSingle(),
@@ -488,6 +503,55 @@ import ImageLightbox from '../ImageLightbox.astro';
       return c;
     }
 
+    const isEn = () => !!(window.SFLang && window.SFLang.get() === 'en');
+    const mLabel = (m, long) => {
+      try { return new Date(m + '-01T12:00:00+06:00').toLocaleDateString(isEn() ? 'en-GB' : 'bn-BD', { month: long ? 'long' : 'short', year: long ? 'numeric' : undefined }); } catch (e) { return m; }
+    };
+    function postsChart(ms) {
+      const card = h('div', 'pd-chart');
+      const tot = ms.reduce((x, m) => x + Number(m.count || 0), 0);
+      const max = ms.reduce((x, m) => Math.max(x, Number(m.count || 0)), 0);
+      const t = h('b', '', 'পোস্ট, গত ৬ মাস');
+      t.style.cssText = 'font-size:14.5px;color:#1B2A4A;';
+      card.appendChild(t);
+      card.appendChild(barChart({
+        points: ms.map((m) => ({ value: Number(m.count || 0) })),
+        axis: [mLabel(ms[0].month), 'এ মাস'],
+        maxText: 'সর্বোচ্চ ' + bn(max) + 'টি',
+        onCaption: (cap, i) => {
+          cap.textContent = '';
+          if (i === null) {
+            cap.appendChild(h('b', '', bn(tot) + 'টি পোস্ট'));
+            cap.appendChild(h('span', '', 'গত ৬ মাসে'));
+            return;
+          }
+          cap.appendChild(h('b', '', bn(Number(ms[i].count || 0)) + 'টি পোস্ট'));
+          cap.appendChild(h('span', '', i === ms.length - 1 ? 'এ মাস' : mLabel(ms[i].month, true)));
+        },
+      }));
+      // টেবিল ভিউ (ভাঁজ করা)
+      const tb = h('button', 'pd-ch-tblbtn', 'মাসভিত্তিক তালিকা দেখুন');
+      tb.type = 'button';
+      tb.setAttribute('aria-expanded', 'false');
+      const tbl = h('div', 'pd-ch-tbl');
+      tbl.hidden = true;
+      ms.slice().reverse().forEach((m, j) => {
+        const row = h('div', 'pd-ch-row');
+        row.appendChild(h('span', '', j === 0 ? 'এ মাস' : mLabel(m.month, true)));
+        row.appendChild(h('span', '', bn(Number(m.count || 0)) + 'টি পোস্ট'));
+        tbl.appendChild(row);
+      });
+      tb.addEventListener('click', () => {
+        const open = tbl.hidden;
+        tbl.hidden = !open;
+        tb.setAttribute('aria-expanded', String(open));
+        tb.textContent = open ? 'তালিকা লুকান' : 'মাসভিত্তিক তালিকা দেখুন';
+      });
+      card.appendChild(tb);
+      card.appendChild(tbl);
+      return card;
+    }
+
     async function renderHome() {
       const my = ++homeSeq;
       const box = $('cpHome');
@@ -510,7 +574,7 @@ import ImageLightbox from '../ImageLightbox.astro';
       // --- সংখ্যা ---
       box.appendChild(secHead('এক নজরে'));
       box.appendChild(kpiRow([
-        { key: 'mem', label: 'মোট সদস্য', value: n0(k.mem), sub: k.com === null ? '' : bn(k.com) + ' জন কমিটিতে', dark: true },
+        { key: 'mem', label: 'মোট সদস্য', value: n0(k.mem), sub: k.newMem ? '+' + bn(k.newMem) + ' গত ৩০ দিনে' : (k.com === null ? '' : bn(k.com) + ' জন কমিটিতে'), dark: true },
         allowed('donors')
           ? { key: 'don', label: 'ব্লাড ডোনার', value: n0(k.don), sub: 'সক্রিয়' }
           : { key: 'com', label: 'কমিটি সদস্য', value: n0(k.com), sub: '' },
@@ -519,6 +583,9 @@ import ImageLightbox from '../ImageLightbox.astro';
           ? { key: 'join', label: 'জয়েন রিকোয়েস্ট', value: n0(k.joins), sub: 'অপেক্ষায়' }
           : { key: 'allp', label: 'মোট পোস্ট', value: n0(k.allPosts), sub: '' },
       ]));
+
+      // --- পোস্ট, গত ৬ মাস (RPC থেকে এলে) ---
+      if (k.byMonth && k.byMonth.length) box.appendChild(postsChart(k.byMonth));
 
       // --- মেনু টাইল ---
       box.appendChild(secHead('মেনু'));
