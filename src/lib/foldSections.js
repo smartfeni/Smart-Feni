@@ -40,7 +40,7 @@ function injectStyle() {
 .sf-fold-body{margin:0 0 12px}
 .sf-fold-head.plain{background:transparent;box-shadow:none;padding:0;margin:0;border-radius:8px}
 .sf-fold-head.plain+.sf-fold-body{margin:12px 0 0}
-.sf-fold-body[hidden]{display:none!important}`;
+[data-sf-fold-body][hidden]{display:none!important}`;
   document.head.appendChild(s);
 }
 
