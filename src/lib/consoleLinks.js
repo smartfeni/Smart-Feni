@@ -1,6 +1,7 @@
 // ============================================================
 // পুরনো অ্যাডমিন প্যানেলের লিংক (/admin/...) → নতুন অ্যাডমিন অ্যাপের পেজ (/console/...)
-// ব্যবহার: অ্যাডমিন অ্যাপে push ট্যাপ (proApp.js scopedAppPath), কনসোলের ইনবক্স ও অন্য লিংক।
+// ব্যবহার: অ্যাডমিন অ্যাপে push ট্যাপ (proApp.js scopedAppPath), কনসোলের ইনবক্স ও অন্য লিংক,
+// আর src/middleware.ts (ব্রাউজারে /admin/... খুললে সার্ভারেই কনসোলে রিডাইরেক্ট)।
 // নোটিফিকেশনের action_url ডাটাবেসে /admin/... থাকে (মেইন অ্যাপ/ব্রাউজারে পুরনো প্যানেলই খোলে);
 // শুধু কনসোলের ভেতরে এখানে বদলায়। যে পেজের নতুন রূপ নেই (যেমন /admin/images/...) সেটা অপরিবর্তিত।
 // নতুন কনসোল পেজ বানালে নিচের SIMPLE তালিকায় লাইন যোগ করো।
@@ -16,6 +17,9 @@ const SIMPLE = {
   'delivery-shops': 'shops',
   'delivery-categories': 'market-cats',
   'delivery-fare': 'delivery-fare',
+  'delivery-shop-settings': 'shop-commission',
+  'shop-orders': 'orders',
+  shops: 'shops',
   'delivery-riders': 'riders',
   'local-drivers': 'drivers',
   'local-rides': 'local-rides',
@@ -41,6 +45,7 @@ const SIMPLE = {
   tutorials: 'tutorials',
   'seed-locations': 'seed-locations',
   hisab: 'hisab',
+  images: 'images',
   'quick-delivery': 'orders',
 };
 

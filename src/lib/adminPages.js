@@ -39,7 +39,7 @@ const ROWS = [
   ['health', 'ব্লাড রিকোয়েস্ট', 'ব্লাড', '/admin/blood-requests', 'fa-droplet', false, 'রক্ত ডোনার'],
   ['growth', 'রেফার & রিওয়ার্ড', 'রেফার', '/admin/referrals', 'fa-coins', true, 'উইথড্র পয়েন্ট'],
   ['growth', 'হিসাব', 'হিসাব', '/admin/hisab', 'fa-wallet', true, 'জমা আয় খরচ ব্যালেন্স'],
-  ['growth', 'স্ক্রেচ কার্ড', 'স্ক্রেচ কার্ড', '/admin/scratch-cards', 'fa-gift', true, 'লাকি ড্র বিজয়ী বিকাশ'],
+  ['growth', 'স্ক্রেচ কার্ড', 'স্ক্রেচ কার্ড', '/admin/scratch-cards', 'fa-gift', true, 'বিজয়ী বিকাশ'],
   ['growth', 'অ্যানালিটিক্স', 'অ্যানালিটিক্স', '/admin/analytics', 'fa-chart-line', false, 'উপজেলা সাইনআপ কল ক্লিক'],
   ['growth', 'Bot Chats', 'Bot Chats', '/admin/bot-chats', 'fa-robot', false, 'টেলিগ্রাম বট'],
   ['system', 'এরর লগ', 'এরর লগ', '/admin/errors', 'fa-bug', true, 'বাগ ক্র্যাশ সমস্যা'],

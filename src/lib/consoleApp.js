@@ -195,7 +195,7 @@ export const ENTITY_BN = {
   manual_orders: 'ম্যানুয়াল অর্ডার', delivery_requests: 'ডেলিভারি অর্ডার',
   delivery_market_categories: 'মার্কেট ক্যাটাগরি', delivery_fare_settings: 'ভাড়ার সেটিং',
   delivery_fare_overrides: 'বিশেষ ভাড়া', withdraw_requests: 'উইথড্র', withdraw_documents: 'উইথড্র ডকুমেন্ট',
-  rider_cash_entries: 'রাইডারের ক্যাশ', scratch_config: 'স্ক্রেচ কার্ড সেটিং', lucky_draws: 'লাকি ড্র',
+  rider_cash_entries: 'রাইডারের ক্যাশ', scratch_config: 'স্ক্রেচ কার্ড সেটিং',
   site_settings: 'সাইট সেটিং', emergency_contacts: 'জরুরি নম্বর', featured_photos: 'ফিচার্ড ছবি',
   category_settings: 'ক্যাটাগরি সেটিং', category_images: 'ক্যাটাগরির ছবি', site_images: 'সাইটের ছবি',
   tutorial_videos: 'টিউটোরিয়াল', manual_blood_donors: 'রক্তদাতা', blood_requests: 'রক্তের রিকোয়েস্ট',

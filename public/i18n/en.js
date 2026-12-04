@@ -59,7 +59,6 @@ window.SF_I18N_EN = {
 "আমার ক্লিনিক": "My clinic",
 "অ্যাডমিন প্যানেল": "Admin panel",
 "ম্যানুয়াল অর্ডার": "Manual order",
-"লাকি ড্র": "Lucky draw",
 "ডেলিভারি হিরো": "Delivery Hero",
 "অফলাইন অর্ডার": "Offline orders",
 "লোকাল রাইড": "Local Ride",

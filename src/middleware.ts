@@ -1,5 +1,6 @@
 // src/middleware.ts
 import { defineMiddleware } from 'astro:middleware';
+import { consoleUrl } from './lib/consoleLinks.js';
 
 const VERCEL_DEFAULT_DOMAIN = 'smart-feni-murex.vercel.app';
 const CANONICAL_DOMAIN = 'smartfeni.com';
@@ -25,6 +26,18 @@ export const onRequest = defineMiddleware(async (context, next) => {
     // রুট পাথ ("/") হলে /clubs পেজে rewrite
     if (url.pathname === '/' || url.pathname === '') {
       return context.rewrite(new URL('/clubs', context.url));
+    }
+  }
+
+  // পুরনো অ্যাডমিন প্যানেল (/admin) → অ্যাডমিন অ্যাপ (/console)। অ্যাডমিনের সব কাজ কনসোলে (SF)।
+  // যে পাতার কনসোল রূপ এখনো নেই (ছবি: /admin/images/*, /admin/optimize-images) সেগুলো আপাতত খোলে।
+  const p = context.url.pathname;
+  if (p === '/admin' || p.startsWith('/admin/')) {
+    const keep = p.startsWith('/admin/images/') || p === '/admin/optimize-images';
+    if (!keep) {
+      const to = consoleUrl(p + context.url.search);
+      // ম্যাপে নেই এমন পুরনো পাথ (লাকি ড্র ইত্যাদি) → কনসোলের হোম
+      return context.redirect(to && to.startsWith('/console') ? to : '/console', 302);
     }
   }
 
