@@ -4640,4 +4640,9 @@ window.SF_I18N_EN = {
 "উত্তরটা কাজে লাগেনি": "This answer did not help",
 "উত্তর লেখা হচ্ছে": "Typing an answer",
 "কপি করা যায়নি": "Could not copy",
+/* সিরিয়াল: প্রতিনিধি না থাকলে স্মার্ট ফেনী টিম */
+"আপনার তথ্য শুধু সংশ্লিষ্ট ক্লিনিক প্রতিনিধি ও স্মার্ট ফেনী টিম দেখবেন, ৩০ দিন পর মুছে যাবে।": "Your info is seen only by the clinic's representative and the Smart Feni team, and deleted after 30 days.",
+"এটা শুধু অনুরোধ, সিরিয়াল কনফার্ম নয়। ক্লিনিক প্রতিনিধি বা স্মার্ট ফেনী টিম সিরিয়াল নিয়ে আপনাকে কল করে নম্বর জানাবেন।": "This is only a request, not a confirmed serial. The clinic representative or the Smart Feni team will call you with the serial number.",
+"{}-এর জন্য আপনার অনুরোধ পাঠানো হয়েছে। ক্লিনিক প্রতিনিধি বা স্মার্ট ফেনী টিম সিরিয়াল নিয়ে আপনাকে কল করে নম্বর জানাবেন।": "{} — your request was sent. The clinic representative or the Smart Feni team will call you with your serial number.",
+"-এর জন্য আপনার অনুরোধ পাঠানো হয়েছে। ক্লিনিক প্রতিনিধি বা স্মার্ট ফেনী টিম সিরিয়াল নিয়ে আপনাকে কল করে নম্বর জানাবেন।": " — your request was sent. The clinic representative or the Smart Feni team will call you with your serial number.",
 };

@@ -6,6 +6,8 @@
 // কার্ডে টাইমলাইন: তৈরি → ক্লিনিককে জানানো → রিমাইন্ডার → অ্যাডমিনকে জানানো → প্রসেসিং → শেষ।
 // অ্যাকশন (অ্যাডমিন = clinics.manage): RPC serial_start_processing / serial_confirm / serial_close।
 // ডাটা: serial_requests (RLS is_serial_rep → অ্যাডমিন সব পড়ে), হ্যান্ডলারের নাম profiles থেকে।
+// প্রতিনিধি নেই এমন ক্লিনিক/চেম্বারের রিকোয়েস্ট অ্যাডমিনের দায়িত্বে (ডিসে ২০২৬): কার্ডে ট্যাগ,
+// আলাদা চিপ; DB-তে এগুলোর admin_notified_at শুরুতেই বসে, তাই "দেরি" শুধু সময় দেখে।
 // রোগীর ফোনে কল <a href="tel:"> নয়, JS দিয়ে — যাতে কল-ক্লিক অ্যানালিটিক্সে না গোনে।
 // ইউজারের লেখা সব textContent দিয়ে বসে।
 // ============================================================
@@ -24,6 +26,7 @@ const STATUS_LABEL = {
 const CHIPS = [
   { k: 'open', l: 'চলমান' },
   { k: 'late', l: 'দেরি হচ্ছে' },
+  { k: 'mine', l: 'অ্যাডমিনের দায়িত্বে' },
   { k: 'confirmed', l: 'কনফার্মড' },
   { k: 'cancelled', l: 'বাতিল' },
   { k: 'unreachable', l: 'ফোন ধরেনি' },
@@ -60,9 +63,12 @@ function ago(iso) {
   return bn(Math.round(h / 24)) + ' দিন আগে';
 }
 const isOpen = (r) => OPEN.includes(r.status);
+// যেসব ক্লিনিকে সক্রিয় "সিরিয়াল পাবেন" প্রতিনিধি আছে (লোডের সময় ভরে)
+let repClinics = new Set();
+const isAdminOwned = (r) => !(r.clinic_id && repClinics.has(r.clinic_id));
 function isLate(r) {
   if (!isOpen(r)) return false;
-  if (r.admin_notified_at) return true;
+  if (r.admin_notified_at && !isAdminOwned(r)) return true;
   return hoursSince(r.status === 'processing' ? (r.processing_at || r.created_at) : r.created_at) >= LATE_HRS;
 }
 
@@ -103,13 +109,15 @@ export function mountConsoleSerials(root, opts = {}) {
     if (!silent) { list.replaceChildren(); if (window.SFLoader) list.insertAdjacentHTML('beforeend', window.SFLoader.block('লোড হচ্ছে…')); }
     const since = new Date(Date.now() - state.days * 86400000).toISOString();
     // চলমানগুলো সময়সীমার বাইরে হলেও আসবে
-    const { data, error } = await supabase
+    const [{ data, error }, reps] = await Promise.all([supabase
       .from('serial_requests')
       .select('id, doctor_id, clinic_id, doctor_name, clinic_name, requested_date, status, patient_name, patient_phone, problem, serial_no, rep_note, handled_by, created_at, first_notified_at, last_reminder_at, reminder_count, admin_notified_at, processing_at, closed_at, scrubbed_at')
       .or('created_at.gte.' + since + ',status.in.(pending,processing)')
       .order('created_at', { ascending: false })
-      .limit(500);
+      .limit(500),
+    supabase.from('clinic_reps').select('clinic_id').eq('is_active', true).eq('receives_serials', true)]);
     if (my !== seq) return;
+    if (!reps.error) repClinics = new Set((reps.data || []).map((x) => x.clinic_id));
     if (error) {
       list.replaceChildren(el('div', 'csr-empty', 'লোড করা যায়নি। একটু পরে আবার চেষ্টা করুন।'));
       return;
@@ -135,7 +143,7 @@ export function mountConsoleSerials(root, opts = {}) {
     const fill = (sel, key, nameKey, allLabel, cur) => {
       const m = openBy(key);
       state.rows.forEach((r) => { if (m[r[key] || '']) m[r[key] || ''].name = r[nameKey] || '—'; });
-      const ids = Object.keys(m).sort((a, b) => (m[b].late - m[a].late) || (m[b].open - m[a].open) || String(m[a].name).localeCompare(String(m[b].name), 'bn'));
+      const ids = Object.keys(m).filter(Boolean).sort((a, b) => (m[b].late - m[a].late) || (m[b].open - m[a].open) || String(m[a].name).localeCompare(String(m[b].name), 'bn'));
       sel.replaceChildren();
       const all = el('option', '', allLabel); all.value = ''; sel.appendChild(all);
       ids.forEach((id) => {
@@ -165,7 +173,7 @@ export function mountConsoleSerials(root, opts = {}) {
       return true;
     });
   }
-  const chipMatch = (k, r) => (k === 'all' ? true : k === 'open' ? isOpen(r) : k === 'late' ? isLate(r) : r.status === k);
+  const chipMatch = (k, r) => (k === 'all' ? true : k === 'open' ? isOpen(r) : k === 'late' ? isLate(r) : k === 'mine' ? isOpen(r) && isAdminOwned(r) : r.status === k);
 
   function render() {
     // ইনপুটে লেখার সময় অটো-রিফ্রেশে কার্ড বদলাবে না
@@ -214,7 +222,7 @@ export function mountConsoleSerials(root, opts = {}) {
 
     if (late) {
       c.appendChild(el('div', 'csr-late', r.status === 'pending'
-        ? '১২ ঘণ্টার বেশি হয়ে গেছে, ক্লিনিক এখনো প্রসেসিং শুরু করেনি'
+        ? (isAdminOwned(r) ? '১২ ঘণ্টার বেশি হয়ে গেছে, এখনো প্রসেসিং শুরু হয়নি' : '১২ ঘণ্টার বেশি হয়ে গেছে, ক্লিনিক এখনো প্রসেসিং শুরু করেনি')
         : '১২ ঘণ্টার বেশি প্রসেসিং চলছে, কনফার্ম হয়নি'));
     }
 
@@ -239,6 +247,7 @@ export function mountConsoleSerials(root, opts = {}) {
     c.appendChild(pt);
 
     const info = el('div', 'csr-info');
+    if (isAdminOwned(r)) info.appendChild(el('span', 'csr-pill adm', 'অ্যাডমিনের দায়িত্বে (প্রতিনিধি নেই)'));
     if (r.serial_no) info.appendChild(el('span', 'csr-pill ok', 'সিরিয়াল নং ' + bn(r.serial_no)));
     if (r.handled_by) info.appendChild(el('span', 'csr-pill', 'হ্যান্ডেল: ' + (state.names[r.handled_by] || '…')));
     if (n(r.reminder_count)) info.appendChild(el('span', 'csr-pill warn', 'রিমাইন্ডার ' + bn(n(r.reminder_count)) + ' বার'));
@@ -256,9 +265,9 @@ export function mountConsoleSerials(root, opts = {}) {
     tl.hidden = true;
     [
       ['অনুরোধ এসেছে', r.created_at],
-      ['ক্লিনিককে জানানো', r.first_notified_at],
+      [isAdminOwned(r) ? 'অ্যাডমিনকে জানানো' : 'ক্লিনিককে জানানো', r.first_notified_at],
       [n(r.reminder_count) ? 'শেষ রিমাইন্ডার (' + bn(n(r.reminder_count)) + ' বার)' : null, r.last_reminder_at],
-      ['দেরি: অ্যাডমিনকে জানানো', r.admin_notified_at],
+      [isAdminOwned(r) && r.admin_notified_at === r.first_notified_at ? null : 'দেরি: অ্যাডমিনকে জানানো', r.admin_notified_at],
       ['প্রসেসিং শুরু' + (r.handled_by && state.names[r.handled_by] ? ' — ' + state.names[r.handled_by] : ''), r.processing_at],
       [(STATUS_LABEL[r.status] || 'শেষ'), isOpen(r) ? null : r.closed_at],
     ].forEach(([label, at]) => {
