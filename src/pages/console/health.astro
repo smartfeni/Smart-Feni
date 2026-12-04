@@ -94,6 +94,17 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     .hl-report-who-none { color: #64748B; font-weight: 700; }
     .hl-tel { color: #FF6B35; text-decoration: none; font-weight: 800; }
 
+    .hl-fold { padding: 0; }
+    .hl-fold-head { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; color: #1B2A4A; }
+    .hl-fold-t { flex: 1; font-size: 0.95rem; font-weight: 800; }
+    .hl-fold-s { font-size: 0.75rem; font-weight: 700; color: #64748B; background: #F4F7FC; border-radius: 20px; padding: 3px 10px; white-space: nowrap; }
+    .hl-fold-i { color: #8FA0BC; font-size: 0.8rem; transition: transform 0.2s; }
+    .hl-fold-head[aria-expanded="true"] .hl-fold-i { transform: rotate(180deg); }
+    .hl-fold-body { padding: 0 14px 14px; }
+    .hl-fold-body[hidden] { display: none; }
+    .hl-more { width: 100%; min-height: 44px; margin-top: 8px; border: 1.5px solid #E5EAF0; border-radius: 12px; background: #fff; font: inherit; font-weight: 700; color: #1B2A4A; cursor: pointer; }
+    .hl-more-body[hidden] { display: none; }
+    .hl-reports { border: 1.5px solid #FFD9C4; }
     .hl-help { background: #fff; border-radius: 16px; padding: 12px 14px; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06); font-size: 0.82rem; color: #5A6E85; line-height: 1.6; }
     .hl-help summary { cursor: pointer; font-weight: 800; color: #1B2A4A; }
     .hl-help p { margin-top: 8px; }
@@ -142,6 +153,30 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       return r >= 90 ? 'hl-good' : (r >= 70 ? 'hl-warn' : 'hl-bad');
     }
 
+    // ভাঁজ করা কার্ড: ডিফল্টে বন্ধ; খোলা অবস্থা রিফ্রেশেও থাকে (এই পেজে)
+    const openFolds = new Set();
+    function fold(key, title, summary, inner) {
+      const open = openFolds.has(key);
+      return `<div class="hl-card hl-fold"><button type="button" class="hl-fold-head" data-fold="${key}" aria-expanded="${open}">`
+        + `<span class="hl-fold-t">${esc(title)}</span><span class="hl-fold-s">${esc(summary)}</span>`
+        + `<i class="fas fa-chevron-down hl-fold-i" aria-hidden="true"></i></button>`
+        + `<div class="hl-fold-body"${open ? '' : ' hidden'}>${inner}</div></div>`;
+    }
+    bodyEl.addEventListener('click', (e) => {
+      const more = e.target.closest('.hl-more');
+      if (more) {
+        more.previousElementSibling.hidden = false;
+        more.remove();
+        return;
+      }
+      const b = e.target.closest('.hl-fold-head');
+      if (!b) return;
+      const open = b.getAttribute('aria-expanded') !== 'true';
+      b.setAttribute('aria-expanded', String(open));
+      b.nextElementSibling.hidden = !open;
+      if (open) openFolds.add(b.dataset.fold); else openFolds.delete(b.dataset.fold);
+    });
+
     function table(headers, rows, emptyText) {
       if (!rows.length) return `<p class="hl-empty">${esc(emptyText || 'ডেটা নেই')}</p>`;
       const th = headers.map((h, i) => `<th class="${i > 0 ? 'num' : ''}">${esc(h)}</th>`).join('');
@@ -187,68 +222,13 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
         <div class="hl-kpi"><p class="hl-kpi-label">ধীরতম ১০% (P90)</p><p class="hl-kpi-value">${last ? ms(last.p90_ms) : '–'}</p><p class="hl-kpi-sub">সর্বশেষ দিন · অ্যাপ খোলা ${bn(totOpens)}</p></div>
       </div>`;
 
-      // প্রতিদিন
-      html += `<div class="hl-card"><h2>প্রতিদিন (বাংলাদেশ সময়)</h2>${table(
-        ['দিন', 'সফলতা', 'সফল', 'ব্যর্থ', 'ধীর', 'P50', 'P90', 'অ্যাপ খোলা'],
-        daily.slice().reverse().map((x) => [esc(fmtDay(x.day)), rateCell(x.ok_sessions, x.bad), bn(num(x.ok_sessions)), bn(num(x.bad)), bn(num(x.slow)), ms(x.p50_ms), ms(x.p90_ms), bn(num(x.app_opens))]),
-        'এখনো কোনো ডেটা আসেনি। ট্র্যাকিং চালু হওয়ার পর কিছুক্ষণের মধ্যে এখানে দেখা যাবে।'
-      )}</div>`;
-
-      // নেটওয়ার্ক টাইপ
-      html += `<div class="hl-card"><h2>নেটওয়ার্ক ধরন অনুযায়ী</h2><p class="hl-note">slow-2g/2g/3g মানে ফোন নিজেই ধীর নেট বলছে। "অজানা" = ব্রাউজার/WebView এই তথ্য দেয়নি।</p>${table(
-        ['নেটওয়ার্ক', 'সফলতা', 'সফল', 'ব্যর্থ', 'ধীর'],
-        (d.by_net || []).map((x) => [esc(x.net_type), rateCell(x.ok_sessions, x.bad), bn(num(x.ok_sessions)), bn(num(x.bad)), bn(num(x.slow))]),
-        'ডেটা নেই'
-      )}</div>`;
-
-      // ফোন মডেল
-      html += `<div class="hl-card"><h2>ফোন মডেল অনুযায়ী (সবচেয়ে বেশি সমস্যা আগে)</h2>${table(
-        ['মডেল', 'সফলতা', 'সফল', 'ব্যর্থ', 'ধীর'],
-        (d.by_model || []).map((x) => [esc(x.device_model), rateCell(x.ok_sessions, x.bad), bn(num(x.ok_sessions)), bn(num(x.bad)), bn(num(x.slow))]),
-        'ডেটা নেই'
-      )}</div>`;
-
-      // WebView
-      html += `<div class="hl-card"><h2>Chrome/WebView ভার্সন অনুযায়ী</h2><p class="hl-note">পুরনো ভার্সনে নতুন ওয়েব ফিচার না চলতে পারে।</p>${table(
-        ['ভার্সন', 'সফলতা', 'সফল', 'ব্যর্থ', 'ধীর'],
-        (d.by_webview || []).map((x) => [esc(x.webview_version), rateCell(x.ok_sessions, x.bad), bn(num(x.ok_sessions)), bn(num(x.bad)), bn(num(x.slow))]),
-        'ডেটা নেই'
-      )}</div>`;
-
-      // ব্যর্থ/ধীর রিকোয়েস্ট
-      html += `<div class="hl-card"><h2>ব্যর্থ ও ধীর রিকোয়েস্ট</h2><p class="hl-note">স্ট্যাটাস ০ = নেটওয়ার্কে পৌঁছায়নি/মাঝপথে কেটে গেছে। ডিভাইস = কতগুলো আলাদা ফোন।</p>${table(
-        ['পথ', 'ধরন', 'স্ট্যাটাস', 'বার', 'ডিভাইস'],
-        (d.requests || []).map((x) => [esc(x.path || ''), x.event === 'request_slow' ? 'ধীর' : 'ফেইল', esc(x.status || '–'), bn(num(x.n)), bn(num(x.devices))]),
-        'কোনো ব্যর্থ রিকোয়েস্ট ধরা পড়েনি'
-      )}</div>`;
-
-      // মূল কাজ
-      const steps = {};
-      (d.funnel || []).forEach((x) => {
-        const k = x.step || '?';
-        steps[k] = steps[k] || {};
-        steps[k][x.result || '?'] = num(x.n);
-      });
-      const stepRows = Object.keys(steps).map((k) => {
-        const s = steps[k];
-        const ok = num(s.ok);
-        const rej = num(s.rejected);
-        const fail = num(s.fail);
-        return [esc(STEP_LABEL[k] || k), bn(ok), bn(rej), bn(fail), rateCell(ok, fail)];
-      });
-      html += `<div class="hl-card"><h2>মূল কাজের ফলাফল</h2><p class="hl-note">"ভুল/বাতিল" = ইউজারের ইনপুটের কারণে (৪xx)। শেষ কলামের হার = সফল ÷ (সফল + ব্যর্থ)।</p>${table(
-        ['কাজ', 'সফল', 'ভুল/বাতিল', 'ব্যর্থ', 'হার'],
-        stepRows,
-        'এখনো ডেটা আসেনি'
-      )}</div>`;
-
       // ইউজার রিপোর্ট
       const reports = d.reports || [];
-      html += `<div class="hl-card"><h2>ইউজারের নিজের রিপোর্ট (${bn(reports.length)})</h2>`;
+      html += `<div class="hl-card hl-reports"><h2>ইউজারের নিজের রিপোর্ট (${bn(reports.length)})</h2>`;
       if (!reports.length) {
         html += '<p class="hl-empty">এই সময়সীমায় কেউ "সমস্যা জানান" চাপেনি</p>';
       } else {
-        html += reports.map((x) => {
+        const reportHtml = (x) => {
           const det = x.detail || {};
           const recent = Array.isArray(det.recent) ? det.recent.map((e) => esc((e.event || '') + (e.d ? ' ' + e.d : ''))).join(' → ') : '';
           const nat = det.native || {};
@@ -267,9 +247,71 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
             ${natBits ? `<p class="hl-report-meta">${natBits}</p>` : ''}
             ${recent ? `<p class="hl-report-meta">শেষ ঘটনা: ${recent}</p>` : ''}
           </div>`;
-        }).join('');
+        };
+        // প্রথম ৫টা সরাসরি, বাকিগুলো "আরো" বাটনে (লম্বা স্ক্রল এড়াতে)
+        html += reports.slice(0, 5).map(reportHtml).join('');
+        if (reports.length > 5) {
+          html += `<div class="hl-more-body" hidden>${reports.slice(5).map(reportHtml).join('')}</div>`
+            + `<button type="button" class="hl-more" aria-expanded="false">আরো ${bn(reports.length - 5)}টা রিপোর্ট দেখুন</button>`;
+        }
       }
       html += '</div>';
+
+
+      // প্রতিদিন
+      html += fold('daily', 'প্রতিদিন (বাংলাদেশ সময়)', bn(daily.length) + ' দিন', `${table(
+        ['দিন', 'সফলতা', 'সফল', 'ব্যর্থ', 'ধীর', 'P50', 'P90', 'অ্যাপ খোলা'],
+        daily.slice().reverse().map((x) => [esc(fmtDay(x.day)), rateCell(x.ok_sessions, x.bad), bn(num(x.ok_sessions)), bn(num(x.bad)), bn(num(x.slow)), ms(x.p50_ms), ms(x.p90_ms), bn(num(x.app_opens))]),
+        'এখনো কোনো ডেটা আসেনি। ট্র্যাকিং চালু হওয়ার পর কিছুক্ষণের মধ্যে এখানে দেখা যাবে।'
+      )}`);
+
+      // নেটওয়ার্ক টাইপ
+      html += fold('net', 'নেটওয়ার্ক ধরন অনুযায়ী', bn((d.by_net || []).length) + 'টা ধরন', `<p class="hl-note">slow-2g/2g/3g মানে ফোন নিজেই ধীর নেট বলছে। "অজানা" = ব্রাউজার/WebView এই তথ্য দেয়নি।</p>${table(
+        ['নেটওয়ার্ক', 'সফলতা', 'সফল', 'ব্যর্থ', 'ধীর'],
+        (d.by_net || []).map((x) => [esc(x.net_type), rateCell(x.ok_sessions, x.bad), bn(num(x.ok_sessions)), bn(num(x.bad)), bn(num(x.slow))]),
+        'ডেটা নেই'
+      )}`);
+
+      // ফোন মডেল
+      html += fold('model', 'ফোন মডেল অনুযায়ী (সবচেয়ে বেশি সমস্যা আগে)', bn((d.by_model || []).length) + 'টা মডেল', `${table(
+        ['মডেল', 'সফলতা', 'সফল', 'ব্যর্থ', 'ধীর'],
+        (d.by_model || []).map((x) => [esc(x.device_model), rateCell(x.ok_sessions, x.bad), bn(num(x.ok_sessions)), bn(num(x.bad)), bn(num(x.slow))]),
+        'ডেটা নেই'
+      )}`);
+
+      // WebView
+      html += fold('webview', 'Chrome/WebView ভার্সন অনুযায়ী', bn((d.by_webview || []).length) + 'টা ভার্সন', `<p class="hl-note">পুরনো ভার্সনে নতুন ওয়েব ফিচার না চলতে পারে।</p>${table(
+        ['ভার্সন', 'সফলতা', 'সফল', 'ব্যর্থ', 'ধীর'],
+        (d.by_webview || []).map((x) => [esc(x.webview_version), rateCell(x.ok_sessions, x.bad), bn(num(x.ok_sessions)), bn(num(x.bad)), bn(num(x.slow))]),
+        'ডেটা নেই'
+      )}`);
+
+      // ব্যর্থ/ধীর রিকোয়েস্ট
+      html += fold('req', 'ব্যর্থ ও ধীর রিকোয়েস্ট', bn((d.requests || []).length) + 'টা পথ', `<p class="hl-note">স্ট্যাটাস ০ = নেটওয়ার্কে পৌঁছায়নি/মাঝপথে কেটে গেছে। ডিভাইস = কতগুলো আলাদা ফোন।</p>${table(
+        ['পথ', 'ধরন', 'স্ট্যাটাস', 'বার', 'ডিভাইস'],
+        (d.requests || []).map((x) => [esc(x.path || ''), x.event === 'request_slow' ? 'ধীর' : 'ফেইল', esc(x.status || '–'), bn(num(x.n)), bn(num(x.devices))]),
+        'কোনো ব্যর্থ রিকোয়েস্ট ধরা পড়েনি'
+      )}`);
+
+      // মূল কাজ
+      const steps = {};
+      (d.funnel || []).forEach((x) => {
+        const k = x.step || '?';
+        steps[k] = steps[k] || {};
+        steps[k][x.result || '?'] = num(x.n);
+      });
+      const stepRows = Object.keys(steps).map((k) => {
+        const s = steps[k];
+        const ok = num(s.ok);
+        const rej = num(s.rejected);
+        const fail = num(s.fail);
+        return [esc(STEP_LABEL[k] || k), bn(ok), bn(rej), bn(fail), rateCell(ok, fail)];
+      });
+      html += fold('steps', 'মূল কাজের ফলাফল', bn(stepRows.length) + 'টা কাজ', `<p class="hl-note">"ভুল/বাতিল" = ইউজারের ইনপুটের কারণে (৪xx)। শেষ কলামের হার = সফল ÷ (সফল + ব্যর্থ)।</p>${table(
+        ['কাজ', 'সফল', 'ভুল/বাতিল', 'ব্যর্থ', 'হার'],
+        stepRows,
+        'এখনো ডেটা আসেনি'
+      )}`);
 
       bodyEl.innerHTML = html;
     }
