@@ -34,6 +34,7 @@ function injectStyle() {
   s.textContent = `
 .sf-fold-head{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;background:#fff;border:0;border-radius:14px;padding:13px 14px;font:inherit;font-weight:800;font-size:.95rem;color:#1B2A4A;text-align:left;cursor:pointer;box-shadow:0 2px 10px rgba(15,23,42,.05);margin:0 0 8px}
 .sf-fold-head>span{display:flex;align-items:center;gap:8px;min-width:0}
+.sf-fold-head>span>i{color:#FF6B35}
 .sf-fold-head>i{color:#FF6B35;font-size:.8rem;transition:transform .2s;flex:none}
 .sf-fold-head[aria-expanded="true"]>i{transform:rotate(180deg)}
 .sf-fold-head:focus-visible{outline:2px solid #FF6B35;outline-offset:2px}
