@@ -1466,19 +1466,20 @@
     const SYNC_KEY = 'sf_upazila_synced';
     let syncedThisSession = false;
     try { syncedThisSession = !!session && sessionStorage.getItem(SYNC_KEY) === session.user.id; } catch { /* প্রাইভেট মোড */ }
-    const cachedFirst = localStorage.getItem(STORAGE_KEY);
-    if (syncedThisSession && cachedFirst && UPAZILAS.some((u: any) => u.id === cachedFirst)) {
-      setUpazila(cachedFirst, { save: false, union: getSavedUnion(cachedFirst) });
-      return;
-    }
-
-    if (session) {
+    // প্রোফাইলে উপজেলা না থাকলেও সেশনে একবার মেলানোই যথেষ্ট (আগে প্রতি পেজে আবার পড়ত)
+    if (session && !syncedThisSession) {
       try { sessionStorage.setItem(SYNC_KEY, session.user.id); } catch { /* প্রাইভেট মোড */ }
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('upazila')
-        .eq('id', session.user.id)
-        .single();
+      // একই পেজে একাধিক সিলেক্টর থাকলে query একবারই (শেয়ার্ড promise)
+      const w = window as any;
+      if (!w.__sfProfileUpazila) {
+        w.__sfProfileUpazila = supabase
+          .from('profiles')
+          .select('upazila')
+          .eq('id', session.user.id)
+          .single()
+          .then((r: any) => r); // আসল Promise (builder দুবার await করলে দুবার fetch হয়)
+      }
+      const { data: profile } = await w.__sfProfileUpazila;
 
       const profileUpazilaName = profile?.upazila?.trim();
       const matched = profileUpazilaName
