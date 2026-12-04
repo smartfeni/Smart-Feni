@@ -4615,4 +4615,5 @@ window.SF_I18N_EN = {
 "লোড হয়নি। একটু পরে আবার চেষ্টা করুন।": "Could not load. Please try again shortly.",
 "ম্যানেজ করতে Smart Feni Pro অ্যাপে লগইন করুন।": "To manage, log in to the Smart Feni Pro app.",
 "একজন ওউনার একটা ক্লাবের দায়িত্বে থাকতে পারেন। ম্যানেজ করতে Smart Feni Pro অ্যাপে লগইন করুন।": "An owner can manage one club. To manage, log in to the Smart Feni Pro app.",
+"এই অ্যাকাউন্টে কোনো Pro ভূমিকা নেই। দোকান, রাইডার, ক্লাব বা ক্লিনিকের অনুমোদন পেলে লগইন করতে পারবেন।": "This account has no Pro role. You can log in once you are approved as a shop, rider, club or clinic.",
 };

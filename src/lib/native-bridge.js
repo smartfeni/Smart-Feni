@@ -306,13 +306,15 @@ export async function initBackButtonHandler() {
 
   // Pro/Admin অ্যাপ মেইন হোমে (/) এসে পড়লে (এরর পেজের "হোম", পুরনো ইতিহাস ইত্যাদি) নিজের হোমে
   if (window.location.pathname === '/') {
-    const home = await scopedAppPath('/');
+    let home = await scopedAppPath('/');
+    // প্রথম চালুতে ধীর ফোনে অ্যাপ-আইডি টাইমআউট হলে আরেকবার (proApp.js টাইমআউট ক্যাশ করে না)
+    if (home === '/') home = await scopedAppPath('/');
     if (home !== '/') { navigatingAway = true; window.location.replace(home); return; }
   }
 
-  // ড্যাশবোর্ড রিডাইরেক্ট (শপ মালিক/রাইডারের কাজ থাকলে) — splash সরানোর আগে,
-  // যাতে হোম পেজের ঝলক না দেখা যায়
-  await maybeRedirectToDashboard();
+  // (আগে এখানে "রাইডার/দোকানের কাজ থাকলে অ্যাপ খুলতেই ড্যাশবোর্ডে" রিডাইরেক্ট ছিল — বাদ: মেইন অ্যাপ
+  // আলাদা, রোলের কাজ শুধু Pro অ্যাপে। Pro অ্যাপ প্রথম চালুতে শনাক্ত না হলে এটাই রাইডারকে
+  // কুইক ডেলিভারিতে পাঠাত।)
 
   hideSplashWhenReady();
   initNotificationHandlers();
@@ -575,47 +577,7 @@ function scheduleAppUpdateCheck() {
   }
 }
 
-// ---------------- Dashboard Redirect on App Open ----------------
-// রাইডারের চলমান জব / শপ মালিকের পেন্ডিং অর্ডার থাকলে অ্যাপ খুলতেই ওই ড্যাশবোর্ডে।
-// সিদ্ধান্ত নেয় ডাটাবেস (get_my_active_work → redirect), এখানে শুধু নেভিগেট।
-// নিয়ম: প্রতি অ্যাপ সেশনে একবার (sessionStorage; অ্যাপ প্রসেস মারা গেলে রিসেট),
-// শুধু হোম ('/') থেকে, নোটিফিকেশন ট্যাপ/ডিপ লিংক থাকলে করে না।
-// replace() ব্যবহার — যাতে ড্যাশবোর্ড থেকে Back চাপলে হোমে ফিরে আবার
-// রিডাইরেক্টের চক্র না হয় (Back তখন অ্যাপ minimize করে)।
-const LAUNCH_REDIRECT_FLAG = 'sf_launch_redirect_done';
-const LAUNCH_REDIRECT_TIMEOUT_MS = 1200;
 let navigatingAway = false;
-
-async function maybeRedirectToDashboard() {
-  try {
-    if (!isNativeApp() || navigatingAway) return;
-    if (sessionStorage.getItem(LAUNCH_REDIRECT_FLAG) === '1') return;
-    sessionStorage.setItem(LAUNCH_REDIRECT_FLAG, '1'); // এই সেশনে আর নয়
-
-    if (window.location.pathname !== '/' || window.location.search) return;
-
-    const lookup = (async () => {
-      const { supabase } = await import('./supabase.js');
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) return null;
-
-      const { data, error } = await supabase.rpc('get_my_active_work');
-      if (error) return null;
-      return data?.redirect || null;
-    })().catch(() => null);
-
-    // splash বেশি সময় আটকে না রাখতে সর্বোচ্চ ১.২ সেকেন্ড অপেক্ষা
-    const timeout = new Promise((resolve) => setTimeout(() => resolve(null), LAUNCH_REDIRECT_TIMEOUT_MS));
-    const target = await Promise.race([lookup, timeout]);
-
-    if (typeof target !== 'string' || !target.startsWith('/') || target.startsWith('//')) return;
-    if (navigatingAway || window.location.pathname !== '/') return; // ইতিমধ্যে অন্য পেজে যাচ্ছে
-
-    window.location.replace(target);
-  } catch (err) {
-    // ফেইল করলে অ্যাপ স্বাভাবিক হোম খুলবে
-  }
-}
 
 // ---------------- Deep Link Handling (D3) ----------------
 // getLaunchUrl() এর রেজাল্ট { url } আকারে, appUrlOpen ইভেন্টও { url } আকারে —

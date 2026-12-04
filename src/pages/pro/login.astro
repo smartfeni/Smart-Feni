@@ -111,6 +111,7 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
   <script>
     import { supabase } from '../../lib/supabase.js';
     import { loginWithIdentifier, sendResetLink, safeNext } from '../../lib/proLogin.js';
+    import { getMyProRoles } from '../../lib/proRoles.js';
 
     const $ = (id) => document.getElementById(id);
     const next = safeNext(new URLSearchParams(window.location.search).get('next'));
@@ -150,6 +151,18 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
       let res;
       try { res = await loginWithIdentifier(id, pw); } catch (_) { res = { ok: false, error: 'নেটওয়ার্ক সমস্যা, আবার চেষ্টা করুন' }; }
       if (!res.ok) { busy($('plGo'), $('plGoTxt'), false, 'লগইন'); showErr($('plErr'), res.error); return; }
+      // Pro-তে ঢোকা যাবে শুধু কোনো Pro ভূমিকা থাকলে (দোকান, রাইডার, ক্লাব, ক্লিনিক, কাজের হিরো, লোকাল রাইড)।
+      // না থাকলে সাথে সাথে লগআউট। (কনসোলের লগইনে next=/console — সেখানে এই চেক নয়)
+      if (next === '/pro' || next.indexOf('/pro/') === 0 || next.indexOf('/pro?') === 0) {
+        let rr;
+        try { rr = await getMyProRoles(); } catch (_) { rr = null; }
+        if (rr && !rr.error && rr.loggedIn && !rr.roles.length) {
+          try { await supabase.auth.signOut(); } catch (_) { /* উপেক্ষা */ }
+          busy($('plGo'), $('plGoTxt'), false, 'লগইন');
+          showErr($('plErr'), 'এই অ্যাকাউন্টে কোনো Pro ভূমিকা নেই। দোকান, রাইডার, ক্লাব বা ক্লিনিকের অনুমোদন পেলে লগইন করতে পারবেন।');
+          return;
+        }
+      }
       window.location.replace(next);
     });
 

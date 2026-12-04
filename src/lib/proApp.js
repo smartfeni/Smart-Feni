@@ -58,7 +58,10 @@ export function isProApp() {
       } catch (_) { /* উপেক্ষা */ }
       return pro;
     } catch (_) {
-      return false;
+      // ধীর ফোনে getInfo টাইমআউট: false ক্যাশ না করে পরের কলে আবার চেষ্টা;
+      // এর মধ্যে আগের সেশনের ফ্ল্যাগ থাকলে সেটাই (প্রথম চালুতে Pro অ্যাপ যেন মেইন হিসেবে না চলে)
+      proPromise = null;
+      try { return localStorage.getItem(PRO_FLAG_KEY) === '1'; } catch (_e) { return false; }
     }
   })();
   return proPromise;
