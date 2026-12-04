@@ -8,6 +8,7 @@
 // ডাটা: serial_requests (RLS is_serial_rep → অ্যাডমিন সব পড়ে), হ্যান্ডলারের নাম profiles থেকে।
 // প্রতিনিধি নেই এমন ক্লিনিক/চেম্বারের রিকোয়েস্ট অ্যাডমিনের দায়িত্বে (ডিসে ২০২৬): কার্ডে ট্যাগ,
 // আলাদা চিপ; DB-তে এগুলোর admin_notified_at শুরুতেই বসে, তাই "দেরি" শুধু সময় দেখে।
+// কার্ডে চেম্বারের সিরিয়াল নেওয়ার ফোন/হোয়াটসঅ্যাপ (doctor_chambers, chamber_id দিয়ে) — অ্যাডমিন সেখানে কল করে সিরিয়াল নেন।
 // রোগীর ফোনে কল <a href="tel:"> নয়, JS দিয়ে — যাতে কল-ক্লিক অ্যানালিটিক্সে না গোনে।
 // ইউজারের লেখা সব textContent দিয়ে বসে।
 // ============================================================
@@ -73,7 +74,7 @@ function isLate(r) {
 }
 
 export function mountConsoleSerials(root, opts = {}) {
-  const state = { chip: 'open', clinic: '', doctor: '', days: 30, q: '', rows: [], names: {} };
+  const state = { chip: 'open', clinic: '', doctor: '', days: 30, q: '', rows: [], names: {}, chambers: {} };
   const busy = new Set();
   let seq = 0;
   let timer = null;
@@ -111,7 +112,7 @@ export function mountConsoleSerials(root, opts = {}) {
     // চলমানগুলো সময়সীমার বাইরে হলেও আসবে
     const [{ data, error }, reps] = await Promise.all([supabase
       .from('serial_requests')
-      .select('id, doctor_id, clinic_id, doctor_name, clinic_name, requested_date, status, patient_name, patient_phone, problem, serial_no, rep_note, handled_by, created_at, first_notified_at, last_reminder_at, reminder_count, admin_notified_at, processing_at, closed_at, scrubbed_at')
+      .select('id, doctor_id, chamber_id, clinic_id, doctor_name, clinic_name, requested_date, status, patient_name, patient_phone, problem, serial_no, rep_note, handled_by, created_at, first_notified_at, last_reminder_at, reminder_count, admin_notified_at, processing_at, closed_at, scrubbed_at')
       .or('created_at.gte.' + since + ',status.in.(pending,processing)')
       .order('created_at', { ascending: false })
       .limit(500),
@@ -127,6 +128,13 @@ export function mountConsoleSerials(root, opts = {}) {
     if (ids.length) {
       const { data: ps } = await supabase.from('profiles').select('id, full_name').in('id', ids);
       (ps || []).forEach((p) => { state.names[p.id] = p.full_name || 'নাম নেই'; });
+      if (my !== seq) return;
+    }
+    const chIds = [...new Set(state.rows.map((r) => r.chamber_id).filter((id) => id && !(id in state.chambers)))];
+    if (chIds.length) {
+      const { data: chs } = await supabase.from('doctor_chambers').select('id, place_name, serial_phone, serial_whatsapp').in('id', chIds);
+      chIds.forEach((id) => { state.chambers[id] = null; });
+      (chs || []).forEach((x) => { state.chambers[x.id] = x; });
       if (my !== seq) return;
     }
     if (typeof opts.onCount === 'function') opts.onCount(state.rows.filter(isOpen).length);
@@ -245,6 +253,7 @@ export function mountConsoleSerials(root, opts = {}) {
       pt.appendChild(el('div', 'csr-problem', '৩০ দিন পার হওয়ায় রোগীর তথ্য মুছে গেছে'));
     }
     c.appendChild(pt);
+    if (isOpen(r)) c.appendChild(chamberBox(r));
 
     const info = el('div', 'csr-info');
     if (isAdminOwned(r)) info.appendChild(el('span', 'csr-pill adm', 'অ্যাডমিনের দায়িত্বে (প্রতিনিধি নেই)'));
@@ -288,6 +297,43 @@ export function mountConsoleSerials(root, opts = {}) {
     return c;
   }
   const n = (v) => Number(v) || 0;
+
+  // চেম্বারে সিরিয়াল নেওয়ার নম্বর (রোগীর নম্বর থেকে আলাদা রঙ/লেখা)
+  function chamberBox(r) {
+    const ch = r.chamber_id ? state.chambers[r.chamber_id] : null;
+    const box = el('div', 'csr-chamber');
+    const head = el('div', 'csr-ch-head');
+    head.appendChild(el('i', 'fas fa-hospital'));
+    head.appendChild(el('span', '', 'সিরিয়াল নিতে চেম্বারে কল: ' + ((ch && ch.place_name) || r.clinic_name || 'চেম্বার')));
+    box.appendChild(head);
+    const phone = ch && String(ch.serial_phone || '').trim();
+    const wa = ch && String(ch.serial_whatsapp || '').trim();
+    if (!phone && !wa) {
+      box.appendChild(el('div', 'csr-ch-none', 'চেম্বারে সিরিয়ালের ফোন নম্বর নেই'));
+      return box;
+    }
+    const row = el('div', 'csr-ch-btns');
+    if (phone) {
+      const b = el('button', 'csr-ch-call');
+      b.type = 'button';
+      b.appendChild(el('i', 'fas fa-phone'));
+      b.appendChild(document.createTextNode(bn(phone)));
+      b.addEventListener('click', () => { window.location.href = 'tel:' + phone.replace(/[^\d+]/g, ''); });
+      row.appendChild(b);
+    }
+    if (wa) {
+      let d = wa.replace(/[^\d]/g, '');
+      if (d.startsWith('0')) d = '88' + d;
+      const b = el('button', 'csr-ch-wa');
+      b.type = 'button';
+      b.appendChild(el('i', 'fab fa-whatsapp'));
+      b.appendChild(document.createTextNode('হোয়াটসঅ্যাপ'));
+      b.addEventListener('click', () => { window.open('https://wa.me/' + d, '_blank', 'noopener'); });
+      row.appendChild(b);
+    }
+    box.appendChild(row);
+    return box;
+  }
 
   function actions(r) {
     const box = el('div', 'csr-act');
