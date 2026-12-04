@@ -27,7 +27,7 @@ const PRO_PATH_MAP = [
   ['/offline-orders', '/pro/hero/offline'],
   ['/my-club', '/pro/club'],
   ['/my-clinic', '/pro/clinic'],
-  ['/my-shop', '/pro/online-shop'],
+  ['/my-shop', '/pro/shop'],
 ];
 
 export function proPath(pathname) {
