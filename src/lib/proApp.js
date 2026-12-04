@@ -15,6 +15,9 @@ export const PRO_APP_ID = 'com.smartfeni.pro';
 export const PRO_HOME = '/pro';
 export const PRO_FLAG_KEY = 'sf_pro_app';
 
+// Pro বা কনসোলের লিংক (পুরনো রোল/অ্যাডমিন পাথসহ): মেইন অ্যাপ এগুলো দেখায় না
+export const APP_SCOPED_URL_RE = /^\/(pro|admin|console|delivery-hero|ride-hero|offline-orders|my-shop|my-club|my-clinic)(?:[/?#]|$)/;
+
 // মেইন সাইটের পেজ -> Pro অ্যাপের পেজ (নোটিফিকেশনে ট্যাপ ইত্যাদিতে)।
 // পাথের প্রিফিক্স মেলে; বাকি অংশ (/সাব-পাথ) অপরিবর্তিত; query আলাদা, কলারই রাখে।
 const PRO_PATH_MAP = [
