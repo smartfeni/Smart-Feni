@@ -20,9 +20,9 @@
 //   লগ আউট বাটন আগের মতোই ফুল-উইথ থাকছে, শুধু মাঝের আইটেমগুলো গ্রিড।
 //
 // আপডেট (প্রোফাইল ফ্ল্যাশ ফিক্স, Header.astro-র সাথে কনসিস্টেন্ট):
-// মেনু ওপেন করলেই আগে সব রোল-চেক নেটওয়ার্ক কল (profile + moderators
-// + delivery_riders) শেষ না হওয়া পর্যন্ত নাম "প্রোফাইল" আর সব
-// শপ/ক্লাব/অ্যাডমিন আইটেম হঠাৎ ভেসে উঠত। এখন cache-first: আগের
+// মেনুর আইটেম সবার জন্য এক (রোল/অ্যাডমিন চেক নেই; ওগুলো Pro ও কনসোল অ্যাপে)।
+// প্রোফাইল (নাম/ফোন/ছবি) cache-first, ৩০ মিনিটের ভেতরে আবার query হয় না;
+// প্রোফাইল সেভে ক্যাশ মোছে। স্ক্রেচ আইটেম শুধু মেনু খুললে, ৫ মিনিট ক্যাশ। আগের
 // সফল ফলাফল localStorage ('sf_hamburger_cache_v1') এ রাখা হয়, মেনু
 // ওপেন করা মাত্রই সেটা সাথে সাথে দেখানো হয়, ব্যাকগ্রাউন্ডে ফ্রেশ
 // ডেটা এসে সাইলেন্টলি কারেক্ট করে দেয়। cache না থাকলে (প্রথমবার)
@@ -517,17 +517,43 @@
     b.textContent = text;
   }
 
+  // ফল ৫ মিনিট localStorage-এ (ইউজার অনুযায়ী): মেনু খুললেই আগের ফল, পুরনো হলে তবেই RPC
+  const SCRATCH_CACHE_KEY = 'sf_menu_scratch_v1';
+  const SCRATCH_TTL_MS = 5 * 60 * 1000;
+
+  function applyScratch(v) {
+    if (!v || !v.show) { scratchItem.style.display = 'none'; return; }
+    setScratchBadge(v.badge || '', !!v.urgent);
+    scratchItem.style.display = 'flex';
+  }
+
+  function clearScratchCache() {
+    try { localStorage.removeItem(SCRATCH_CACHE_KEY); } catch (_) {}
+  }
+
   async function loadScratchItem() {
     if (!scratchItem) return;
     try {
       const { data: sess } = await supabase.auth.getSession();
-      if (!sess || !sess.session) { scratchItem.style.display = 'none'; return; }
+      const uid = sess && sess.session ? sess.session.user.id : null;
+      if (!uid) { scratchItem.style.display = 'none'; return; }
+      let cached = null;
+      try { cached = JSON.parse(localStorage.getItem(SCRATCH_CACHE_KEY) || 'null'); } catch (_) {}
+      if (cached && cached.uid === uid) {
+        applyScratch(cached);
+        if (Date.now() - (cached.at || 0) < SCRATCH_TTL_MS) return;
+      }
       const { data, error } = await supabase.rpc('get_scratch_status');
-      if (error || !data) { scratchItem.style.display = 'none'; return; }
+      if (error || !data) { if (!cached) scratchItem.style.display = 'none'; return; }
       const win = data.unsubmitted_win;
-      if (!data.active && !win) { scratchItem.style.display = 'none'; return; }
-      setScratchBadge(win ? 'জমা দিন' : (!data.card ? 'নতুন' : ''), !!win);
-      scratchItem.style.display = 'flex';
+      const v = {
+        uid, at: Date.now(),
+        show: !!(data.active || win),
+        badge: win ? 'জমা দিন' : (!data.card ? 'নতুন' : ''),
+        urgent: !!win,
+      };
+      applyScratch(v);
+      try { localStorage.setItem(SCRATCH_CACHE_KEY, JSON.stringify(v)); } catch (_) {}
     } catch (e) {
       scratchItem.style.display = 'none';
     }
@@ -542,12 +568,11 @@
         window.dispatchEvent(new CustomEvent('smartfeni:open-scratch'));
       }
     });
+    // শুধু মেনু খুললে (আগে প্রতি পেজ লোডে RPC চলত)
     window.addEventListener('smartfeni:open-hamburger-menu', loadScratchItem);
-    window.addEventListener('smartfeni:logged-out', () => { scratchItem.style.display = 'none'; });
-    supabase.auth.onAuthStateChange((event) => {
-      if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') loadScratchItem();
-    });
-    loadScratchItem();
+    window.addEventListener('smartfeni:logged-out', () => { scratchItem.style.display = 'none'; clearScratchCache(); });
+    // স্ক্রেচ/জমা দেওয়ার পর হোমের শিট এই ইভেন্ট দিলে ক্যাশ মোছে
+    window.addEventListener('smartfeni:scratch-changed', clearScratchCache);
   }
 
   // ===== ভাষা টগল (বাংলা/English) =====
@@ -571,6 +596,7 @@
   let logoutConfirming = false;
 
   const HAMBURGER_CACHE_KEY = 'sf_hamburger_cache_v1';
+  const PROFILE_TTL_MS = 30 * 60 * 1000;
 
   async function loadProfileAndRoles() {
     const { data: { session } } = await supabase.auth.getSession();
@@ -593,6 +619,7 @@
     } catch (e) { /* উপেক্ষা */ }
 
     const state = {
+      at: Date.now(),
       userId: session.user.id,
       name: profile.full_name || null,
       phone: profile.phone || null,
@@ -674,6 +701,8 @@
     if (session && cached && cached.userId !== session.user.id) {
       clearHamburgerCache();
       setSkeleton(true);
+    } else if (session && cached && cached.at && Date.now() - cached.at < PROFILE_TTL_MS) {
+      return; // ৩০ মিনিটের ভেতরের ক্যাশ: query নয় (প্রোফাইল সেভে ক্যাশ মোছে)
     }
     await loadProfileAndRoles();
   }
