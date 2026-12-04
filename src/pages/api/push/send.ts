@@ -61,8 +61,8 @@ function isProNotification(actionUrl) {
   return typeof actionUrl === 'string' && PRO_URL_RE.test(actionUrl);
 }
 // ---------- Smart Feni Admin (com.smartfeni.admin) ----------
-// অ্যাডমিন নোটিফিকেশন (/admin/*, /console/*) -> শুধু Admin অ্যাপের টোকেনে (থাকলে);
-// Admin অ্যাপ না থাকলে আগের মতো মেইন/Pro নিয়মে। Admin টোকেন কখনো অন্য নোটিফিকেশন পায় না।
+// অ্যাডমিন নোটিফিকেশন (/admin/*, /console/*) -> শুধু Admin অ্যাপের টোকেনে; মেইন/Pro অ্যাপে কখনো না।
+// Admin টোকেন কখনো অন্য নোটিফিকেশন পায় না।
 const ADMIN_URL_RE = /^\/(admin|console)(?:[/?#]|$)/;
 function isAdminNotification(actionUrl) {
   return typeof actionUrl === 'string' && ADMIN_URL_RE.test(actionUrl);
@@ -223,7 +223,8 @@ export async function POST({ request }) {
     const webSubs = subscriptions.filter((s) => s.platform === 'android' ? false : true);
     // Android রাউটিং (SF, ২৭ নভে ২০২৬):
     // - Pro লিংক -> Pro অ্যাপ; Pro না থাকলে মেইনে।
-    // - অ্যাডমিন লিংক (/admin, /console) -> Admin অ্যাপ + মেইন অ্যাপ দুটোতেই (Admin অ্যাপ পুরোপুরি চালু না হওয়া পর্যন্ত); Pro-তে কখনো না।
+    // - অ্যাডমিন লিংক (/admin, /console) -> শুধু Admin অ্যাপ (SF, ডিসে ২০২৬)। Admin অ্যাপ না থাকলে Android পুশ নয়
+    //   (কনসোলের বেলে থাকে); মেইন বা Pro-তে কখনো না। ব্রাউজারের web push আগের মতো।
     // - বাকি সব (কাস্টমারের) -> শুধু মেইন অ্যাপ; মেইন না থাকলে push নয় (ইনবক্সে থাকে), Pro/Admin-এ কখনো না।
     const proAndroidSubs = subscriptions.filter((s) => s.platform === 'android' && s.app_id === 'pro');
     const adminAndroidSubs = subscriptions.filter((s) => s.platform === 'android' && s.app_id === 'admin');
@@ -231,7 +232,7 @@ export async function POST({ request }) {
     const androidSubs = isProNotification(action_url)
       ? (proAndroidSubs.length > 0 ? proAndroidSubs : mainAndroidSubs)
       : isAdminNotification(action_url)
-        ? [...adminAndroidSubs, ...mainAndroidSubs]
+        ? adminAndroidSubs
         : mainAndroidSubs;
 
     let sentCount = 0;
