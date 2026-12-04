@@ -1,18 +1,7 @@
 // ============================================================
-// অ্যাডমিন গার্ড — প্রতিটা /admin/* পেজে ব্যবহার হবে
-// ============================================================
-// HTML কন্ট্রাক্ট (প্রতিটা admin পেজে এই দুইটা এলিমেন্ট থাকতে হবে):
-//   <div id="adminLoadingState">...লোডিং স্পিনার/টেক্সট...</div>
-//   <div id="adminGuardedContent" style="display:none;">...আসল কন্টেন্ট...</div>
-//
-// ব্যবহার (পেজের <script> ট্যাগে):
-//   import { initAdminGuard } from '../../lib/adminGuard.js';
-//   initAdminGuard();
-//   window.addEventListener('smartfeni:admin-ready', (e) => {
-//     const { role, profile, access } = e.detail;
-//     // role === 'admin' হলে extra কিছু দেখাতে চাইলে এখানে লজিক লিখুন
-//     // access.can('listings.manage') — রোল-ভিত্তিক permission চেক
-//   });
+// অ্যাডমিন অনুমতির হেল্পার — কনসোল (src/lib/consoleApp.js) ব্যবহার করে।
+// পুরনো /admin প্যানেল আর নেই; অনুমতির চাবি এখনো '/admin/<পেজ>' পাথ (adminAreaOfPath)।
+// loadAccess(role): রোল-ভিত্তিক permission; adminAreaOfPath(): পাথ → এলাকা।
 //
 // রোল সিস্টেম (অক্টোবর ২০২৬):
 //   - role='admin'          → সব পারে (সুপার অ্যাডমিন)
@@ -107,68 +96,4 @@ export async function loadAccess(role) {
   } catch (_) {
     return open;
   }
-}
-
-export async function initAdminGuard({ redirectTo = '/' } = {}) {
-  const loadingEl = document.getElementById('adminLoadingState');
-  const contentEl = document.getElementById('adminGuardedContent');
-
-  function denyAccess(to) {
-    window.location.href = to || redirectTo;
-  }
-
-  const { data: { session } } = await supabase.auth.getSession();
-
-  if (!session) {
-    denyAccess();
-    return null;
-  }
-
-  const { data: profile, error } = await supabase
-    .from('profiles')
-    .select('id, full_name, role, is_blocked')
-    .eq('id', session.user.id)
-    .single();
-
-  if (error || !profile) {
-    denyAccess();
-    return null;
-  }
-
-  if (profile.is_blocked) {
-    denyAccess();
-    return null;
-  }
-
-  if (profile.role !== 'admin' && profile.role !== 'moderator') {
-    denyAccess();
-    return null;
-  }
-
-  const access = await loadAccess(profile.role);
-
-  // রোলওয়ালা স্টাফ: পেজের এলাকায় .view না থাকলে (বা পেজ ম্যাপে না থাকলে) ড্যাশবোর্ডে ফেরত
-  if (access.isStaff) {
-    const seg = window.location.pathname.replace(/\/+$/, '').match(/^\/admin\/([^/]+)/);
-    if (seg) {
-      const area = AREA_BY_SEGMENT[seg[1]] || null;
-      if (!area || !access.can(area + '.view')) {
-        denyAccess('/admin');
-        return null;
-      }
-    }
-  }
-
-  // ===== অ্যাক্সেস অনুমোদিত =====
-  if (loadingEl) loadingEl.style.display = 'none';
-  if (contentEl) contentEl.style.display = '';
-
-  window.__sfAdminAccess = access;
-  const detail = { role: profile.role, profile, session, access };
-  window.dispatchEvent(new CustomEvent('smartfeni:admin-ready', { detail }));
-
-  // দ্রুত মেনু (ভাসমান ☰) — ফেইল করলেও পেজ ভাঙে না
-  import('./adminQuickNav.js').then((m) => m.mountAdminQuickNav(detail)).catch(() => {});
-
-  return detail;
 }

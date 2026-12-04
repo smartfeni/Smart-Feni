@@ -29,16 +29,13 @@ export const onRequest = defineMiddleware(async (context, next) => {
     }
   }
 
-  // পুরনো অ্যাডমিন প্যানেল (/admin) → অ্যাডমিন অ্যাপ (/console)। অ্যাডমিনের সব কাজ কনসোলে (SF)।
-  // যে পাতার কনসোল রূপ এখনো নেই (ছবি: /admin/images/*, /admin/optimize-images) সেগুলো আপাতত খোলে।
+  // পুরনো অ্যাডমিন প্যানেল (/admin) → অ্যাডমিন অ্যাপ (/console)। অ্যাডমিনের সব কাজ কনসোলে (SF);
+  // /admin-এর কোনো পেজ আর নেই, শুধু পুরনো লিংক (নোটিফিকেশন/বুকমার্ক) এখানে রিডাইরেক্ট হয়।
   const p = context.url.pathname;
   if (p === '/admin' || p.startsWith('/admin/')) {
-    const keep = p.startsWith('/admin/images/') || p === '/admin/optimize-images';
-    if (!keep) {
-      const to = consoleUrl(p + context.url.search);
-      // ম্যাপে নেই এমন পুরনো পাথ (লাকি ড্র ইত্যাদি) → কনসোলের হোম
-      return context.redirect(to && to.startsWith('/console') ? to : '/console', 302);
-    }
+    const to = consoleUrl(p + context.url.search);
+    // ম্যাপে নেই এমন পুরনো পাথ (লাকি ড্র ইত্যাদি) → কনসোলের হোম
+    return context.redirect(to && to.startsWith('/console') ? to : '/console', 302);
   }
 
   return next();

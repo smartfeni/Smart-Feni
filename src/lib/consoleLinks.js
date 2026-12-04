@@ -3,7 +3,7 @@
 // ব্যবহার: অ্যাডমিন অ্যাপে push ট্যাপ (proApp.js scopedAppPath), কনসোলের ইনবক্স ও অন্য লিংক,
 // আর src/middleware.ts (ব্রাউজারে /admin/... খুললে সার্ভারেই কনসোলে রিডাইরেক্ট)।
 // নোটিফিকেশনের action_url ডাটাবেসে /admin/... থাকে (মেইন অ্যাপ/ব্রাউজারে পুরনো প্যানেলই খোলে);
-// শুধু কনসোলের ভেতরে এখানে বদলায়। যে পেজের নতুন রূপ নেই (যেমন /admin/images/...) সেটা অপরিবর্তিত।
+// শুধু কনসোলের ভেতরে এখানে বদলায়; ব্রাউজারে /admin/... খুললে middleware.ts এটা দিয়েই কনসোলে পাঠায়।
 // নতুন কনসোল পেজ বানালে নিচের SIMPLE তালিকায় লাইন যোগ করো।
 // ============================================================
 
@@ -46,6 +46,7 @@ const SIMPLE = {
   'seed-locations': 'seed-locations',
   hisab: 'hisab',
   images: 'images',
+  'optimize-images': 'optimize-images',
   'quick-delivery': 'orders',
 };
 
@@ -54,6 +55,9 @@ const ORDER_TABS = ['new', 'live', 'history'];
 export function consoleUrl(href) {
   try {
     const u = new URL(String(href || ''), 'https://x.invalid');
+    // ছবির ভেতরের পাতা: /admin/images/<x> → /console/images/<x>
+    const im = /^\/admin\/images\/(featured-photo|header|categories|logo)\/?$/.exec(u.pathname);
+    if (im) return '/console/images/' + im[1] + u.search + u.hash;
     const m = /^\/admin(?:\/([^/]+))?\/?$/.exec(u.pathname);
     if (!m) return href; // /admin নয়, বা /admin/images/... এর মতো ভেতরের পাতা
     const page = m[1] || '';
