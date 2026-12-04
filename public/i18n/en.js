@@ -4614,4 +4614,6 @@ window.SF_I18N_EN = {
 "স্পেশালিটির নাম দিন।": "Enter the specialty name.",
 "হ্যাঁ, সরান": "Yes, remove",
 "লোড হয়নি। একটু পরে আবার চেষ্টা করুন।": "Could not load. Please try again shortly.",
+"ম্যানেজ করতে Smart Feni Pro অ্যাপে লগইন করুন।": "To manage, log in to the Smart Feni Pro app.",
+"একজন ওউনার একটা ক্লাবের দায়িত্বে থাকতে পারেন। ম্যানেজ করতে Smart Feni Pro অ্যাপে লগইন করুন।": "An owner can manage one club. To manage, log in to the Smart Feni Pro app.",
 };

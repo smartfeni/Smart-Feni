@@ -1,6 +1,6 @@
 // path: src/lib/riderWallet.js
 // ============================================================
-// রাইডার ওয়ালেট (রাইডারের দিক) — delivery-hero ও Pro হিরো দুই জায়গায় একই কোড।
+// রাইডার ওয়ালেট (রাইডারের দিক) — শুধু Pro হিরো (মেইনের রাইডার পেজ এখন Pro-তে রিডাইরেক্ট)।
 // নিয়ম (SF, ২৬ নভে ২০২৬): ব্যালেন্স = rider_wallet_entries-এর যোগফল
 //   − = কোম্পানিকে দেবেন, + = কোম্পানি দেবে। লাইন শুধু ডাটাবেস লেখে।
 // ১) mountWalletCard(): কুইক ডেলিভারি পেজে আগের "বিকাশ নম্বর" কার্ডের জায়গায় ওয়ালেট কার্ড
@@ -17,12 +17,10 @@ const tk = (n) => '৳' + BN(Math.abs(Math.round(Number(n) || 0)));
 const toast = (t, type = 'success') => window.showToast?.(t, type);
 
 export function walletHref(extra) {
-  const pro = typeof location !== 'undefined' && location.pathname.indexOf('/pro') === 0;
-  return (pro ? '/pro/hero/wallet' : '/delivery-hero/wallet') + (extra ? '?' + extra : '');
+  return '/pro/hero/wallet' + (extra ? '?' + extra : '');
 }
 export function heroHomeHref() {
-  const pro = typeof location !== 'undefined' && location.pathname.indexOf('/pro') === 0;
-  return pro ? '/pro/hero/delivery' : '/delivery-hero';
+  return '/pro/hero/delivery';
 }
 
 function el(tag, cls, text) {

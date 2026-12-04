@@ -633,6 +633,11 @@
   import { initChatBadges } from '../../lib/chatBadge.js';
   import { installSoftAlert } from '../../lib/softAlert.js';
 
+  // মেইন অ্যাপ আলাদা (SF): Pro (রোলের কাজ) ও অ্যাডমিনের নোটিফিকেশন মেইনের ড্রয়ারে দেখায় না —
+  // ওগুলো Pro (/pro/notifications) ও কনসোলের ইনবক্সে। পুরনো রোল-পাথ (/delivery-hero ইত্যাদি) Pro-র।
+  const APP_SCOPED_URL_RE = /^\/(pro|admin|console|delivery-hero|ride-hero|offline-orders|my-shop|my-club|my-clinic)(?:[/?#]|$)/;
+  const isMainNotif = (n) => !(n && typeof n.action_url === 'string' && APP_SCOPED_URL_RE.test(n.action_url));
+
   const overlay = document.getElementById('notificationDrawerOverlay');
   const closeBtn = document.getElementById('notificationDrawerClose');
   const notifList = document.getElementById('notifList');
@@ -1405,6 +1410,7 @@
         },
         (payload) => {
           const newNotif = payload.new;
+          if (!isMainNotif(newNotif)) return;
           latestNotifications = [newNotif, ...latestNotifications];
           renderNotifications(latestNotifications);
           updateBadgeCount();
@@ -1449,11 +1455,11 @@
       .from('user_notifications')
       .select('*')
       .order('created_at', { ascending: false })
-      .limit(40);
+      .limit(100);
 
     if (error) return;
 
-    latestNotifications = data || [];
+    latestNotifications = (data || []).filter(isMainNotif).slice(0, 40);
 
     const bloodRequestIds = latestNotifications
       .filter((n) => n.category === 'blood_request' && n.related_entity_id)
@@ -1592,7 +1598,9 @@
     e.stopPropagation();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
-    await supabase.from('user_notifications').update({ is_read: true }).eq('user_id', user.id).eq('is_read', false);
+    // শুধু মেইনের নোটিফিকেশন (Pro/অ্যাডমিনেরগুলো তাদের নিজের ইনবক্সে অপঠিতই থাকে)
+    const ids = latestNotifications.filter((n) => !n.is_read).map((n) => n.id);
+    if (ids.length) await supabase.from('user_notifications').update({ is_read: true }).eq('user_id', user.id).in('id', ids);
     loadNotifications();
   });
 
