@@ -50,7 +50,6 @@ const UUID_RE = /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-
 // মূল কাজের ধাপ: [URL প্যাটার্ন, ধাপের নাম]। শুধু POST গোনা হয়।
 const FUNNEL = [
   [/\/api\/delivery\/create-request(?:\?|$)/, 'delivery_request'],
-  [/\/api\/chat-order(?:\?|$)/, 'ai_order'],
   [/\/api\/upload-image(?:\?|$)/, 'image_upload'],
   [/\/rest\/v1\/orders(?:\?|$)/, 'shop_order'],
   [/\/rest\/v1\/listings(?:\?|$)/, 'listing_post'],

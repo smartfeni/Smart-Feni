@@ -4,7 +4,6 @@
 // কয়েক সেকেন্ড পরে)। এতে প্রতিটা পেজ খোলার সময় চ্যাটের JS/রেন্ডার কাজ হয় না।
 // কোড আগে ChatWidget.astro-র <script>-এ ছিল, হুবহু সরানো হয়েছে।
 // ============================================================
-import { supabase } from "./supabase.js";
 
 type Sender = "bot" | "user";
 interface StoredMsg {
@@ -12,9 +11,6 @@ interface StoredMsg {
   text: string;
   time: number;
   feedback?: "up" | "down" | null;
-  // AI-র তৈরি ম্যানুয়াল অর্ডারের ড্রাফট (ইউজার কনফার্ম বাটনে জমা দেয়)
-  draft?: any;
-  draftState?: "pending" | "done" | "cancelled";
 }
 
 // সাইটের মূল ব্যবহার শেখানোর জন্য প্রাসঙ্গিক quick reply (আইকন + লেবেল)
@@ -54,15 +50,6 @@ const STYLE = {
   quickBtn:
     "flex:0 0 auto;scroll-snap-align:start;display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;white-space:nowrap;background:#F6FAF7;color:#14532D;border:1px solid #d7ecdc;border-radius:20px;padding:8px 13px;cursor:pointer;",
   quickIcon: "font-size:14px;line-height:1;",
-  draftRow: "display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;",
-  draftPrimary:
-    "background:#1F9254;color:#fff;border:none;border-radius:8px;padding:9px 14px;font-size:13px;font-weight:700;cursor:pointer;",
-  draftGhost:
-    "background:#fff;color:#14532D;border:1px solid #BFE6CC;border-radius:8px;padding:9px 14px;font-size:13px;font-weight:600;cursor:pointer;",
-  draftNote: "font-size:12px;color:#9aa0aa;margin-top:6px;",
-  startCaption: "font-size:12px;color:#5b6b60;margin-top:8px;",
-  startOrder:
-    "display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:4px;background:#FF6B35;color:#fff;border:none;border-radius:10px;padding:11px 14px;font-size:14px;font-weight:700;cursor:pointer;box-shadow:0 3px 10px rgba(255,107,53,0.28);",
 };
 
 
@@ -124,104 +111,6 @@ export function initChatWidget() {
       return { clean, label: match[1].trim(), href: match[2].trim() };
     }
 
-    // চ্যাটের শুরুর গ্রিটিংয়ের নিচে অর্ডারের কুইক-স্টার্ট বাটন
-    function renderStartOrderButton(row: HTMLElement) {
-      const caption = document.createElement("div");
-      caption.setAttribute("style", STYLE.startCaption);
-      caption.textContent = "কিছু আনাতে বা পাঠাতে চান?";
-      row.appendChild(caption);
-
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.setAttribute("style", STYLE.startOrder);
-      btn.textContent = "🛵 অর্ডার করুন";
-      btn.addEventListener("click", () => handleUserText("আমি একটা ডেলিভারি অর্ডার দিতে চাই"));
-      row.appendChild(btn);
-    }
-
-    async function getToken(): Promise<string> {
-      try {
-        const { data } = await supabase.auth.getSession();
-        return data?.session?.access_token || "";
-      } catch {
-        return "";
-      }
-    }
-
-    // অর্ডার ড্রাফটের কনফার্ম / বদলাব বাটন
-    function renderDraftActions(row: HTMLElement, msg: StoredMsg, index: number) {
-      if (!msg.draft) return;
-
-      if (msg.draftState !== "pending") {
-        const note = document.createElement("div");
-        note.setAttribute("style", STYLE.draftNote);
-        note.textContent = msg.draftState === "done" ? "অর্ডার জমা হয়েছে" : "এই ড্রাফট বাতিল করা হয়েছে";
-        row.appendChild(note);
-        return;
-      }
-
-      const wrap = document.createElement("div");
-      wrap.setAttribute("style", STYLE.draftRow);
-
-      const okBtn = document.createElement("button");
-      okBtn.type = "button";
-      okBtn.setAttribute("style", STYLE.draftPrimary);
-      okBtn.textContent = "✅ অর্ডার কনফার্ম করুন";
-
-      const editBtn = document.createElement("button");
-      editBtn.type = "button";
-      editBtn.setAttribute("style", STYLE.draftGhost);
-      editBtn.textContent = "✏️ বদলাতে চাই";
-
-      okBtn.addEventListener("click", async () => {
-        if (okBtn.disabled) return;
-        okBtn.disabled = true;
-        editBtn.disabled = true;
-        okBtn.textContent = "জমা হচ্ছে...";
-        try {
-          const token = await getToken();
-          const res = await fetch("/api/chat-order", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              ...(token ? { Authorization: `Bearer ${token}` } : {}),
-            },
-            body: JSON.stringify({ draft: msg.draft }),
-          });
-          const data = await res.json();
-          if (data?.ok) {
-            msg.draftState = "done";
-            store[index] = msg;
-            saveStore();
-            renderAll();
-            addMessage(data.message, "bot");
-          } else {
-            okBtn.disabled = false;
-            editBtn.disabled = false;
-            okBtn.textContent = "✅ অর্ডার কনফার্ম করুন";
-            addMessage(data?.message || "দুঃখিত, অর্ডারটি জমা দেওয়া যায়নি। আবার চেষ্টা করুন।", "bot");
-          }
-        } catch {
-          okBtn.disabled = false;
-          editBtn.disabled = false;
-          okBtn.textContent = "✅ অর্ডার কনফার্ম করুন";
-          addMessage("দুঃখিত, ইন্টারনেট সংযোগে সমস্যা হচ্ছে। আবার চেষ্টা করুন।", "bot");
-        }
-      });
-
-      editBtn.addEventListener("click", () => {
-        msg.draftState = "cancelled";
-        store[index] = msg;
-        saveStore();
-        renderAll();
-        addMessage("ঠিক আছে, কোন তথ্যটা বদলাতে চান বলুন।", "bot");
-      });
-
-      wrap.appendChild(okBtn);
-      wrap.appendChild(editBtn);
-      row.appendChild(wrap);
-    }
-
     function renderMessage(msg: StoredMsg, index: number) {
       const row = document.createElement("div");
       row.setAttribute("style", msg.sender === "user" ? STYLE.rowUser : STYLE.rowBot);
@@ -236,8 +125,6 @@ export function initChatWidget() {
         const { clean, label, href } = extractLink(msg.text);
         bubble.textContent = clean;
         row.appendChild(bubble);
-        renderDraftActions(row, msg, index);
-        if (index === 0 && msg.text === GREETING) renderStartOrderButton(row);
 
         if (label && href) {
           const card = document.createElement("a");
@@ -321,13 +208,12 @@ export function initChatWidget() {
       messages.scrollTop = messages.scrollHeight;
     }
 
-    function addMessage(text: string, sender: Sender, draft?: any) {
+    function addMessage(text: string, sender: Sender) {
       const msg: StoredMsg = {
         sender,
         text,
         time: Date.now(),
         feedback: null,
-        ...(draft ? { draft, draftState: "pending" as const } : {}),
       };
       store.push(msg);
       saveStore();
@@ -390,22 +276,16 @@ export function initChatWidget() {
       showTyping();
 
       try {
-        // লগইন থাকলে টোকেন পাঠানো হয় — সার্ভার যাচাই করে অর্ডার-সুবিধা চালু করে
-        const token = await getToken();
         const res = await fetch("/api/chat", {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ message: text, history: historyPayload }),
         });
         const data = await res.json();
         hideTyping();
         addMessage(
           data?.reply || "দুঃখিত, উত্তর দিতে সমস্যা হয়েছে। আবার চেষ্টা করুন।",
-          "bot",
-          data?.order_draft
+          "bot"
         );
       } catch (err) {
         hideTyping();

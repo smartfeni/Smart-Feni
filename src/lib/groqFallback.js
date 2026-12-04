@@ -4,7 +4,7 @@
 // env: GROQ_API_KEY (Vercel, PUBLIC_ ছাড়া)। না থাকলে এই ফাইল কিছুই করে না (groqEnabled() = false)।
 // ঐচ্ছিক env: GROQ_MODEL (ডিফল্ট openai/gpt-oss-120b; llama-3.3-70b-versatile ১৬ আগস্ট ২০২৬ বন্ধ হয়েছে) — মডেল বন্ধ হলে শুধু env বদলান।
 // প্রাইভেসি: রেসপন্সের বডি বা ইউজারের লেখা কখনো লগ হয় না; শুধু স্ট্যাটাস/কারণ ফেরত যায়।
-// নোট: এখানে টুল-কল নেই। অর্ডার-টুল (propose_manual_order) শুধু Gemini-তে চলে।
+// নোট: এখানে টুল-কল নেই।
 
 export const GROQ_MODEL = (import.meta.env.GROQ_MODEL || '').trim() || 'openai/gpt-oss-120b';
 
