@@ -87,7 +87,6 @@ const CSS = `
 .ci-acts { display:flex; gap:8px; }
 .ci-acts a { flex:1; min-height:48px; border-radius:14px; display:flex; align-items:center; justify-content:center; gap:8px; font-weight:700; font-size:14.5px; text-decoration:none; }
 .ci-call { background:#FF6B35; color:#fff; }
-.ci-see { background:#F1F4F8; color:#1B2A4A; }
 `;
 
 function injectStyle() {
@@ -571,13 +570,6 @@ export function mountClubInbox(root, ctx) {
       c.appendChild(h('i', 'fas fa-phone'));
       c.appendChild(document.createTextNode(' কল করুন'));
       acts.appendChild(c);
-    }
-    if (p && n.sender && n.sender.slug && n.source_post_id) {
-      const a = h('a', 'ci-see');
-      a.href = '/' + encodeURIComponent(n.sender.slug) + '/post/' + encodeURIComponent(n.source_post_id);
-      a.appendChild(h('i', 'fas fa-arrow-up-right-from-square'));
-      a.appendChild(document.createTextNode(' পোস্ট দেখুন'));
-      acts.appendChild(a);
     }
     if (acts.firstChild) box.appendChild(acts);
     openSheet({ title: 'আমন্ত্রণ', body: box });

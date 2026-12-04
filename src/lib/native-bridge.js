@@ -838,7 +838,11 @@ function handleNotificationTap(event) {
       const q = new URLSearchParams(url.search);
       if (notifId) q.set('pn', notifId);
       const qs = q.toString();
-      target = proPath(url.pathname) + (qs ? '?' + qs : '');
+      const pp = proPath(url.pathname);
+      // মেইন সাইটের পেজ হলে Pro-র নোটিফিকেশন পেজে (Pro থেকে মেইনে যাওয়া নয়)
+      target = (pp === '/pro' || pp.indexOf('/pro/') === 0)
+        ? pp + (qs ? '?' + qs : '')
+        : '/pro/notifications' + (notifId ? '?pn=' + encodeURIComponent(notifId) : '');
     } else if (notifId) {
       // action_url-এর নিজের query (?id=, ?tab=) রেখে notif যোগ (আগে মুছে যেত → /ride/trip id হারাত)
       const q = new URLSearchParams(url.search);

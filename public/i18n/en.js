@@ -4613,4 +4613,5 @@ window.SF_I18N_EN = {
 "স্পেশালিটির নাম (বাংলা)": "Specialty name (Bangla)",
 "স্পেশালিটির নাম দিন।": "Enter the specialty name.",
 "হ্যাঁ, সরান": "Yes, remove",
+"লোড হয়নি। একটু পরে আবার চেষ্টা করুন।": "Could not load. Please try again shortly.",
 };

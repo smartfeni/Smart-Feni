@@ -46,13 +46,16 @@ export function isProAlertNotif(row) {
   return PRO_ALERT_TEXT_RE.test(String(row.message || ''));
 }
 
-// নোটিফিকেশনের লিংক -> Pro অ্যাপের পেজ (শুধু নিজের সাইটের লিংক; নইলে null)
+// নোটিফিকেশনের লিংক -> Pro অ্যাপের পেজ (শুধু নিজের সাইটের /pro পেজ; মেইন সাইটের পেজ হলে null —
+// Pro থেকে মেইন সাইটে যাওয়া যাবে না)
 export function proUrlFor(actionUrl) {
   try {
     if (!actionUrl) return null;
     const u = new URL(actionUrl, window.location.origin);
     if (u.origin !== window.location.origin) return null;
-    return proPath(u.pathname) + u.search;
+    const p = proPath(u.pathname);
+    if (p !== '/pro' && p.indexOf('/pro/') !== 0) return null;
+    return p + u.search;
   } catch (_) {
     return null;
   }
