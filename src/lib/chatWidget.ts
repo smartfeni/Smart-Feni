@@ -1,11 +1,12 @@
 // ============================================================
-// স্মার্ট ফেনী সহকারী — AI চ্যাট উইজেটের মূল কোড (lazy)
-// ChatWidget.astro শুধু বাবল আর ফাঁকা কাঠামো দেখায়; এই ফাইল লোড হয় প্রথম ট্যাপে
+// স্মার্ট ফেনী হেল্প — AI চ্যাট উইজেটের মূল কোড (lazy)
+// ChatWidget.astro বাবল, প্যানেল আর শুরুর স্বাগত মেসেজ/বিষয় দেখায়; এই ফাইল লোড হয় প্রথম ট্যাপে
 // (বা ফোন ফাঁকা থাকলে কয়েক সেকেন্ড পরে)।
-// নতুন ডিজাইন (ডিসে ২০২৬): শুরুর স্ক্রিনে বিষয়ের টাইল; বটের উত্তরে হালকা ফরম্যাট
-// (**বোল্ড**, "- " তালিকা), লিংক কার্ড (সর্বোচ্চ ২), পরের প্রশ্নের চিপ, কপি ও 👍/👎।
+// ডিজাইন (ডিসে ২০২৬, bKash/Nagad হেল্প চ্যাটের ধাঁচে): সাদা/সবুজ বাবল, বটের উত্তরে হালকা ফরম্যাট
+// (**বোল্ড**, "- " তালিকা), লিংক বাবলের ভেতরে "... ›" সারি (সর্বোচ্চ ২), শেষ উত্তরের নিচে
+// পরের প্রশ্ন খাড়া বোতামে (সর্বোচ্চ ৩)।
 // সার্ভার (/api/chat) দেয়: { reply, links:[{label,href}], suggestions:[], error? }
-// অনুবাদ: বট/ইউজারের লেখা ও চিপে data-no-i18n; কপি/👍 ইত্যাদি UI লেখা en.js-এ।
+// অনুবাদ: বট/ইউজারের লেখা ও সাজেশনে data-no-i18n।
 // নিরাপত্তা: মডেল/ইউজারের লেখা সবসময় textContent দিয়ে বসে, innerHTML-এ নয়;
 //            লিংক শুধু সাইটের ভেতরের পাথ ("/..." কিন্তু "//" নয়)।
 // কথোপকথন ২৪ ঘণ্টা মনে থাকে (localStorage, না পেলে মেমরিতে)।
@@ -19,7 +20,6 @@ interface StoredMsg {
   time: number;
   links?: ChatLink[];
   suggestions?: string[];
-  feedback?: "up" | "down" | null;
   err?: boolean; // ব্যর্থ/সীমার উত্তর — AI-কে ইতিহাসে পাঠানো হয় না
 }
 
@@ -28,30 +28,8 @@ const KEEP_MS = 24 * 60 * 60 * 1000;
 const MAX_STORED = 60;
 const NET_ERROR = "দুঃখিত, ইন্টারনেট সংযোগে সমস্যা হচ্ছে। একটু পরে আবার চেষ্টা করুন।";
 const BAD_REPLY = "দুঃখিত, উত্তর দিতে সমস্যা হয়েছে। আবার চেষ্টা করুন।";
+const AVATAR = "/chat-avatar.png";
 
-// লিংক কার্ডের আইকন — পাথের শুরু দেখে
-const LINK_ICONS: [string, string][] = [
-  ["/services/blood", "fa-droplet"],
-  ["/services/doctor-directory", "fa-user-doctor"],
-  ["/market", "fa-bag-shopping"],
-  ["/online-shop", "fa-store"],
-  ["/my-orders", "fa-receipt"],
-  ["/ride", "fa-motorcycle"],
-  ["/my-local-rides", "fa-motorcycle"],
-  ["/kajer-hero", "fa-screwdriver-wrench"],
-  ["/clubs", "fa-people-group"],
-  ["/refer", "fa-gift"],
-  ["/profile", "fa-circle-user"],
-  ["/my-listings", "fa-list"],
-  ["/delete-account", "fa-user-xmark"],
-  ["/services/housing", "fa-house"],
-  ["/services/job", "fa-briefcase"],
-  ["/services/tuition", "fa-book-open"],
-  ["/services/car-rental", "fa-car"],
-  ["/become-", "fa-id-card"],
-  ["/about", "fa-circle-info"],
-];
-const iconFor = (href: string) => (LINK_ICONS.find(([p]) => href.startsWith(p)) || ["", "fa-arrow-up-right-from-square"])[1];
 const safeHref = (h: unknown) => typeof h === "string" && h.startsWith("/") && !h.startsWith("//") && h.length < 120;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
@@ -60,10 +38,30 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: 
   if (text != null) e.textContent = text;
   return e;
 }
-function icon(cls: string) {
-  const i = el("i", cls);
-  i.setAttribute("aria-hidden", "true");
-  return i;
+const SVG_NS = "http://www.w3.org/2000/svg";
+function chevron() {
+  const s = document.createElementNS(SVG_NS, "svg");
+  s.setAttribute("width", "14");
+  s.setAttribute("height", "14");
+  s.setAttribute("viewBox", "0 0 24 24");
+  s.setAttribute("fill", "none");
+  s.setAttribute("stroke", "currentColor");
+  s.setAttribute("stroke-width", "2.5");
+  s.setAttribute("aria-hidden", "true");
+  const p = document.createElementNS(SVG_NS, "path");
+  p.setAttribute("d", "m9 6 6 6-6 6");
+  s.appendChild(p);
+  return s;
+}
+function avatar() {
+  const a = el("span", "sfc-av");
+  const img = el("img");
+  img.src = AVATAR;
+  img.alt = "";
+  img.width = 26;
+  img.height = 26;
+  a.appendChild(img);
+  return a;
 }
 
 // "**বোল্ড**" → <strong>, বাকি সব textContent
@@ -75,7 +73,7 @@ function appendInline(parent: HTMLElement, line: string) {
   });
 }
 
-// হালকা ফরম্যাট: "- "/"• "/"* " লাইন → তালিকা, বাকি লাইন → অনুচ্ছেদ
+// হালকা ফরম্যাট: "- "/"• "/"* "/"১." লাইন → তালিকা, বাকি লাইন → অনুচ্ছেদ
 function renderRich(target: HTMLElement, text: string) {
   let ul: HTMLUListElement | null = null;
   let p: HTMLParagraphElement | null = null;
@@ -111,11 +109,10 @@ export function initChatWidget() {
   started = (() => {
     const toggle = document.getElementById("sf-chat-toggle")!;
     const panel = document.getElementById("sf-chat-panel")!;
-    const backdrop = document.getElementById("sf-chat-backdrop")!;
     const panelClose = document.getElementById("sf-chat-panel-close")!;
     const resetBtn = document.getElementById("sf-chat-reset")!;
     const body = document.getElementById("sf-chat-body")!;
-    const startScreen = document.getElementById("sf-chat-start")!;
+    const startOpts = document.getElementById("sf-chat-start")!;
     const messages = document.getElementById("sf-chat-messages")!;
     const form = document.getElementById("sf-chat-form") as HTMLFormElement;
     const input = document.getElementById("sf-chat-input") as HTMLInputElement;
@@ -154,108 +151,72 @@ export function initChatWidget() {
     }
 
     const scrollEnd = () => { body.scrollTop = body.scrollHeight; };
-    const lastBotIndex = () => { for (let i = store.length - 1; i >= 0; i--) if (store[i].sender === "bot") return i; return -1; };
 
-    function renderBot(msg: StoredMsg, index: number, isLast: boolean) {
-      const wrap = el("div", "sfc-bot");
-      const row = el("div", "sfc-bwrap");
-      row.appendChild(el("div", "sfc-mini", "স"));
-      const bb = el("div", "sfc-bb" + (msg.err ? " err" : ""));
-      bb.setAttribute("data-no-i18n", "");
-      renderRich(bb, msg.text);
+    function renderBot(msg: StoredMsg, isLast: boolean) {
+      const row = el("div", "sfc-row");
+      row.appendChild(avatar());
+      const bw = el("div", "sfc-bw");
+      const b = el("div", "sfc-b" + (msg.err ? " err" : ""));
+      b.setAttribute("data-no-i18n", "");
+      renderRich(b, msg.text);
       (msg.links || []).filter((l) => l && safeHref(l.href) && l.label).slice(0, 2).forEach((l) => {
         const a = el("a", "sfc-lk");
         a.href = l.href;
-        const li = el("span", "sfc-li");
-        li.appendChild(icon(`fas ${iconFor(l.href)}`));
-        a.appendChild(li);
         a.appendChild(el("span", "", l.label));
-        a.appendChild(icon("fas fa-arrow-right sfc-arr"));
-        bb.appendChild(a);
+        a.appendChild(chevron());
+        b.appendChild(a);
       });
-      row.appendChild(bb);
-      wrap.appendChild(row);
-
-      const acts = el("div", "sfc-acts");
-      if (!msg.err) {
-        const copy = el("button", "sfc-act");
-        copy.type = "button";
-        copy.setAttribute("aria-label", "উত্তর কপি করুন");
-        copy.appendChild(icon("far fa-copy"));
-        copy.appendChild(el("span", "", "কপি"));
-        copy.addEventListener("click", async () => {
-          const text = [msg.text, ...(msg.links || []).map((l) => `${l.label}: ${location.origin}${l.href}`)].join("\n");
-          try {
-            await navigator.clipboard.writeText(text);
-            (window as any).showToast?.("কপি হয়েছে");
-          } catch {
-            (window as any).showToast?.("কপি করা যায়নি", "error");
-          }
-        });
-        acts.appendChild(copy);
-
-        const mk = (kind: "up" | "down") => {
-          const b = el("button", "sfc-act");
-          b.type = "button";
-          b.setAttribute("aria-label", kind === "up" ? "উত্তরটা কাজে লেগেছে" : "উত্তরটা কাজে লাগেনি");
-          b.appendChild(icon(`${msg.feedback === kind ? "fas" : "far"} fa-thumbs-${kind}`));
-          if (msg.feedback === kind) b.classList.add(`on-${kind}`);
-          b.disabled = !!msg.feedback;
-          b.setAttribute("aria-pressed", String(msg.feedback === kind));
-          b.addEventListener("click", () => {
-            if (msg.feedback) return;
-            msg.feedback = kind;
-            store[index] = msg;
-            saveStore();
-            renderAll();
-          });
-          return b;
-        };
-        acts.appendChild(mk("up"));
-        acts.appendChild(mk("down"));
-      }
-      acts.appendChild(el("span", "sfc-time", formatTime(msg.time)));
-      wrap.appendChild(acts);
+      bw.appendChild(b);
+      bw.appendChild(el("span", "sfc-t", formatTime(msg.time)));
+      row.appendChild(bw);
+      messages.appendChild(row);
 
       if (isLast && msg.suggestions && msg.suggestions.length) {
-        const sug = el("div", "sfc-sug");
-        sug.setAttribute("data-no-i18n", "");
+        const opts = el("div", "sfc-opts");
+        opts.setAttribute("data-no-i18n", "");
         msg.suggestions.slice(0, 3).forEach((q) => {
-          const c = el("button", "sfc-chip", q);
-          c.type = "button";
-          c.disabled = isSending;
-          c.addEventListener("click", () => handleUserText(q));
-          sug.appendChild(c);
+          const o = el("button", "sfc-op");
+          o.type = "button";
+          o.disabled = isSending;
+          o.appendChild(el("span", "", q));
+          o.appendChild(chevron());
+          o.addEventListener("click", () => handleUserText(q));
+          opts.appendChild(o);
         });
-        wrap.appendChild(sug);
+        messages.appendChild(opts);
       }
-      messages.appendChild(wrap);
     }
 
     function renderAll() {
       messages.textContent = "";
-      startScreen.hidden = store.length > 0;
-      const last = lastBotIndex();
+      startOpts.hidden = store.length > 0;
+      const lastIdx = store.length - 1;
       store.forEach((m, i) => {
         if (m.sender === "user") {
-          const u = el("div", "sfc-u", m.text);
-          u.setAttribute("data-no-i18n", "");
+          const u = el("div", "sfc-u");
+          const b = el("div", "sfc-b", m.text);
+          b.setAttribute("data-no-i18n", "");
+          u.appendChild(b);
+          u.appendChild(el("span", "sfc-t", formatTime(m.time)));
           messages.appendChild(u);
         } else {
-          renderBot(m, i, i === last && i === store.length - 1);
+          renderBot(m, i === lastIdx);
         }
       });
       if (isSending) {
-        const t = el("div", "sfc-typing");
+        const row = el("div", "sfc-row");
+        row.appendChild(avatar());
+        const t = el("div", "sfc-b sfc-typing");
         t.setAttribute("aria-label", "উত্তর লেখা হচ্ছে");
         for (let i = 0; i < 3; i++) t.appendChild(el("i"));
-        messages.appendChild(t);
+        row.appendChild(t);
+        messages.appendChild(row);
       }
       scrollEnd();
     }
 
     function push(msg: Omit<StoredMsg, "time">) {
-      store.push({ ...msg, time: Date.now(), feedback: null });
+      store.push({ ...msg, time: Date.now() });
       saveStore();
     }
 
@@ -263,7 +224,7 @@ export function initChatWidget() {
       isSending = next;
       input.disabled = next;
       submitBtn.disabled = next;
-      startScreen.querySelectorAll("button").forEach((b) => { (b as HTMLButtonElement).disabled = next; });
+      startOpts.querySelectorAll("button").forEach((b) => { (b as HTMLButtonElement).disabled = next; });
       renderAll();
     }
 
@@ -271,22 +232,22 @@ export function initChatWidget() {
       if (e.key === "Escape" && opened) setOpen(false);
     }
 
+    const bigScreen = () => window.matchMedia("(min-width: 641px)").matches;
+
     function setOpen(next: boolean) {
       if (opened === next) return;
       opened = next;
       panel.hidden = !next;
       panel.classList.toggle("sf-open", next); // native-bridge ব্যাক বাটন এই ক্লাস দেখে
-      backdrop.hidden = !next;
       toggle.setAttribute("aria-expanded", String(next));
-      document.body.classList.toggle("sf-chat-open", next);
+      toggle.setAttribute("aria-label", next ? "চ্যাট বন্ধ করুন" : "সাহায্য চ্যাট খুলুন");
       if (next) {
         renderAll();
         document.addEventListener("keydown", onKey);
         // মোবাইলে কিবোর্ড আপনা-আপনি না ওঠে, তাই শুধু বড় স্ক্রিনে ফোকাস
-        if (window.matchMedia("(min-width: 641px)").matches) input.focus();
+        if (bigScreen()) input.focus();
       } else {
         document.removeEventListener("keydown", onKey);
-        toggle.focus();
       }
     }
 
@@ -333,17 +294,16 @@ export function initChatWidget() {
         push({ sender: "bot", text: NET_ERROR, err: true });
       } finally {
         setSending(false);
-        if (window.matchMedia("(min-width: 641px)").matches) input.focus();
+        if (bigScreen()) input.focus();
       }
     }
 
-    startScreen.querySelectorAll<HTMLButtonElement>("button[data-q]").forEach((b) => {
+    startOpts.querySelectorAll<HTMLButtonElement>("button[data-q]").forEach((b) => {
       b.addEventListener("click", () => handleUserText(b.dataset.q || ""));
     });
 
     toggle.addEventListener("click", () => setOpen(!opened));
     panelClose.addEventListener("click", () => setOpen(false));
-    backdrop.addEventListener("click", () => setOpen(false));
     resetBtn.addEventListener("click", () => {
       if (isSending) return;
       resetChat();
@@ -357,7 +317,7 @@ export function initChatWidget() {
       handleUserText(text);
     });
 
-    // হোম পেজ থেকে অন্য পেজে লিংক কার্ডে গেলে প্যানেল বন্ধ
+    // লিংকে গেলে প্যানেল বন্ধ
     messages.addEventListener("click", (e) => {
       if ((e.target as HTMLElement).closest("a.sfc-lk")) setOpen(false);
     });

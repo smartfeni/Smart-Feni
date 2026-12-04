@@ -4645,4 +4645,13 @@ window.SF_I18N_EN = {
 "এটা শুধু অনুরোধ, সিরিয়াল কনফার্ম নয়। ক্লিনিক প্রতিনিধি বা স্মার্ট ফেনী টিম সিরিয়াল নিয়ে আপনাকে কল করে নম্বর জানাবেন।": "This is only a request, not a confirmed serial. The clinic representative or the Smart Feni team will call you with the serial number.",
 "{}-এর জন্য আপনার অনুরোধ পাঠানো হয়েছে। ক্লিনিক প্রতিনিধি বা স্মার্ট ফেনী টিম সিরিয়াল নিয়ে আপনাকে কল করে নম্বর জানাবেন।": "{} — your request was sent. The clinic representative or the Smart Feni team will call you with your serial number.",
 "-এর জন্য আপনার অনুরোধ পাঠানো হয়েছে। ক্লিনিক প্রতিনিধি বা স্মার্ট ফেনী টিম সিরিয়াল নিয়ে আপনাকে কল করে নম্বর জানাবেন।": " — your request was sent. The clinic representative or the Smart Feni team will call you with your serial number.",
+/* চ্যাটবট (bKash-ধাঁচ, সবুজ) */
+"স্মার্ট ফেনী হেল্প": "Smart Feni Help",
+"সাধারণত কয়েক সেকেন্ডে উত্তর": "Usually replies in a few seconds",
+"আজ · AI সহকারী, উত্তর ভুল হতে পারে · জরুরি হলে ৯৯৯": "Today · AI assistant, answers can be wrong · Emergency: call 999",
+"আসসালামু আলাইকুম। স্মার্ট ফেনী হেল্পে স্বাগতম।": "Assalamu Alaikum. Welcome to Smart Feni Help.",
+"নিচের বিষয় থেকে বেছে নিন অথবা আপনার প্রশ্ন লিখুন।": "Pick a topic below or type your question.",
+"রক্ত খুঁজুন / ডোনার হোন": "Find blood / Become a donor",
+"ডাক্তার ও সিরিয়াল": "Doctors & serials",
+"এখানে লিখুন…": "Type here…",
 };
