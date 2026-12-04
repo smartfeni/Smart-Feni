@@ -1,7 +1,11 @@
 ---
 // ============================================================
-// /console/blood-requests — ব্লাড রিকোয়েস্ট (নতুন অ্যাপ, ধাপ ১৩)
-// পুরনো /admin/blood-requests থেকে তৈরি; একই টেবিল/RPC/API, DB বদল নেই। অনুমতি পুরনো পেজের একই।
+// /console/blood-requests — ব্লাড রিকোয়েস্ট (কনসোল)
+// তালিকা: RPC admin_blood_requests(p_from, p_to) — প্রতি রিকোয়েস্টে নোটিফাই/দেখা/স্কিপ/সাড়া/ডোনার লিস্টের সংখ্যা।
+// বিস্তারিত শিট: RPC admin_blood_request_detail(p_id) — রিকোয়েস্টকারীকে দেওয়া ডোনার লিস্ট (২০ জন,
+// প্রত্যেকের দেখা/স্কিপ/সাড়া), যারা নোটিফিকেশন দেখেছে, যারা স্কিপ করেছে, উপজেলা অনুযায়ী নোটিফিকেশন।
+// ফিল্টার: স্ট্যাটাস, ব্লাড গ্রুপ, উপজেলা, সাড়া, লিস্ট, নাম/ফোন সার্চ, তারিখ (ক্যালেন্ডার)।
+// অনুমতি: /admin/blood-requests (blood.view)। ইউজারের লেখা সব textContent দিয়ে বসে।
 // ============================================================
 export const prerender = false;
 
@@ -9,60 +13,146 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
 ---
 
 <ConsoleShell title="ব্লাড রিকোয়েস্ট" active="menu">
-  <div class="vw-page">
+  <div class="br-page">
     <div class="container">
 
       <div id="cxDeny" class="cx-deny" hidden>এই পেজ দেখার অনুমতি নেই।</div>
 
       <div id="adminGuardedContent" hidden>
-        <h1 class="vw-h1">🩸 ব্লাড রিকোয়েস্ট</h1>
-        <p class="vw-sub" id="vwSub">লোড হচ্ছে...</p>
+        <h1 class="br-h1">ব্লাড রিকোয়েস্ট</h1>
+        <p class="br-sub" id="brSub">লোড হচ্ছে…</p>
 
-        <button type="button" class="vw-calbtn" id="vwCalToggle">📅 ক্যালেন্ডার (দিন বাছুন)</button>
-        <div id="vwCal" style="display:none;"></div>
+        <div class="br-kpis" id="brKpis"></div>
+        <div class="br-funnel" id="brFunnel"></div>
 
-        <div class="vw-tabs" id="vwTabs"></div>
-        <div class="vw-chips" id="vwChips"></div>
-        <div id="vwList"></div>
+        <div class="br-search">
+          <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
+          <input type="search" id="brSearch" placeholder="নাম বা ফোন নম্বর" autocomplete="off" />
+        </div>
+
+        <div class="br-chips" id="brStatus" role="tablist"></div>
+
+        <div class="br-filters">
+          <select id="brGroup" aria-label="ব্লাড গ্রুপ"><option value="">সব গ্রুপ</option></select>
+          <select id="brUpz" aria-label="উপজেলা"><option value="">সব উপজেলা</option></select>
+          <select id="brResp" aria-label="সাড়া">
+            <option value="">সাড়া: সব</option>
+            <option value="yes">সাড়া পেয়েছে</option>
+            <option value="no">সাড়া পায়নি</option>
+          </select>
+          <select id="brList" aria-label="ডোনার লিস্ট">
+            <option value="">লিস্ট: সব</option>
+            <option value="yes">লিস্ট দেওয়া হয়েছে</option>
+            <option value="no">লিস্ট দেওয়া হয়নি</option>
+          </select>
+        </div>
+
+        <button type="button" class="br-calbtn" id="brCalToggle" aria-expanded="false"></button>
+        <div id="brCal" hidden></div>
+
+        <div id="brList0"></div>
       </div>
 
     </div>
   </div>
 
+  <div class="br-sheet" id="brSheet" hidden>
+    <div class="br-sheet-bg" data-close></div>
+    <div class="br-panel" role="dialog" aria-modal="true" aria-labelledby="brSheetTitle">
+      <div class="br-grip"></div>
+      <div class="br-sheet-head">
+        <b id="brSheetTitle">বিস্তারিত</b>
+        <button type="button" class="br-x" data-close aria-label="বন্ধ"><i class="fas fa-xmark"></i></button>
+      </div>
+      <div class="br-sheet-body" id="brSheetBody"></div>
+    </div>
+  </div>
+
   <style is:global>
-    #adminGuardedContent[hidden], .cx-deny[hidden] { display: none !important; }
+    #adminGuardedContent[hidden], .cx-deny[hidden], .br-sheet[hidden], #brCal[hidden], .br-fold-body[hidden] { display: none !important; }
     .cx-deny { padding: 40px 16px; text-align: center; color: #64748B; font-weight: 600; }
-    .vw-page { min-height: 60vh; padding: 14px 0 40px; font-family: "Hind Siliguri", system-ui, sans-serif; color: #1B2A4A; }
-    .vw-loading { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 120px 0; color: #5A6E85; font-weight: 600; }
-    .vw-spin { width: 36px; height: 36px; border: 3px solid #E5EAF0; border-top-color: #FF6B35; border-radius: 50%; animation: vwspin .8s linear infinite; }
-    @keyframes vwspin { to { transform: rotate(360deg); } }
-    .vw-back { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: #5A6E85; text-decoration: none; font-weight: 600; font-size: .9rem; }
-    .vw-h1 { font-size: 1.5rem; font-weight: 700; margin: 4px 0 2px; }
-    .vw-sub { font-size: .85rem; color: #64748B; font-weight: 600; margin: 0 0 12px; }
-    .vw-calbtn { width: 100%; min-height: 48px; border: 0; border-radius: 16px; background: #fff; box-shadow: 0 2px 12px rgba(27,42,74,.08); color: #1B2A4A; font-weight: 700; font-size: .95rem; font-family: inherit; cursor: pointer; margin-bottom: 12px; }
-    .vw-tabs { display: flex; gap: 8px; margin: 4px 0 14px; overflow-x: auto; }
-    .vw-tab { flex: 1 0 auto; min-height: 44px; padding: 0 14px; border: 0; border-radius: 14px; background: #fff; box-shadow: 0 1px 6px rgba(27,42,74,.08); color: #5A6E85; font-weight: 700; font-size: .9rem; font-family: inherit; cursor: pointer; white-space: nowrap; }
-    .vw-tab.on { background: #1B2A4A; color: #fff; }
-    .vw-chips { display: flex; gap: 8px; margin: -4px 0 14px; overflow-x: auto; }
-    .vw-chip { flex: none; min-height: 44px; padding: 0 14px; border: 1.5px solid #E5EAF0; border-radius: 22px; background: #fff; color: #5A6E85; font-weight: 700; font-size: .85rem; font-family: inherit; cursor: pointer; white-space: nowrap; }
-    .vw-chip.on { border-color: #FF6B35; background: #FFF0E8; color: #FF6B35; }
-    .vw-empty { text-align: center; color: #64748B; font-weight: 600; padding: 48px 0; }
-    .vw-card { background: #fff; border-radius: 20px; box-shadow: 0 2px 12px rgba(27,42,74,.08); padding: 14px; margin-bottom: 12px; }
-    .vw-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-    .vw-grp { min-width: 48px; height: 48px; border-radius: 14px; background: #FDECEC; color: #D14343; font-weight: 800; font-size: 1.15rem; display: flex; align-items: center; justify-content: center; flex: none; }
-    .vw-main { flex: 1; min-width: 0; }
-    .vw-name { font-weight: 700; font-size: .98rem; }
-    .vw-meta { font-size: .8rem; color: #5A6E85; font-weight: 600; margin-top: 2px; }
-    .vw-badge { font-size: .72rem; font-weight: 800; padding: 4px 10px; border-radius: 20px; flex: none; }
-    .vw-badge.active { background: #FFF0E8; color: #FF6B35; }
-    .vw-badge.fulfilled { background: #E7F7EE; color: #16A34A; }
-    .vw-badge.expired { background: #EEF1F6; color: #64748B; }
-    .vw-det { margin-top: 10px; font-size: .88rem; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
-    .vw-tel { color: #FF6B35; font-weight: 700; text-decoration: none; }
-    .vw-resp { margin-top: 10px; border-top: 1px solid #EEF1F6; padding-top: 8px; }
-    .vw-resp summary { min-height: 44px; display: flex; align-items: center; font-weight: 700; font-size: .88rem; cursor: pointer; }
-    .vw-ri { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; font-size: .85rem; }
-    .vw-ri small { color: #64748B; font-weight: 600; display: block; }
+    .br-page { min-height: 60vh; padding: 14px 0 40px; color: #1B2A4A; }
+    .br-h1 { font-size: 1.5rem; font-weight: 700; margin: 4px 0 2px; }
+    .br-sub { font-size: .85rem; color: #64748B; font-weight: 600; margin: 0 0 12px; }
+
+    .br-kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+    .br-kpi { background: #fff; border-radius: 16px; padding: 12px 14px; box-shadow: 0 2px 12px rgba(27,42,74,.07); }
+    .br-kpi b { display: block; font-size: 1.45rem; font-weight: 800; line-height: 1.15; }
+    .br-kpi span { font-size: .76rem; color: #5A6E85; font-weight: 700; }
+    .br-kpi.hot b { color: #D14343; }
+    .br-kpi.ok b { color: #16A34A; }
+    @media (min-width: 640px) { .br-kpis { grid-template-columns: repeat(4, 1fr); } }
+
+    .br-funnel { background: #fff; border-radius: 16px; padding: 0; box-shadow: 0 2px 12px rgba(27,42,74,.07); margin-bottom: 12px; }
+    .br-funnel h2 { font-size: .85rem; font-weight: 800; margin: 0 0 8px; }
+    .br-fn-row { display: grid; grid-template-columns: 96px 1fr 52px; align-items: center; gap: 8px; min-height: 28px; font-size: .8rem; font-weight: 700; color: #5A6E85; }
+    .br-fn-bar { height: 10px; border-radius: 6px; background: #F1F4F9; overflow: hidden; }
+    .br-fn-bar i { display: block; height: 100%; border-radius: 6px; background: #FF6B35; }
+    .br-fn-row:nth-child(3) .br-fn-bar i { background: #F59E0B; }
+    .br-fn-row:nth-child(4) .br-fn-bar i { background: #94A3B8; }
+    .br-fn-row:nth-child(5) .br-fn-bar i { background: #16A34A; }
+    .br-fn-row b { text-align: right; color: #1B2A4A; }
+
+    .br-search { position: relative; margin-bottom: 10px; }
+    .br-search i { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: #8FA0BC; }
+    .br-search input { width: 100%; box-sizing: border-box; min-height: 48px; padding: 0 14px 0 40px; border: 1.5px solid #E5EAF0; border-radius: 14px; font: inherit; font-size: .95rem; background: #fff; color: #1B2A4A; }
+    .br-search input:focus { outline: none; border-color: #FF6B35; }
+
+    .br-chips { display: flex; gap: 8px; overflow-x: auto; margin-bottom: 10px; padding-bottom: 2px; }
+    .br-chip { flex: none; min-height: 44px; padding: 0 14px; border: 0; border-radius: 22px; background: #fff; box-shadow: 0 1px 6px rgba(27,42,74,.08); color: #5A6E85; font: inherit; font-weight: 700; font-size: .86rem; cursor: pointer; white-space: nowrap; }
+    .br-chip.on { background: #1B2A4A; color: #fff; }
+
+    .br-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+    .br-filters select { min-height: 44px; padding: 0 10px; border: 1.5px solid #E5EAF0; border-radius: 12px; background: #fff; font: inherit; font-size: .85rem; font-weight: 600; color: #1B2A4A; }
+    .br-filters select.on { border-color: #FF6B35; background: #FFF6F1; }
+    @media (min-width: 640px) { .br-filters { grid-template-columns: repeat(4, 1fr); } }
+
+    .br-calbtn { width: 100%; min-height: 46px; border: 0; border-radius: 14px; background: #fff; box-shadow: 0 1px 6px rgba(27,42,74,.08); color: #1B2A4A; font: inherit; font-weight: 700; font-size: .9rem; cursor: pointer; margin-bottom: 12px; }
+
+    .br-empty { text-align: center; color: #64748B; font-weight: 600; padding: 40px 0; }
+    .br-card { width: 100%; text-align: left; display: block; background: #fff; border: 0; border-radius: 18px; box-shadow: 0 2px 12px rgba(27,42,74,.07); padding: 12px 14px; margin-bottom: 10px; font: inherit; color: inherit; cursor: pointer; }
+    .br-card:active { transform: scale(.995); }
+    .br-top { display: flex; align-items: center; gap: 10px; }
+    .br-grp { min-width: 46px; height: 46px; border-radius: 14px; background: #FDECEC; color: #D14343; font-weight: 800; font-size: 1.05rem; display: flex; align-items: center; justify-content: center; flex: none; }
+    .br-main { flex: 1; min-width: 0; }
+    .br-name { font-weight: 700; font-size: .96rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .br-meta { font-size: .78rem; color: #5A6E85; font-weight: 600; margin-top: 2px; }
+    .br-badge { font-size: .72rem; font-weight: 800; padding: 4px 10px; border-radius: 20px; flex: none; }
+    .br-badge.active { background: #FFF0E8; color: #C2410C; }
+    .br-badge.fulfilled { background: #E7F7EE; color: #15803D; }
+    .br-badge.expired { background: #EEF1F6; color: #64748B; }
+    .br-stats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .br-st { display: inline-flex; align-items: center; gap: 5px; font-size: .74rem; font-weight: 700; color: #5A6E85; background: #F4F7FC; border-radius: 20px; padding: 4px 9px; }
+    .br-st.good { background: #E7F7EE; color: #15803D; }
+    .br-st.warn { background: #FDECEC; color: #B42318; }
+    .br-st i { font-size: .7rem; }
+
+    .br-sheet { position: fixed; inset: 0; z-index: 1200; }
+    .br-sheet-bg { position: absolute; inset: 0; background: rgba(15,23,42,.45); }
+    .br-panel { position: absolute; left: 0; right: 0; bottom: 0; max-height: 92vh; display: flex; flex-direction: column; background: #FFF4EC; border-radius: 24px 24px 0 0; max-width: 640px; margin: 0 auto; }
+    .br-grip { width: 44px; height: 5px; border-radius: 3px; background: #D5DCE8; margin: 10px auto 0; }
+    .br-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 16px; }
+    .br-sheet-head b { font-size: 1.05rem; }
+    .br-x { width: 44px; height: 44px; border-radius: 22px; border: 0; background: #fff; color: #1B2A4A; cursor: pointer; }
+    .br-sheet-body { overflow-y: auto; padding: 0 16px 24px; }
+    .br-box { background: #fff; border-radius: 16px; padding: 12px 14px; margin-bottom: 10px; box-shadow: 0 1px 6px rgba(27,42,74,.06); }
+    .br-box h3 { font-size: .9rem; font-weight: 800; margin: 0 0 6px; }
+    .br-det { font-size: .88rem; line-height: 1.55; white-space: pre-wrap; word-break: break-word; margin-top: 8px; }
+    .br-tel { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; border-radius: 12px; background: #FFF0E8; color: #C2410C; font-weight: 800; text-decoration: none; font-size: .85rem; flex: none; }
+    .br-p { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid #F1F4F9; }
+    .br-p:first-of-type { border-top: 0; }
+    .br-p-main { flex: 1; min-width: 0; }
+    .br-p-name { font-weight: 700; font-size: .88rem; }
+    .br-p-sub { font-size: .74rem; color: #5A6E85; font-weight: 600; display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; align-items: center; }
+    .br-pos { width: 26px; height: 26px; border-radius: 13px; background: #F1F4F9; font-size: .72rem; font-weight: 800; display: flex; align-items: center; justify-content: center; flex: none; color: #5A6E85; }
+    .br-fold { padding: 0; }
+    .br-fold-head { width: 100%; min-height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 14px; border: 0; background: none; font: inherit; font-weight: 800; font-size: .9rem; color: #1B2A4A; cursor: pointer; text-align: left; }
+    .br-fold-head span { flex: 1; }
+    .br-fold-head em { font-style: normal; white-space: nowrap; font-size: .74rem; color: #5A6E85; background: #F4F7FC; border-radius: 20px; padding: 3px 10px; }
+    .br-fold-head i { color: #8FA0BC; transition: transform .2s; }
+    .br-fold-head[aria-expanded="true"] i { transform: rotate(180deg); }
+    .br-fold-body { padding: 0 14px 12px; }
+    .br-note { font-size: .74rem; color: #64748B; font-weight: 600; margin: 4px 0 0; line-height: 1.5; }
   </style>
 
   <script>
@@ -72,17 +162,20 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
 
     const $ = (id) => document.getElementById(id);
     const bn = (v) => String(v).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)]);
-    const TABS = [
+    const STATUS = [
+      { k: '', l: 'সব' },
       { k: 'active', l: 'চলমান' },
       { k: 'fulfilled', l: 'সম্পন্ন' },
       { k: 'expired', l: 'মেয়াদোত্তীর্ণ' },
     ];
     const STATUS_LABEL = { active: 'চলমান', fulfilled: 'সম্পন্ন', expired: 'মেয়াদোত্তীর্ণ' };
+    const GROUPS = ['A+', 'A-', 'B+', 'B-', 'O+', 'O-', 'AB+', 'AB-'];
 
-    const state = { from: '', to: '', tab: 'active', resp: 'all', rows: [] };
+    const state = { from: '', to: '', status: 'active', q: '', group: '', upz: '', resp: '', list: '', rows: [] };
     let cal = null;
     let listToken = 0;
     let monthToken = 0;
+    let funnelOpen = false;
 
     function el(tag, cls, text) {
       const e = document.createElement(tag);
@@ -90,18 +183,35 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       if (text != null) e.textContent = text;
       return e;
     }
+    const n0 = (v) => Number(v) || 0;
+    const respN = (r) => (Array.isArray(r.responses) ? r.responses.length : 0);
+    const loader = (box) => { box.replaceChildren(); if (window.SFLoader) box.insertAdjacentHTML('beforeend', window.SFLoader.block('লোড হচ্ছে…')); };
 
     function fmtTime(iso) {
       if (!iso) return '';
-      return bn(new Date(iso).toLocaleString('en-GB', {
-        timeZone: 'Asia/Dhaka', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true,
-      }));
+      return bn(new Date(iso).toLocaleString('en-GB', { timeZone: 'Asia/Dhaka', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true }));
     }
-
+    function ago(iso) {
+      const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+      if (m < 60) return bn(m) + ' মিনিট আগে';
+      const h = Math.round(m / 60);
+      if (h < 24) return bn(h) + ' ঘণ্টা আগে';
+      return bn(Math.round(h / 24)) + ' দিন আগে';
+    }
     function telLink(phone) {
-      const a = el('a', 'vw-tel', bn(phone || ''));
-      a.href = 'tel:' + String(phone || '').replace(/[^\d+]/g, '');
+      const clean = String(phone || '').replace(/[^\d+]/g, '');
+      if (!clean) return el('span', 'br-p-sub', 'নম্বর নেই');
+      const a = el('a', 'br-tel');
+      a.href = 'tel:' + clean;
+      a.appendChild(el('i', 'fas fa-phone'));
+      a.appendChild(document.createTextNode(bn(clean)));
       return a;
+    }
+    function stat(icon, text, cls) {
+      const s = el('span', 'br-st' + (cls ? ' ' + cls : ''));
+      s.appendChild(el('i', 'fas ' + icon));
+      s.appendChild(document.createTextNode(text));
+      return s;
     }
 
     function currentRange() {
@@ -109,117 +219,185 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       const t = todayKey();
       return dhakaRangeIso(addDaysKey(t, -29), t);
     }
-
     function rangeLabel() {
       if (!state.from) return 'শেষ ৩০ দিন';
       return state.from === state.to ? labelKey(state.from) : labelKey(state.from) + ' – ' + labelKey(state.to);
     }
-
-    function paintToggle() {
-      const open = $('vwCal').style.display !== 'none';
-      $('vwCalToggle').textContent = open
-        ? '▲ ক্যালেন্ডার ভাঁজ করুন'
-        : '📅 ক্যালেন্ডার' + (state.from ? ' · ' + rangeLabel() : ' (দিন বাছুন)');
+    function paintCalBtn() {
+      const open = !$('brCal').hidden;
+      $('brCalToggle').setAttribute('aria-expanded', String(open));
+      $('brCalToggle').textContent = open ? '▲ ক্যালেন্ডার ভাঁজ করুন' : '📅 তারিখ: ' + rangeLabel();
     }
 
-    function renderTabs() {
-      const box = $('vwTabs');
-      box.replaceChildren();
-      TABS.forEach((t) => {
-        const n = state.rows.filter((r) => r.status === t.k).length;
-        const b = el('button', 'vw-tab' + (state.tab === t.k ? ' on' : ''), t.l + ' (' + bn(n) + ')');
-        b.type = 'button';
-        b.addEventListener('click', () => { state.tab = t.k; renderTabs(); renderList(); });
-        box.appendChild(b);
+    // স্ট্যাটাস ছাড়া বাকি ফিল্টার
+    function baseRows() {
+      const q = state.q.trim().toLowerCase();
+      const qd = q.replace(/[^\d]/g, '');
+      return state.rows.filter((r) => {
+        if (state.group && r.blood_group !== state.group) return false;
+        if (state.upz && (r.upazila || '') !== state.upz) return false;
+        if (state.resp === 'yes' && !respN(r)) return false;
+        if (state.resp === 'no' && respN(r)) return false;
+        if (state.list === 'yes' && !n0(r.list_count)) return false;
+        if (state.list === 'no' && n0(r.list_count)) return false;
+        if (q) {
+          const name = String(r.requester_name || '').toLowerCase();
+          const phone = String(r.requester_phone || '').replace(/[^\d]/g, '');
+          if (!name.includes(q) && !(qd && phone.includes(qd))) return false;
+        }
+        return true;
       });
     }
 
-    const hasResp = (r) => Array.isArray(r.responses) && r.responses.length > 0;
-
-    function renderChips(tabRows) {
-      const box = $('vwChips');
+    function renderKpis(rows) {
+      const box = $('brKpis');
       box.replaceChildren();
-      const withN = tabRows.filter(hasResp).length;
-      const defs = [
-        { k: 'all', l: 'সব', n: tabRows.length },
-        { k: 'yes', l: 'সাড়া পেয়েছে', n: withN },
-        { k: 'no', l: 'সাড়া পায়নি', n: tabRows.length - withN },
+      const active = rows.filter((r) => r.status === 'active').length;
+      const withResp = rows.filter((r) => respN(r) > 0).length;
+      const noRespActive = rows.filter((r) => r.status === 'active' && !respN(r)).length;
+      const pct = rows.length ? Math.round((100 * withResp) / rows.length) : 0;
+      [
+        [bn(rows.length), 'মোট রিকোয়েস্ট', ''],
+        [bn(active), 'চলমান', ''],
+        [bn(noRespActive), 'চলমান, সাড়া নেই', noRespActive ? 'hot' : ''],
+        [bn(pct) + '%', 'সাড়া পেয়েছে', 'ok'],
+      ].forEach(([v, l, c]) => {
+        const k = el('div', 'br-kpi' + (c ? ' ' + c : ''));
+        k.appendChild(el('b', '', v));
+        k.appendChild(el('span', '', l));
+        box.appendChild(k);
+      });
+    }
+
+    function renderFunnel(rows) {
+      const box = $('brFunnel');
+      box.replaceChildren();
+      const sum = (k) => rows.reduce((a, r) => a + n0(r[k]), 0);
+      const notified = sum('notified');
+      const steps = [
+        ['নোটিফিকেশন', notified],
+        ['দেখেছে', sum('seen')],
+        ['স্কিপ করেছে', sum('skips')],
+        ['সাড়া দিয়েছে', rows.reduce((a, r) => a + respN(r), 0)],
       ];
-      defs.forEach((d) => {
-        const b = el('button', 'vw-chip' + (state.resp === d.k ? ' on' : ''), d.l + ' (' + bn(d.n) + ')');
+      // ভাঁজ করা: শিরোনামেই সংক্ষেপ (নোটিফিকেশন → দেখেছে → স্কিপ → সাড়া)
+      const head = el('button', 'br-fold-head');
+      head.type = 'button';
+      head.setAttribute('aria-expanded', String(funnelOpen));
+      head.appendChild(el('span', '', 'ডোনারদের কাছে কী হলো'));
+      head.appendChild(el('em', '', steps.map((x) => bn(x[1])).join(' → ')));
+      head.appendChild(el('i', 'fas fa-chevron-down'));
+      const body = el('div', 'br-fold-body');
+      body.hidden = !funnelOpen;
+      head.addEventListener('click', () => {
+        funnelOpen = !funnelOpen;
+        head.setAttribute('aria-expanded', String(funnelOpen));
+        body.hidden = !funnelOpen;
+      });
+      box.appendChild(head);
+      box.appendChild(body);
+      steps.forEach(([l, v]) => {
+        const row = el('div', 'br-fn-row');
+        row.appendChild(el('span', '', l));
+        const bar = el('div', 'br-fn-bar');
+        const fill = el('i');
+        fill.style.width = (notified ? Math.max(v ? 2 : 0, Math.round((100 * v) / notified)) : 0) + '%';
+        bar.appendChild(fill);
+        row.appendChild(bar);
+        row.appendChild(el('b', '', bn(v)));
+        body.appendChild(row);
+      });
+      body.appendChild(el('p', 'br-note', '"দেখেছে" = নোটিফিকেশন খুলে পড়েছে। পুরনো নোটিফিকেশন মুছে গেলে সংখ্যা কম দেখাতে পারে।'));
+    }
+
+    function renderStatus(rows) {
+      const box = $('brStatus');
+      box.replaceChildren();
+      STATUS.forEach((s) => {
+        const n = s.k ? rows.filter((r) => r.status === s.k).length : rows.length;
+        const b = el('button', 'br-chip' + (state.status === s.k ? ' on' : ''), s.l + ' ' + bn(n));
         b.type = 'button';
-        b.addEventListener('click', () => { state.resp = d.k; renderList(); });
+        b.setAttribute('role', 'tab');
+        b.setAttribute('aria-selected', String(state.status === s.k));
+        b.addEventListener('click', () => { state.status = s.k; render(); });
         box.appendChild(b);
       });
     }
 
     function card(r) {
-      const c = el('div', 'vw-card');
-      const row = el('div', 'vw-row');
-      row.appendChild(el('div', 'vw-grp', r.blood_group || '?'));
-      const main = el('div', 'vw-main');
-      main.appendChild(el('div', 'vw-name', r.requester_name || 'নাম নেই'));
-      const meta = el('div', 'vw-meta');
-      meta.appendChild(telLink(r.requester_phone));
-      meta.appendChild(document.createTextNode(' · ' + (r.upazila || '—')));
-      main.appendChild(meta);
-      main.appendChild(el('div', 'vw-meta', 'তৈরি: ' + fmtTime(r.created_at) + ' · মেয়াদ: ' + fmtTime(r.expires_at)));
-      row.appendChild(main);
-      row.appendChild(el('span', 'vw-badge ' + (r.status || ''), STATUS_LABEL[r.status] || r.status || ''));
-      c.appendChild(row);
+      const c = el('button', 'br-card');
+      c.type = 'button';
+      const top = el('div', 'br-top');
+      top.appendChild(el('div', 'br-grp', r.blood_group || '?'));
+      const main = el('div', 'br-main');
+      main.appendChild(el('div', 'br-name', r.requester_name || 'নাম নেই'));
+      main.appendChild(el('div', 'br-meta', (r.upazila || '—') + ' · ' + ago(r.created_at)));
+      top.appendChild(main);
+      top.appendChild(el('span', 'br-badge ' + (r.status || ''), STATUS_LABEL[r.status] || r.status || ''));
+      c.appendChild(top);
 
-      if (r.details) c.appendChild(el('div', 'vw-det', r.details));
-
-      const resp = Array.isArray(r.responses) ? r.responses : [];
-      const d = el('details', 'vw-resp');
-      d.appendChild(el('summary', '', '🙋 ডোনার সাড়া দিয়েছে: ' + bn(resp.length) + ' জন'));
-      if (!resp.length) {
-        d.appendChild(el('div', 'vw-meta', 'এখনো কেউ সাড়া দেয়নি'));
-      } else {
-        resp.forEach((x) => {
-          const ri = el('div', 'vw-ri');
-          const left = el('div', '');
-          left.appendChild(document.createTextNode(x.donor_name || 'নাম নেই'));
-          left.appendChild(el('small', '', fmtTime(x.created_at)));
-          ri.appendChild(left);
-          ri.appendChild(telLink(x.donor_phone));
-          d.appendChild(ri);
-        });
-      }
-      c.appendChild(d);
+      const st = el('div', 'br-stats');
+      st.appendChild(stat('fa-bell', bn(n0(r.notified)) + ' জনকে'));
+      st.appendChild(stat('fa-eye', bn(n0(r.seen)) + ' দেখেছে'));
+      if (n0(r.skips)) st.appendChild(stat('fa-forward', bn(n0(r.skips)) + ' স্কিপ'));
+      const rn = respN(r);
+      st.appendChild(stat('fa-hand', rn ? bn(rn) + ' সাড়া' : 'সাড়া নেই', rn ? 'good' : (r.status === 'active' ? 'warn' : '')));
+      if (n0(r.list_count)) st.appendChild(stat('fa-list', 'লিস্ট ' + bn(n0(r.list_count)) + ' জন'));
+      c.appendChild(st);
+      c.addEventListener('click', () => openDetail(r));
       return c;
     }
 
-    function renderList() {
-      const box = $('vwList');
+    function render() {
+      const base = baseRows();
+      renderKpis(base);
+      renderStatus(base);
+      const rows = state.status ? base.filter((r) => r.status === state.status) : base;
+      renderFunnel(rows);
+      ['brGroup', 'brUpz', 'brResp', 'brList'].forEach((id) => $(id).classList.toggle('on', !!$(id).value));
+      const box = $('brList0');
       box.replaceChildren();
-      const tabRows = state.rows.filter((r) => r.status === state.tab);
-      renderChips(tabRows);
-      const rows = state.resp === 'yes' ? tabRows.filter(hasResp)
-        : state.resp === 'no' ? tabRows.filter((r) => !hasResp(r))
-        : tabRows;
       if (!rows.length) {
-        box.appendChild(el('div', 'vw-empty', 'এই সময়ে কোনো রিকোয়েস্ট নেই'));
+        box.appendChild(el('div', 'br-empty', 'এই ফিল্টারে কোনো রিকোয়েস্ট নেই'));
         return;
       }
-      rows.forEach((r) => box.appendChild(card(r)));
+      // চলমান + সাড়া নেই আগে, তারপর নতুনগুলো
+      rows.slice().sort((a, b) => {
+        const ua = a.status === 'active' && !respN(a) ? 1 : 0;
+        const ub = b.status === 'active' && !respN(b) ? 1 : 0;
+        if (ua !== ub) return ub - ua;
+        return new Date(b.created_at) - new Date(a.created_at);
+      }).forEach((r) => box.appendChild(card(r)));
+    }
+
+    function fillUpazilas() {
+      const sel = $('brUpz');
+      const cur = sel.value;
+      const set = [...new Set(state.rows.map((r) => r.upazila).filter(Boolean))].sort();
+      sel.replaceChildren(el('option', '', 'সব উপজেলা'));
+      sel.firstChild.value = '';
+      set.forEach((u) => { const o = el('option', '', u); o.value = u; sel.appendChild(o); });
+      sel.value = set.includes(cur) ? cur : '';
+      state.upz = sel.value;
     }
 
     async function loadList() {
       const token = ++listToken;
-      $('vwSub').textContent = rangeLabel() + ' · লোড হচ্ছে...';
+      $('brSub').textContent = rangeLabel() + ' · লোড হচ্ছে…';
+      loader($('brList0'));
       const r = currentRange();
       const { data, error } = await supabase.rpc('admin_blood_requests', { p_from: r.fromIso, p_to: r.toIso });
       if (token !== listToken) return;
       if (error) {
-        $('vwSub').textContent = 'লোড করা যায়নি';
+        $('brSub').textContent = 'লোড করা যায়নি';
+        $('brList0').replaceChildren(el('div', 'br-empty', 'লোড করা যায়নি। একটু পরে আবার চেষ্টা করুন।'));
         if (window.showToast) window.showToast('ব্লাড রিকোয়েস্ট লোড করা যায়নি', 'error');
         return;
       }
       state.rows = Array.isArray(data) ? data : [];
-      $('vwSub').textContent = rangeLabel() + ' · মোট ' + bn(state.rows.length) + 'টি রিকোয়েস্ট';
-      renderTabs();
-      renderList();
+      $('brSub').textContent = rangeLabel() + ' · মোট ' + bn(state.rows.length) + 'টি রিকোয়েস্ট';
+      fillUpazilas();
+      render();
     }
 
     async function loadCalMonth() {
@@ -231,31 +409,183 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       if (token !== monthToken || !cal) return;
       const map = {};
       if (!error && Array.isArray(data)) {
-        data.forEach((x) => {
-          const k = dayKeyOf(new Date(x.created_at));
-          map[k] = (map[k] || 0) + 1;
-        });
+        data.forEach((x) => { const k = dayKeyOf(new Date(x.created_at)); map[k] = (map[k] || 0) + 1; });
       }
       cal.setCounts(map);
     }
 
-    function init() {
-      $('vwCalToggle').addEventListener('click', () => {
-        const c = $('vwCal');
-        c.style.display = c.style.display === 'none' ? '' : 'none';
-        paintToggle();
+    // ---------- বিস্তারিত শিট ----------
+    function person(p, i, extra) {
+      const row = el('div', 'br-p');
+      if (i != null) row.appendChild(el('span', 'br-pos', bn(i)));
+      const main = el('div', 'br-p-main');
+      main.appendChild(el('div', 'br-p-name', p.name || p.donor_name || 'নাম নেই'));
+      const sub = el('div', 'br-p-sub');
+      if (p.upazila) sub.appendChild(document.createTextNode(p.upazila));
+      (extra || []).forEach((x) => sub.appendChild(x));
+      if (sub.childNodes.length) main.appendChild(sub);
+      row.appendChild(main);
+      row.appendChild(telLink(p.phone || p.donor_phone));
+      return row;
+    }
+    function foldBox(title, count, fill) {
+      const box = el('div', 'br-box br-fold');
+      const head = el('button', 'br-fold-head');
+      head.type = 'button';
+      head.setAttribute('aria-expanded', 'false');
+      head.appendChild(el('span', '', title));
+      head.appendChild(el('em', '', bn(count)));
+      head.appendChild(el('i', 'fas fa-chevron-down'));
+      const body = el('div', 'br-fold-body');
+      body.hidden = true;
+      head.addEventListener('click', () => {
+        const open = head.getAttribute('aria-expanded') !== 'true';
+        head.setAttribute('aria-expanded', String(open));
+        body.hidden = !open;
+        if (open && !body.childNodes.length) fill(body);
       });
-      cal = createRangeCalendar($('vwCal'), {
+      box.appendChild(head);
+      box.appendChild(body);
+      return box;
+    }
+
+    let detailToken = 0;
+    async function openDetail(r) {
+      const token = ++detailToken;
+      $('brSheetTitle').textContent = (r.blood_group || '') + ' · ' + (r.requester_name || 'রিকোয়েস্ট');
+      const body = $('brSheetBody');
+      body.replaceChildren();
+      $('brSheet').hidden = false;
+      document.body.style.overflow = 'hidden';
+
+      // রিকোয়েস্টকারী
+      const who = el('div', 'br-box');
+      const top = el('div', 'br-top');
+      top.appendChild(el('div', 'br-grp', r.blood_group || '?'));
+      const m = el('div', 'br-main');
+      m.appendChild(el('div', 'br-name', r.requester_name || 'নাম নেই'));
+      m.appendChild(el('div', 'br-meta', (r.upazila || '—') + ' · ' + (STATUS_LABEL[r.status] || r.status || '')));
+      top.appendChild(m);
+      top.appendChild(telLink(r.requester_phone));
+      who.appendChild(top);
+      if (r.details) who.appendChild(el('div', 'br-det', r.details));
+      who.appendChild(el('p', 'br-note', 'তৈরি: ' + fmtTime(r.created_at) + ' · মেয়াদ: ' + fmtTime(r.expires_at)));
+      body.appendChild(who);
+
+      // সংখ্যা
+      const nums = el('div', 'br-box');
+      nums.appendChild(el('h3', '', 'ডোনারদের কাছে'));
+      const st = el('div', 'br-stats');
+      st.appendChild(stat('fa-bell', bn(n0(r.notified)) + ' জন নোটিফিকেশন পেয়েছে'));
+      st.appendChild(stat('fa-eye', bn(n0(r.seen)) + ' জন দেখেছে'));
+      st.appendChild(stat('fa-forward', bn(n0(r.skips)) + ' জন স্কিপ'));
+      st.appendChild(stat('fa-hand', bn(respN(r)) + ' জন সাড়া', respN(r) ? 'good' : ''));
+      nums.appendChild(st);
+      body.appendChild(nums);
+
+      // সাড়া
+      const resp = Array.isArray(r.responses) ? r.responses : [];
+      const rb = el('div', 'br-box');
+      rb.appendChild(el('h3', '', 'সাড়া দিয়েছে (' + bn(resp.length) + ')'));
+      if (!resp.length) rb.appendChild(el('p', 'br-note', 'এখনো কেউ সাড়া দেয়নি'));
+      resp.forEach((x) => rb.appendChild(person({ name: x.donor_name, phone: x.donor_phone }, null, [document.createTextNode(fmtTime(x.created_at))])));
+      body.appendChild(rb);
+
+      const wait = el('div');
+      if (window.SFLoader) wait.insertAdjacentHTML('beforeend', window.SFLoader.block('লোড হচ্ছে…'));
+      body.appendChild(wait);
+
+      const { data, error } = await supabase.rpc('admin_blood_request_detail', { p_id: r.id });
+      if (token !== detailToken) return;
+      wait.remove();
+      if (error || !data) {
+        body.appendChild(el('div', 'br-empty', 'বিস্তারিত লোড করা যায়নি'));
+        return;
+      }
+
+      // রিকোয়েস্টকারীকে দেওয়া ডোনার লিস্ট
+      const list = Array.isArray(data.list) ? data.list : [];
+      const lb = el('div', 'br-box');
+      lb.appendChild(el('h3', '', 'রিকোয়েস্টকারীকে দেওয়া ডোনার লিস্ট (' + bn(list.length) + ')'));
+      if (!list.length) {
+        lb.appendChild(el('p', 'br-note', 'লিস্ট দেওয়া হয়নি (১ ঘণ্টার মধ্যে সাড়া পেলে বা রিকোয়েস্ট বন্ধ হলে লিস্ট তৈরি হয় না)'));
+      } else {
+        if (r.list_at) lb.appendChild(el('p', 'br-note', 'তৈরি: ' + fmtTime(r.list_at) + (r.list_notified_at ? ' · রিকোয়েস্টকারীকে জানানো: ' + fmtTime(r.list_notified_at) : '')));
+        list.forEach((d) => {
+          const chips = [];
+          if (d.responded) chips.push(stat('fa-hand', 'সাড়া দিয়েছে', 'good'));
+          if (d.skipped) chips.push(stat('fa-forward', 'স্কিপ'));
+          if (d.seen && !d.responded) chips.push(stat('fa-eye', 'দেখেছে'));
+          lb.appendChild(person(d, d.position, chips));
+        });
+      }
+      body.appendChild(lb);
+
+      const seen = Array.isArray(data.seen) ? data.seen : [];
+      body.appendChild(foldBox('নোটিফিকেশন দেখেছে', seen.length, (b) => {
+        if (!seen.length) b.appendChild(el('p', 'br-note', 'কেউ এখনো খোলেনি'));
+        seen.forEach((p) => b.appendChild(person(p)));
+      }));
+      const sk = Array.isArray(data.skipped) ? data.skipped : [];
+      body.appendChild(foldBox('স্কিপ করেছে', sk.length, (b) => {
+        if (!sk.length) b.appendChild(el('p', 'br-note', 'কেউ স্কিপ করেনি'));
+        sk.forEach((p) => b.appendChild(person(p, null, [document.createTextNode(fmtTime(p.at))])));
+      }));
+      const upz = Array.isArray(data.by_upazila) ? data.by_upazila : [];
+      body.appendChild(foldBox('কোন উপজেলায় নোটিফিকেশন গেছে', upz.length, (b) => {
+        upz.forEach((u) => {
+          const row = el('div', 'br-fn-row');
+          row.appendChild(el('span', '', u.upazila || '—'));
+          const bar = el('div', 'br-fn-bar');
+          const fill = el('i');
+          fill.style.width = Math.round((100 * n0(u.n)) / Math.max(1, n0(r.notified))) + '%';
+          bar.appendChild(fill);
+          row.appendChild(bar);
+          row.appendChild(el('b', '', bn(n0(u.n))));
+          b.appendChild(row);
+        });
+      }));
+    }
+
+    function closeSheet() {
+      $('brSheet').hidden = true;
+      document.body.style.overflow = '';
+      detailToken++;
+    }
+
+    function init() {
+      const g = $('brGroup');
+      GROUPS.forEach((x) => { const o = el('option', '', x); o.value = x; g.appendChild(o); });
+      ['brGroup', 'brUpz', 'brResp', 'brList'].forEach((id) => {
+        $(id).addEventListener('change', () => {
+          state.group = $('brGroup').value; state.upz = $('brUpz').value;
+          state.resp = $('brResp').value; state.list = $('brList').value;
+          render();
+        });
+      });
+      let t = null;
+      $('brSearch').addEventListener('input', () => {
+        clearTimeout(t);
+        t = setTimeout(() => { state.q = $('brSearch').value; render(); }, 200);
+      });
+      $('brSheet').addEventListener('click', (e) => { if (e.target.closest('[data-close]')) closeSheet(); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('brSheet').hidden) closeSheet(); });
+
+      $('brCalToggle').addEventListener('click', () => {
+        $('brCal').hidden = !$('brCal').hidden;
+        paintCalBtn();
+      });
+      cal = createRangeCalendar($('brCal'), {
         unit: 'রিকোয়েস্ট',
         onMonthChange: () => { loadCalMonth(); },
         onRangeChange: (from, to) => {
           state.from = from || '';
           state.to = to || '';
-          paintToggle();
+          paintCalBtn();
           loadList();
         },
       });
-      paintToggle();
+      paintCalBtn();
       loadCalMonth();
       loadList();
     }
