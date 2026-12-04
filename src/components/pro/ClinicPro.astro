@@ -5,13 +5,12 @@
 // স্ক্রিপ্ট location.pathname দেখে ভিউ বাছে। পুরনো ?tab=serials|doctors (নোটিফিকেশন) নতুন ঠিকানায় যায়।
 // ধাপ A: হোম ড্যাশবোর্ড (ক্লিনিক কার্ড, করণীয়, সংখ্যা, টাইল, পূর্ণতা বার) + রুট।
 // ধাপ B: সিরিয়াল → src/lib/proClinicSerials.js (Pro-র নিজস্ব; শেয়ার্ড SerialsTab অপরিবর্তিত)।
-// ডাক্তার ভিউতে এখনো শেয়ার্ড DoctorsTab (অ্যাডমিন/কনসোলও ব্যবহার করে); ধাপ C-তে বদলাবে।
-// DoctorsTab 'smartfeni:clinic-ready' ইভেন্টে { clinic, isReceiver, isAdmin:false, userId } পায়।
+// ধাপ C: ডাক্তার ও চেম্বার → src/lib/proClinicDoctors.js (Pro-র নিজস্ব; শেয়ার্ড DoctorsTab অপরিবর্তিত)।
+// 'smartfeni:clinic-ready' ইভেন্ট এখনো পাঠানো হয় (আগের মতো; এখানে কেউ না শুনলেও ক্ষতি নেই)।
 // অ্যাডমিন এখানে ঢোকে না → /admin/doctors। একাধিক ক্লিনিকে থাকলে হোমে বাছাই (sf_my_clinic)।
 // ============================================================
 import BaseLayout from '../layout/BaseLayout.astro';
 import Skeleton from '../ui/Skeleton.astro';
-import DoctorsTab from '../clinic-dashboard/DoctorsTab.astro';
 ---
 
 <BaseLayout title="আমার ক্লিনিক | Smart Feni Pro">
@@ -42,7 +41,7 @@ import DoctorsTab from '../clinic-dashboard/DoctorsTab.astro';
         <div id="kpHome" class="pd-sec" hidden></div>
 
         <section class="kp-panel" data-view="serials" hidden><div id="kpSerials"></div></section>
-        <section class="kp-panel" data-view="doctors" hidden><DoctorsTab /></section>
+        <section class="kp-panel" data-view="doctors" hidden><div id="kpDoctors"></div></section>
       </div>
     </div>
   </div>
@@ -81,6 +80,7 @@ import DoctorsTab from '../clinic-dashboard/DoctorsTab.astro';
     import { supabase } from '../../lib/supabase.js';
     import { injectStyle, secHead, todoCard, kpiRow, tileGrid, completeBar } from '../../lib/proDash.js';
     import { mountClinicSerials } from '../../lib/proClinicSerials.js';
+    import { mountClinicDoctors } from '../../lib/proClinicDoctors.js';
 
     injectStyle();
     const $ = (id) => document.getElementById(id);
@@ -100,6 +100,8 @@ import DoctorsTab from '../clinic-dashboard/DoctorsTab.astro';
     let view = 'home';
     let homeSeq = 0;
     let serialsView = null;
+    let doctorsView = null;
+    let docFilter = null; // হোমের করণীয় থেকে এলে ডাক্তার ভিউর চিপ
 
     const VIEW_PATH = { home: '/pro/clinic', serials: '/pro/clinic/serials', doctors: '/pro/clinic/doctors' };
     const NAMES = () => ({ serials: 'সিরিয়াল রিকোয়েস্ট', doctors: 'ডাক্তার ও চেম্বার' });
@@ -128,6 +130,12 @@ import DoctorsTab from '../clinic-dashboard/DoctorsTab.astro';
       if (v === 'home') renderHome();
       if (v === 'serials' && !serialsView) serialsView = mountClinicSerials($('kpSerials'), { clinic });
       else if (v === 'serials') serialsView.reload();
+      if (v === 'doctors') mountDoctors();
+    }
+    function mountDoctors() {
+      if (!doctorsView) doctorsView = mountClinicDoctors($('kpDoctors'), { clinic, userId, filter: docFilter || 'all' });
+      else { if (docFilter) doctorsView.setFilter(docFilter); doctorsView.reload(); }
+      docFilter = null;
     }
     window.addEventListener('popstate', (e) => go((e.state && e.state.kpView) || viewFromPath(), 'none'));
     $('kpSubBack').addEventListener('click', () => {
@@ -222,16 +230,16 @@ import DoctorsTab from '../clinic-dashboard/DoctorsTab.astro';
       box.appendChild(secHead('করণীয়'));
       const todos = [];
       const toSerials = () => go('serials', 'push');
-      const toDoctors = () => go('doctors', 'push');
+      const toDoctors = (f) => { docFilter = typeof f === 'string' ? f : 'all'; go('doctors', 'push'); };
       if (k.serials) {
         if (k.late) todos.push({ icon: 'fa-clock', title: '১২ ঘণ্টার বেশি অপেক্ষায়', sub: 'রোগী অনেকক্ষণ ধরে অপেক্ষা করছেন', count: bn(k.late), onClick: toSerials });
         if (k.pending) todos.push({ icon: 'fa-bell-concierge', title: 'নতুন সিরিয়াল রিকোয়েস্ট', sub: 'রোগীকে ফোন করে সিরিয়াল দিন', count: bn(k.pending), onClick: toSerials });
         if (k.processing) todos.push({ icon: 'fa-spinner', title: 'প্রসেসিং চলছে', sub: 'কনফার্ম বা বন্ধ করা বাকি', count: bn(k.processing), tone: 'info', onClick: toSerials });
       }
       if (typeof k.chambers === 'number') {
-        if (k.noPhone) todos.push({ icon: 'fa-phone-slash', title: 'সিরিয়ালের ফোন নম্বর নেই', sub: 'রোগীরা ফোন করে সিরিয়াল নিতে পারছেন না', count: bn(k.noPhone), onClick: toDoctors });
-        if (k.noSlots) todos.push({ icon: 'fa-calendar-xmark', title: 'বসার সময় দেওয়া নেই', sub: 'সাপ্তাহিক সময়সূচি যোগ করুন', count: bn(k.noSlots), onClick: toDoctors });
-        if (k.review) todos.push({ icon: 'fa-hourglass-half', title: 'অ্যাডমিন রিভিউয়ের অপেক্ষায়', sub: 'অনুমোদনের পর পাবলিকে দেখা যাবে', count: bn(k.review), tone: 'info', onClick: toDoctors });
+        if (k.noPhone) todos.push({ icon: 'fa-phone-slash', title: 'সিরিয়ালের ফোন নম্বর নেই', sub: 'রোগীরা ফোন করে সিরিয়াল নিতে পারছেন না', count: bn(k.noPhone), onClick: () => toDoctors('nophone') });
+        if (k.noSlots) todos.push({ icon: 'fa-calendar-xmark', title: 'বসার সময় দেওয়া নেই', sub: 'সাপ্তাহিক সময়সূচি যোগ করুন', count: bn(k.noSlots), onClick: () => toDoctors('noslots') });
+        if (k.review) todos.push({ icon: 'fa-hourglass-half', title: 'অ্যাডমিন রিভিউয়ের অপেক্ষায়', sub: 'অনুমোদনের পর পাবলিকে দেখা যাবে', count: bn(k.review), tone: 'info', onClick: () => toDoctors('review') });
       }
       if (todos.length) todos.forEach((t) => box.appendChild(todoCard(t)));
       else box.appendChild(h('p', 'pd-empty', 'সব কাজ শেষ ✓'));
@@ -258,7 +266,7 @@ import DoctorsTab from '../clinic-dashboard/DoctorsTab.astro';
       const open = k.serials ? k.pending + k.processing : 0;
       const tiles = [
         { key: 'serials', icon: 'fa-bell-concierge', label: 'সিরিয়াল', badge: open ? bn(open) : '', onClick: toSerials },
-        { key: 'doctors', icon: 'fa-user-doctor', label: 'ডাক্তার', badge: k.incomplete ? bn(k.incomplete) : '', soft: true, onClick: toDoctors },
+        { key: 'doctors', icon: 'fa-user-doctor', label: 'ডাক্তার', badge: k.incomplete ? bn(k.incomplete) : '', soft: true, onClick: () => toDoctors() },
         { key: 'help', icon: 'fa-circle-question', label: 'সাহায্য', onClick: () => { location.href = '/pro/guide?role=clinic'; } },
       ].filter((t) => allowed(t.key));
       box.appendChild(tileGrid(tiles));
@@ -269,12 +277,13 @@ import DoctorsTab from '../clinic-dashboard/DoctorsTab.astro';
         const done = total - k.noSlots - k.noPhone - k.noFee;
         const pct = total ? Math.round((done / total) * 100) : 0;
         let next = '';
+        const fNext = !k.chambers ? 'all' : k.noSlots ? 'noslots' : k.noPhone ? 'nophone' : k.noFee ? 'nofee' : 'all';
         if (!k.chambers) next = 'প্রথম ডাক্তার যোগ করুন';
         else if (k.noSlots) next = 'বসার সময় দিন';
         else if (k.noPhone) next = 'সিরিয়ালের ফোন নম্বর দিন';
         else if (k.noFee) next = 'ভিজিট ফি দিন';
         else next = 'সব চেম্বারের তথ্য সম্পূর্ণ ✓';
-        box.appendChild(completeBar({ title: 'চেম্বারের তথ্য', pct, pctText: bn(pct) + '%', next, onClick: toDoctors }));
+        box.appendChild(completeBar({ title: 'চেম্বারের তথ্য', pct, pctText: bn(pct) + '%', next, onClick: () => toDoctors(fNext) }));
       }
     }
 
@@ -284,6 +293,7 @@ import DoctorsTab from '../clinic-dashboard/DoctorsTab.astro';
       try { localStorage.setItem(STORAGE_KEY, c.id); } catch (_) { /* উপেক্ষা */ }
       $('kpHome').textContent = '';
       if (serialsView) { serialsView.stop(); serialsView = null; }
+      if (doctorsView) { doctorsView.stop(); doctorsView = null; }
       $('kpName').textContent = c.name || 'ক্লিনিক';
       window.dispatchEvent(new CustomEvent('smartfeni:clinic-ready', {
         detail: { clinic: c, isReceiver: !!c.isReceiver, isAdmin: false, userId },
@@ -291,6 +301,7 @@ import DoctorsTab from '../clinic-dashboard/DoctorsTab.astro';
       if (!allowed(view)) go('home', 'replace');
       else if (view === 'home') renderHome();
       else if (view === 'serials') serialsView = mountClinicSerials($('kpSerials'), { clinic });
+      else if (view === 'doctors') mountDoctors();
     }
 
     async function init() {
