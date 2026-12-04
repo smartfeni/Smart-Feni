@@ -4,14 +4,13 @@
 // Pro ক্লিনিক: সব রুট (/pro/clinic, /pro/clinic/serials, /pro/clinic/doctors) এই এক কম্পোনেন্টে।
 // স্ক্রিপ্ট location.pathname দেখে ভিউ বাছে। পুরনো ?tab=serials|doctors (নোটিফিকেশন) নতুন ঠিকানায় যায়।
 // ধাপ A: হোম ড্যাশবোর্ড (ক্লিনিক কার্ড, করণীয়, সংখ্যা, টাইল, পূর্ণতা বার) + রুট।
-// সিরিয়াল/ডাক্তার ভিউতে এখনো শেয়ার্ড clinic-dashboard কম্পোনেন্ট (অ্যাডমিন/কনসোলও এগুলো ব্যবহার করে,
-// তাই ওগুলো বদলানো হয়নি); পরের ধাপে (B, C) Pro-র নিজস্ব ভিউতে বদলাবে।
-// কম্পোনেন্টগুলো 'smartfeni:clinic-ready' ইভেন্টে { clinic, isReceiver, isAdmin:false, userId } পায়।
+// ধাপ B: সিরিয়াল → src/lib/proClinicSerials.js (Pro-র নিজস্ব; শেয়ার্ড SerialsTab অপরিবর্তিত)।
+// ডাক্তার ভিউতে এখনো শেয়ার্ড DoctorsTab (অ্যাডমিন/কনসোলও ব্যবহার করে); ধাপ C-তে বদলাবে।
+// DoctorsTab 'smartfeni:clinic-ready' ইভেন্টে { clinic, isReceiver, isAdmin:false, userId } পায়।
 // অ্যাডমিন এখানে ঢোকে না → /admin/doctors। একাধিক ক্লিনিকে থাকলে হোমে বাছাই (sf_my_clinic)।
 // ============================================================
 import BaseLayout from '../layout/BaseLayout.astro';
 import Skeleton from '../ui/Skeleton.astro';
-import SerialsTab from '../clinic-dashboard/SerialsTab.astro';
 import DoctorsTab from '../clinic-dashboard/DoctorsTab.astro';
 ---
 
@@ -42,7 +41,7 @@ import DoctorsTab from '../clinic-dashboard/DoctorsTab.astro';
 
         <div id="kpHome" class="pd-sec" hidden></div>
 
-        <section class="kp-panel" data-view="serials" hidden><SerialsTab /></section>
+        <section class="kp-panel" data-view="serials" hidden><div id="kpSerials"></div></section>
         <section class="kp-panel" data-view="doctors" hidden><DoctorsTab /></section>
       </div>
     </div>
@@ -81,6 +80,7 @@ import DoctorsTab from '../clinic-dashboard/DoctorsTab.astro';
   <script>
     import { supabase } from '../../lib/supabase.js';
     import { injectStyle, secHead, todoCard, kpiRow, tileGrid, completeBar } from '../../lib/proDash.js';
+    import { mountClinicSerials } from '../../lib/proClinicSerials.js';
 
     injectStyle();
     const $ = (id) => document.getElementById(id);
@@ -99,6 +99,7 @@ import DoctorsTab from '../clinic-dashboard/DoctorsTab.astro';
     let clinic = null;
     let view = 'home';
     let homeSeq = 0;
+    let serialsView = null;
 
     const VIEW_PATH = { home: '/pro/clinic', serials: '/pro/clinic/serials', doctors: '/pro/clinic/doctors' };
     const NAMES = () => ({ serials: 'সিরিয়াল রিকোয়েস্ট', doctors: 'ডাক্তার ও চেম্বার' });
@@ -125,6 +126,8 @@ import DoctorsTab from '../clinic-dashboard/DoctorsTab.astro';
       applyView();
       window.scrollTo(0, 0);
       if (v === 'home') renderHome();
+      if (v === 'serials' && !serialsView) serialsView = mountClinicSerials($('kpSerials'), { clinic });
+      else if (v === 'serials') serialsView.reload();
     }
     window.addEventListener('popstate', (e) => go((e.state && e.state.kpView) || viewFromPath(), 'none'));
     $('kpSubBack').addEventListener('click', () => {
@@ -280,12 +283,14 @@ import DoctorsTab from '../clinic-dashboard/DoctorsTab.astro';
       clinic = c;
       try { localStorage.setItem(STORAGE_KEY, c.id); } catch (_) { /* উপেক্ষা */ }
       $('kpHome').textContent = '';
+      if (serialsView) { serialsView.stop(); serialsView = null; }
       $('kpName').textContent = c.name || 'ক্লিনিক';
       window.dispatchEvent(new CustomEvent('smartfeni:clinic-ready', {
         detail: { clinic: c, isReceiver: !!c.isReceiver, isAdmin: false, userId },
       }));
       if (!allowed(view)) go('home', 'replace');
       else if (view === 'home') renderHome();
+      else if (view === 'serials') serialsView = mountClinicSerials($('kpSerials'), { clinic });
     }
 
     async function init() {
