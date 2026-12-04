@@ -189,7 +189,6 @@ import Skeleton from '../../components/ui/Skeleton.astro';
           <p class="mo-err" id="formErr" style="display:none;"></p>
           <div class="mo-actions">
             <button class="mo-cta" id="saveOrderBtn" type="button">অর্ডার সেভ করুন</button>
-            <button class="mo-ghost mo-red" id="delOrderBtn" type="button" style="display:none;">ডিলিট</button>
           </div>
         </div>
       </div>
@@ -391,6 +390,20 @@ import Skeleton from '../../components/ui/Skeleton.astro';
     .mo-m b { font-size: 16px; }
     .mo-m.cash { background: #FFF1E8; }
     .mo-m.cash b { color: #C2410C; }
+    .mo-act-main .mo-cta { width: 100%; height: 48px; font-size: 15.5px; }
+    .mo-act-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .mo-act-grid .mo-ghost { width: 100%; height: 42px; font-size: 14px; padding: 0 8px; }
+    .mo-act-grid .mo-ghost:only-child { grid-column: 1 / -1; }
+    .mo-tools { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; padding-top: 10px; border-top: 1px solid #EEF1F6; }
+    .mo-tool { min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 54px; padding: 0 2px; border: 0; border-radius: 12px; background: #F4F6FA; color: #1B2A4A; font: inherit; font-size: 11px; letter-spacing: -0.1px; font-weight: 700; cursor: pointer; text-decoration: none; white-space: nowrap; }
+    .mo-tool span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+    .mo-tool i { font-size: 15px; color: #5A6E85; }
+    .mo-tool .fa-whatsapp { color: #1B7A3C; font-size: 17px; }
+    .mo-tool-del { background: #FDECEC; color: #B3261E; }
+    .mo-tool-del i { color: #B3261E; }
+    .mo-tool-del.sure { background: #B3261E; color: #fff; }
+    .mo-tool-del.sure i { color: #fff; }
+    .mo-tool:disabled { opacity: .55; }
     .mo-btns { display: flex; gap: 8px; flex-wrap: wrap; }
     .mo-btns .mo-cta { flex: 1; min-width: 140px; }
     .mo-btns .mo-ghost { height: 44px; }
@@ -460,6 +473,7 @@ import Skeleton from '../../components/ui/Skeleton.astro';
     const ADV_METHOD = { bkash: 'bKash', nagad: 'নগদ', rocket: 'রকেট', bank: 'ব্যাংক', cash_office: 'অফিসে ক্যাশ', other: 'অন্য' };
 
     let role = null;
+    let access = null;
     let userId = null;
     let active = [];
     let done = [];
@@ -775,64 +789,51 @@ import Skeleton from '../../components/ui/Skeleton.astro';
         card.appendChild(el('div', 'mo-line', 'নিয়েছেন: ' + names[o.entered_by]));
       }
 
-      const btns = el('div', 'mo-btns');
-      if (o.status === 'new') {
-        const b = el('button', 'mo-cta', 'রাইডার ঠিক করুন'); b.type = 'button';
-        b.addEventListener('click', () => openAssign(o));
-        btns.appendChild(b);
-      } else if (o.status === 'rider_assigned') {
-        const b = el('button', 'mo-cta', 'পিকআপ হয়েছে'); b.type = 'button';
-        b.addEventListener('click', () => setStatus(o, 'picked_up'));
-        btns.appendChild(b);
-      } else if (o.status === 'picked_up') {
-        const b = el('button', 'mo-cta', 'ডেলিভারড ✓'); b.type = 'button';
-        b.addEventListener('click', () => openDeliver(o));
-        btns.appendChild(b);
-      }
-      if (isActive && o.status === 'new' && !o.manual_rider_id && !o.published_at) {
-        const pb = el('button', 'mo-cta', 'রাইডারে পাবলিশ করুন'); pb.type = 'button';
-        pb.addEventListener('click', () => openPublish(o, 'publish'));
-        btns.appendChild(pb);
-      }
-      if (isActive && o.status === 'new' && o.published_at && !o.delivery_rider_id) {
-        const rb = el('button', 'mo-ghost', 'চার্জ বাড়ান'); rb.type = 'button';
-        rb.addEventListener('click', () => openPublish(o, 'raise'));
-        btns.appendChild(rb);
-      }
-      if (isActive && o.delivery_rider_id && !o.ready_at) {
-        const rd = el('button', 'mo-cta', 'রেডি ✓'); rd.type = 'button';
-        rd.addEventListener('click', () => markReady(o));
-        btns.appendChild(rd);
-      }
-      if (o.status === 'rider_assigned') {
-        const chg = el('button', 'mo-ghost', 'রাইডার বদলান'); chg.type = 'button';
-        chg.addEventListener('click', () => openAssign(o));
-        btns.appendChild(chg);
-        const rm = el('button', 'mo-ghost mo-red', 'রাইডার সরান'); rm.type = 'button';
-        rm.addEventListener('click', () => removeRider(o));
-        btns.appendChild(rm);
-      }
-      const edit = el('button', 'mo-ghost', 'এডিট'); edit.type = 'button';
-      edit.addEventListener('click', () => openOrderForm(o));
-      btns.appendChild(edit);
-      card.appendChild(btns);
+      // ----- বাটন: ১) এখনকার মূল কাজ (একটা বড়) ২) রাইডারের কাজ (গ্রিড) ৩) টুলবার (এডিট/মেসেজ/ডিলিট) -----
+      const mk = (cls, label, fn) => { const x = el('button', cls, label); x.type = 'button'; x.addEventListener('click', fn); return x; };
+      let primary = null;
+      if (isActive && o.delivery_rider_id && !o.ready_at) primary = mk('mo-cta', 'রেডি ✓', () => markReady(o));
+      else if (o.status === 'new') primary = mk('mo-cta', 'রাইডার ঠিক করুন', () => openAssign(o));
+      else if (o.status === 'rider_assigned') primary = mk('mo-cta', 'পিকআপ হয়েছে', () => setStatus(o, 'picked_up'));
+      else if (o.status === 'picked_up') primary = mk('mo-cta', 'ডেলিভারড ✓', () => openDeliver(o));
+      if (primary) { const pw = el('div', 'mo-act-main'); pw.appendChild(primary); card.appendChild(pw); }
 
-      const btns2 = el('div', 'mo-btns');
-      const cr = el('button', 'mo-ghost', 'রাইডার মেসেজ'); cr.type = 'button';
-      cr.addEventListener('click', () => copyText(riderMsg(o)));
-      const cc = el('button', 'mo-ghost', 'কাস্টমার মেসেজ'); cc.type = 'button';
-      cc.addEventListener('click', () => copyText(customerMsg(o)));
-      btns2.appendChild(cr);
-      btns2.appendChild(cc);
+      const sec = [];
+      if (isActive && o.status === 'new' && !o.manual_rider_id && !o.published_at) sec.push(mk('mo-ghost', 'রাইডারে পাবলিশ', () => openPublish(o, 'publish')));
+      if (isActive && o.status === 'new' && o.published_at && !o.delivery_rider_id) sec.push(mk('mo-ghost', 'চার্জ বাড়ান', () => openPublish(o, 'raise')));
+      if (o.status === 'rider_assigned') {
+        sec.push(mk('mo-ghost', 'রাইডার বদলান', () => openAssign(o)));
+        sec.push(mk('mo-ghost mo-red', 'রাইডার সরান', () => removeRider(o)));
+      }
+      if (sec.length) { const g = el('div', 'mo-act-grid'); sec.forEach((x) => g.appendChild(x)); card.appendChild(g); }
+
+      const bar = el('div', 'mo-tools');
+      const tool = (icon, label, fn, cls, aria) => {
+        const t = el('button', 'mo-tool' + (cls ? ' ' + cls : '')); t.type = 'button';
+        if (aria) t.setAttribute('aria-label', aria);
+        t.appendChild(el('i', 'fas ' + icon));
+        t.appendChild(el('span', '', label));
+        if (fn) t.addEventListener('click', fn);
+        return t;
+      };
+      bar.appendChild(tool('fa-pen', 'এডিট', () => openOrderForm(o)));
+      bar.appendChild(tool('fa-copy', 'রাইডার', () => copyText(riderMsg(o)), '', 'রাইডারের মেসেজ কপি'));
+      bar.appendChild(tool('fa-copy', 'কাস্টমার', () => copyText(customerMsg(o)), '', 'কাস্টমারের মেসেজ কপি'));
       const wc = waNumber(o.customer_phone);
       if (wc) {
-        const w = el('a', 'mo-ghost', 'WhatsApp');
-        w.style.display = 'inline-flex'; w.style.alignItems = 'center'; w.style.textDecoration = 'none';
+        const w = el('a', 'mo-tool');
+        w.appendChild(el('i', 'fab fa-whatsapp'));
+        w.appendChild(el('span', '', 'WhatsApp'));
         w.href = 'https://wa.me/' + wc + '?text=' + encodeURIComponent(customerMsg(o));
         w.target = '_blank'; w.rel = 'noopener';
-        btns2.appendChild(w);
+        bar.appendChild(w);
       }
-      card.appendChild(btns2);
+      if (canDelete(o)) {
+        const d = tool('fa-trash', 'ডিলিট', null, 'mo-tool-del');
+        d.addEventListener('click', () => deleteOrder(o, d));
+        bar.appendChild(d);
+      }
+      card.appendChild(bar);
       return card;
     }
 
@@ -1250,7 +1251,6 @@ import Skeleton from '../../components/ui/Skeleton.astro';
       $('orderFormTitle').textContent = o ? 'অর্ডার এডিট · ' + o.order_no : 'নতুন অর্ডার';
       $('saveOrderBtn').textContent = o ? 'পরিবর্তন সেভ করুন' : 'অর্ডার সেভ করুন';
       $('statusGroup').style.display = o ? '' : 'none';
-      $('delOrderBtn').style.display = o && role === 'admin' ? '' : 'none';
       $('dupWarn').style.display = 'none';
       $('aiBox').style.display = o ? 'none' : '';
       $('aiText').value = '';
@@ -1421,15 +1421,31 @@ import Skeleton from '../../components/ui/Skeleton.astro';
       await loadOrders();
     }
 
-    async function deleteOrder() {
-      if (busy || !editing || role !== 'admin') return;
-      if (!confirm(editing.order_no + ' অর্ডারটা চিরতরে ডিলিট করবেন? (হিসাব থেকেও চলে যাবে)')) return;
+    // ডিলিট: অ্যাডমিন সব; "ম্যানুয়াল অর্ডার এডিট" অনুমতির স্টাফ শুধু ডেলিভারড-না অর্ডার (DB policy-তেও একই)
+    function canDelete(o) {
+      if (role === 'admin') return true;
+      return !!(access && access.isStaff && access.can('manual_orders.manage')) && o.status !== 'delivered';
+    }
+
+    async function deleteOrder(o, btn) {
+      if (busy || !o || !canDelete(o)) return;
+      if (btn.dataset.sure !== '1') {
+        btn.dataset.sure = '1';
+        btn.classList.add('sure');
+        btn.querySelector('span').textContent = 'নিশ্চিত?';
+        if (window.showToast) window.showToast('ডিলিট নিশ্চিত করতে আবার চাপুন', 'info');
+        setTimeout(() => { if (btn.isConnected) { btn.dataset.sure = ''; btn.classList.remove('sure'); btn.querySelector('span').textContent = 'ডিলিট'; } }, 4000);
+        return;
+      }
       busy = true;
-      const { error } = await supabase.from('manual_orders').delete().eq('id', editing.id);
+      btn.disabled = true;
+      const { data, error } = await supabase.from('manual_orders').delete().eq('id', o.id).select('id');
       busy = false;
-      if (error) return showErr('formErr', 'ডিলিট হয়নি।');
-      closeSheet('orderOverlay');
-      toast('ডিলিট হয়েছে', 'success');
+      if (error || !data || !data.length) {
+        btn.disabled = false;
+        return toast('ডিলিট হয়নি। অনুমতি নেই বা অর্ডারটা বদলে গেছে।', 'error');
+      }
+      toast(o.order_no + ' ডিলিট হয়েছে', 'success');
       await loadOrders();
     }
 
@@ -1696,7 +1712,6 @@ import Skeleton from '../../components/ui/Skeleton.astro';
       $('newOrderBtn').addEventListener('click', () => openOrderForm(null));
       $('orderClose').addEventListener('click', () => closeSheet('orderOverlay'));
       $('saveOrderBtn').addEventListener('click', saveOrder);
-      $('delOrderBtn').addEventListener('click', deleteOrder);
       $('dvClose').addEventListener('click', () => closeSheet('dvOverlay'));
       $('dvSave').addEventListener('click', saveDeliver);
       $('rdClose').addEventListener('click', () => closeSheet('rdOverlay'));
@@ -1742,6 +1757,7 @@ import Skeleton from '../../components/ui/Skeleton.astro';
       role = ctx.profile?.role || null;
       userId = ctx.profile ? ctx.profile.id : null;
       const acc = ctx.access;
+      access = acc;
       if (role === 'admin' || (acc && acc.isStaff && acc.can('manual_accounts.view'))) $('accountsTabBtn').style.display = '';
       wire();
       await loadOrders();
