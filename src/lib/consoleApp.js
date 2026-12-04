@@ -110,6 +110,11 @@ export async function initConsole() {
 
   refreshTodoBadge();
   setInterval(() => { if (document.visibilityState === 'visible') refreshTodoBadge(); }, 120000);
+  // অর্ডার ট্যাবের ব্যাজ: শুধু যার অর্ডার দেখার অনুমতি আছে (লিংক লুকানো থাকলে query নয়)
+  if (canOpenAdminPath('/admin/delivery-orders', readyData)) {
+    refreshOrdersBadge();
+    setInterval(() => { if (document.visibilityState === 'visible') refreshOrdersBadge(); }, 60000);
+  }
   markNotifFromUrl().finally(refreshInboxBadge);
   setInterval(() => { if (document.visibilityState === 'visible') refreshInboxBadge(); }, 60000);
 }
@@ -146,6 +151,32 @@ export async function refreshInboxBadge() {
     document.querySelectorAll('.cs-bell').forEach((a) => {
       a.setAttribute('aria-label', n ? 'নোটিফিকেশন, ' + bn(n) + 'টি না-পড়া' : 'নোটিফিকেশন');
     });
+  } catch (_) { /* উপেক্ষা */ }
+}
+
+// "অর্ডার" ট্যাবের ব্যাজ — /console/orders-এর ট্যাবের একই গণনা (admin_delivery_inbox_counts)।
+// নতুন (পাবলিশের অপেক্ষায়) থাকলে লাল ব্যাজে নতুনের সংখ্যা; না থাকলে চলমান থাকলে নেভি ব্যাজে চলমানের সংখ্যা।
+export function setOrdersBadge(fresh, live) {
+  const n = Number(fresh) || 0;
+  const l = Number(live) || 0;
+  const v = n || l;
+  document.querySelectorAll('[data-cs-orders-badge]').forEach((b) => {
+    b.textContent = v > 99 ? '৯৯+' : bn(v);
+    b.hidden = v === 0;
+    b.classList.toggle('cs-badge-live', !n && l > 0);
+    const a = b.closest('a');
+    if (a) a.setAttribute('aria-label', 'অর্ডার' + (n || l ? ' — নতুন ' + bn(n) + 'টা, চলমান ' + bn(l) + 'টা' : ''));
+  });
+}
+
+export async function refreshOrdersBadge() {
+  try {
+    const { data, error } = await supabase.rpc('admin_delivery_inbox_counts');
+    if (error || !data) return;
+    setOrdersBadge(
+      (data.pending || 0) + (data.hold || 0),
+      (data.published_open || 0) + (data.in_progress || 0) + (data.disputed || 0),
+    );
   } catch (_) { /* উপেক্ষা */ }
 }
 
