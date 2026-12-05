@@ -4734,4 +4734,11 @@ window.SF_I18N_EN = {
 "পাঠানো যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।": "Couldn't send. Check your internet and try again.",
 "অনুরোধ পাঠানো হয়েছে ✓": "Request sent ✓",
 "ডাক্তার ঠিক করে দেওয়া হবে": "Doctor to be suggested",
+"নোটিফিকেশন বন্ধ আছে": "Notifications are off",
+"নতুন কাজের খবর পেতে ফোনের Settings > Apps > Smart Feni Pro > Notifications চালু করুন।": "To get new job alerts, turn on Settings > Apps > Smart Feni Pro > Notifications on your phone.",
+"নতুন কাজের খবর পেতে ব্রাউজারের ঠিকানার পাশের তালা চিহ্নে চেপে Notifications চালু করুন।": "To get new job alerts, tap the lock icon next to the browser address and allow Notifications.",
+"চালু করলে নতুন কাজ/অর্ডার এলেই জানতে পারবেন, অ্যাপ বন্ধ থাকলেও।": "Turn on to get alerts for new jobs/orders, even when the app is closed.",
+"চালু করুন": "Turn on",
+"একটু অপেক্ষা…": "Please wait…",
+"অনুমতি দেওয়া হয়নি। পরে সেটিংস থেকে চালু করতে পারবেন": "Permission not given. You can turn it on later from settings",
 };
