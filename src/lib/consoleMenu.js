@@ -28,7 +28,7 @@ export const TODO_ITEMS = [
   { name: 'ডেলিভারি ডিসপিউট', desc: 'কাস্টমার বা রাইডারের অভিযোগ মীমাংসা', href: '/console/disputes', perm: '/admin/delivery-disputes', keys: 'অভিযোগ সমস্যা', types: ['dispute'] },
   { name: 'লোকাল রাইড রিপোর্ট', desc: 'লোকাল রাইড নিয়ে আসা রিপোর্ট', href: '/console/local-rides?tab=reports', perm: '/admin/local-rides', keys: 'অভিযোগ', types: ['ride_report'] },
   { name: 'রেফারের উইথড্র', desc: 'পয়েন্ট তুলতে চাওয়া ইউজারকে টাকা পাঠানো', href: '/console/referrals', adminOnly: true, keys: 'পয়েন্ট বিকাশ', types: ['withdraw'] },
-  { name: 'স্ক্রেচ কার্ড বিজয়ীর পেমেন্ট', desc: 'বিজয়ীর নম্বর যাচাই ও টাকা পাঠানো', href: '/console/scratch-cards', perm: '/admin/scratch-cards', keys: 'পুরস্কার', types: ['scratch'] },
+  { name: 'স্ক্রেচ কার্ড বিজয়ীর পেমেন্ট', desc: 'বিজয়ীর নম্বর যাচাই ও টাকা পাঠানো', href: '/console/scratch-cards', perm: '/admin/scratch-cards', noLegacy: true, keys: 'পুরস্কার', types: ['scratch'] },
 ];
 
 // admin_todo() RPC-র ধরন → দেখানো নাম ও লিংক
@@ -77,7 +77,7 @@ export const MENU = [
       { name: 'দোকান', desc: 'খোঁজা, চালু/লুকানো, জনপ্রিয়, কমিশন, মালিক-স্টাফ, মেনু, দোকানের ক্রম', href: '/console/shops', perm: '/admin/delivery-shops', keys: 'রেস্টুরেন্ট আইটেম মেনু দোকান ও মেনু' },
       { name: 'নতুন দোকান যোগ', desc: 'নাম, ছবি, লোকেশন, ক্যাটাগরি, সময়', href: '/console/shop-edit', perm: '/admin/delivery-shops', keys: 'আইটেম দাম ছবি মেনু' },
       { name: 'শপ ক্যাটাগরি', desc: 'মার্কেটের ক্যাটাগরি (খাবার, মুদি…): যোগ, নাম, আইকন, ক্রম, চালু/বন্ধ', href: '/console/market-cats', adminOnly: true },
-      { name: 'দোকানপ্রতি কমিশন', desc: 'কোন দোকান থেকে কত % কমিশন', href: '/console/shop-commission', perm: '/admin/delivery-shop-settings', keys: 'কমিশন' },
+      { name: 'দোকানপ্রতি কমিশন', desc: 'কোন দোকান থেকে কত % কমিশন', href: '/console/shop-commission', adminOnly: true, keys: 'কমিশন' },
       { name: 'কুইক ডেলিভারির হিসাব', desc: 'অর্ডার, বাতিলের হার ও কারণ, গড় সময় (৭/৩০ দিন)', href: '/console/qd-stats', perm: '/admin/delivery-orders', keys: 'রিপোর্ট বাতিল মেট্রিক হিসাব পরিসংখ্যান' },
     ],
   },
@@ -95,7 +95,7 @@ export const MENU = [
     id: 'money', name: 'টাকা-পয়সা', desc: 'কোম্পানি ও মার্কেটপ্লেসের হিসাব',
     icon: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/><circle cx="16" cy="14.5" r="1.5"/>',
     items: [
-      { name: 'কোম্পানির হিসাব', desc: 'জমা, আয়, খরচ, দৈনিক হিসাব ও Excel; ওয়ালেট ও অগ্রিমের এন্ট্রি নিজে ওঠে', href: '/console/hisab', perm: '/admin/hisab', keys: 'আয় খরচ ব্যালেন্স হিসাব' },
+      { name: 'কোম্পানির হিসাব', desc: 'জমা, আয়, খরচ, দৈনিক হিসাব ও Excel; ওয়ালেট ও অগ্রিমের এন্ট্রি নিজে ওঠে', href: '/console/hisab', perm: '/admin/hisab', noLegacy: true, keys: 'আয় খরচ ব্যালেন্স হিসাব' },
       { name: 'রাইডার ওয়ালেট', desc: 'রাইডারের ব্যালেন্স ও অগ্রিম/জমা/তোলার অনুরোধ', href: '/console/wallets', perm: '/admin/delivery-orders', keys: 'ওয়ালেট ক্যাশ' },
       { name: 'অগ্রিম পেমেন্ট যাচাই', desc: 'কাস্টমারের বিকাশ/নগদ অগ্রিম: কোন নম্বরে, কে যাচাই করেছে', href: '/console/payments', perm: '/admin/delivery-orders', keys: 'TrxID বিকাশ নগদ' },
       { name: 'মার্কেটপ্লেসের হিসাব', desc: 'লাভ-লস ও চুক্তিবদ্ধ দোকানের পাওনা', href: '/console/money', perm: '/admin/delivery-orders', keys: 'পাওনা লাভ লস ক্ষতি' },
@@ -148,7 +148,7 @@ export const MENU = [
     icon: '<path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12"/>',
     items: [
       { name: 'নোটিফিকেশন পাঠান', desc: 'নির্দিষ্ট ইউজার, গ্রুপ বা সবাইকে; কে পড়েছে', href: '/console/notifications', perm: '/admin/notifications', keys: 'পুশ মেসেজ প্রমো' },
-      { name: 'স্ক্রেচ কার্ড ক্যাম্পেইন', desc: 'পুরস্কার, সময়কাল, নিয়ম ও বিজয়ীর পেমেন্ট', href: '/console/scratch-cards', perm: '/admin/scratch-cards', keys: 'পুরস্কার' },
+      { name: 'স্ক্রেচ কার্ড ক্যাম্পেইন', desc: 'পুরস্কার, সময়কাল, নিয়ম ও বিজয়ীর পেমেন্ট', href: '/console/scratch-cards', perm: '/admin/scratch-cards', noLegacy: true, keys: 'পুরস্কার' },
     ],
   },
   {
@@ -159,7 +159,7 @@ export const MENU = [
       { name: 'ডেলিভারি চার্জ', desc: 'দূরত্ব অনুযায়ী চার্জ ও নির্দিষ্ট জায়গার চার্জ', href: '/console/delivery-fare', adminOnly: true, keys: 'ভাড়া চার্জ' },
       { name: 'হোমপেজ ও ক্যাটাগরি', desc: 'হোমপেজের সেকশনের ক্রম, ক্যাটাগরির সিরিয়াল', href: '/console/categories', perm: '/admin/categories', keys: 'সিরিয়াল' },
       { name: 'ছবি', desc: 'ফিচার্ড ছবি, হেডার, ক্যাটাগরির ছবি, লোগো, ছবি ছোট করা', href: '/console/images', perm: '/admin/images', keys: 'লোগো ব্যানার' },
-      { name: 'লোকেশন ইম্পোর্ট', desc: 'ম্যাপ থেকে জায়গার নাম যোগ (ডেলিভারির সাজেশন)', href: '/console/seed-locations', perm: '/admin/seed-locations', keys: 'OSM ম্যাপ' },
+      { name: 'লোকেশন ইম্পোর্ট', desc: 'ম্যাপ থেকে জায়গার নাম যোগ (ডেলিভারির সাজেশন)', href: '/console/seed-locations', adminOnly: true, keys: 'OSM ম্যাপ' },
     ],
   },
   {
@@ -180,6 +180,8 @@ export function visibleItem(item, data, canOpenAdminPath) {
   if (!data) return false;
   if (item.always) return true;
   if (item.superOnly) return data.isSuper;
+  // noLegacy: পেজ শুধু সুপার অ্যাডমিন বা রোলের অনুমতিওয়ালা স্টাফ খোলে (রোলহীন পুরনো মডারেটর নয়, যেমন হিসাব/স্ক্র্যাচ কার্ড)
+  if (item.noLegacy && !data.isSuper && !(data.access && data.access.isStaff)) return false;
   return canOpenAdminPath(item.perm || item.href, data, !!item.adminOnly);
 }
 
