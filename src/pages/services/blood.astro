@@ -510,41 +510,97 @@ const groupsWithCount = bloodGroupSlugs.map((g) => ({
       .replace(/'/g, '&#39;');
   }
 
-  async function loadCurrentRequests() {
+  // ============================================================
+  // "বর্তমান রিকোয়েস্ট" ট্যাব। খোলা থাকলে প্রতি ২০ সেকেন্ডে চুপচাপ রিফ্রেশ (চলমান রিকোয়েস্ট থাকলে),
+  // নতুন ডোনার সাড়া দিলে সাথে সাথে কার্ডে আসে + টোস্ট। কিছু না বদলালে আবার আঁকা হয় না
+  // (খোলা ডোনার-তালিকা বন্ধ হয়ে যায় না)। অ্যাপ পেছনে থাকলে আনা নয়।
+  // ============================================================
+  let curSig = '';
+  let curRespCount: Record<string, number> = {};
+  let curHasActive = false;
+  let curLoading = false;
+
+  function currentTabVisible() {
+    return !document.hidden && !!overlay?.classList.contains('open') && !!tabPanels.current?.classList.contains('active');
+  }
+  setInterval(() => {
+    if (curHasActive && currentTabVisible()) loadCurrentRequests({ silent: true });
+  }, 20000);
+  document.addEventListener('visibilitychange', () => {
+    if (curHasActive && currentTabVisible()) loadCurrentRequests({ silent: true });
+  });
+
+  async function loadCurrentRequests({ silent = false } = {}) {
     const loading = document.getElementById('currentRequestsLoading');
     const empty = document.getElementById('currentRequestsEmpty');
     const list = document.getElementById('currentRequestsList');
+    if (silent && curLoading) return;
+    curLoading = true;
+    try {
+      await renderCurrentRequests({ silent, loading, empty, list });
+    } finally {
+      curLoading = false;
+    }
+  }
 
-    loading.style.display = 'block';
-    empty.style.display = 'none';
-    list.innerHTML = '';
+  async function renderCurrentRequests({ silent, loading, empty, list }) {
+    if (!silent) {
+      loading.style.display = 'block';
+      empty.style.display = 'none';
+      list.innerHTML = '';
+      curSig = '';
+    }
 
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) {
       loading.style.display = 'none';
       empty.style.display = 'block';
+      curHasActive = false;
       return;
     }
 
-    const { data: requests } = await supabase
+    const { data: requests, error: reqErr } = await supabase
       .from('blood_requests')
       .select('id, blood_group, upazila, details, status, created_at')
       .eq('requester_user_id', session.user.id)
       .order('created_at', { ascending: false });
 
+    if (silent && reqErr) return; // নেট সমস্যায় চুপচাপ রিফ্রেশ বাদ, আগের কার্ড থাকে
     loading.style.display = 'none';
 
     if (!requests || requests.length === 0) {
+      list.innerHTML = '';
       empty.style.display = 'block';
+      curHasActive = false;
+      curSig = '';
       return;
     }
+    empty.style.display = 'none';
+
+    // সব রিকোয়েস্টের সাড়া এক কোয়েরিতে (আগে প্রতিটার জন্য আলাদা)
+    const { data: allResponses, error: respErr } = await supabase
+      .from('blood_request_responses')
+      .select('blood_request_id, donor_name, donor_phone, created_at')
+      .in('blood_request_id', requests.map((r) => r.id))
+      .order('created_at', { ascending: false });
+    if (silent && respErr) return;
+    const respBy: Record<string, any[]> = {};
+    (allResponses || []).forEach((r) => { (respBy[r.blood_request_id] ||= []).push(r); });
+
+    const sig = JSON.stringify(requests.map((r) => [r.id, r.status, (respBy[r.id] || []).length]));
+    curHasActive = requests.some((r) => r.status === 'active');
+    if (silent && sig === curSig) return;
+    if (silent && curSig) {
+      const fresh = requests.some((r) => r.status === 'active' && (respBy[r.id] || []).length > (curRespCount[r.id] || 0));
+      if (fresh) window.showToast('নতুন ডোনার সাড়া দিয়েছেন, কল করে কথা বলুন', 'success', 4000);
+    }
+    curSig = sig;
+    curRespCount = {};
+    requests.forEach((r) => { curRespCount[r.id] = (respBy[r.id] || []).length; });
+    list.innerHTML = '';
 
     for (const req of requests) {
-      const { data: responses } = await supabase
-        .from('blood_request_responses')
-        .select('donor_name, donor_phone, created_at')
-        .eq('blood_request_id', req.id)
-        .order('created_at', { ascending: false });
+      const responses = respBy[req.id] || [];
 
       const card = document.createElement('div');
       card.className = 'req-card';
@@ -558,11 +614,13 @@ const groupsWithCount = bloodGroupSlugs.map((g) => ({
       const responseListHtml = (responses && responses.length > 0)
         ? responses.map((r) => `
             <div class="donor-row">
-              <span class="donor-name">${esc(r.donor_name)}</span>
-              <a href="tel:${esc(r.donor_phone)}" class="donor-phone">${esc(r.donor_phone)}</a>
+              <span class="donor-name">${esc(r.donor_name)}<small class="donor-sub">${formatTimeAgo(r.created_at)}</small></span>
+              <a href="tel:${esc(r.donor_phone)}" class="donor-phone"><i class="fas fa-phone"></i> কল করুন</a>
             </div>
           `).join('')
-        : `<p class="no-responses">এখনো কেউ আগ্রহ দেখায়নি</p>`;
+        : req.status === 'active'
+          ? `<p class="no-responses">এখনো কেউ সাড়া দেননি। কেউ সাড়া দিলে এখানে সাথে সাথে দেখাবে।</p>`
+          : `<p class="no-responses">কেউ সাড়া দেননি</p>`;
 
       card.innerHTML = `
         <div class="req-card-header">
@@ -628,23 +686,36 @@ const groupsWithCount = bloodGroupSlugs.map((g) => ({
       });
     });
 
+    // ভুলে চাপ এড়াতে দুই ধাপ: প্রথম চাপে "নিশ্চিত?", ৪ সেকেন্ডের মধ্যে আবার চাপলে বন্ধ
+    const FULFILL_HTML = '<i class="fas fa-check"></i> ব্লাড ম্যানেজ হয়ে গেছে';
     list.querySelectorAll('.btn-fulfill').forEach((btn) => {
+      let armTimer: ReturnType<typeof setTimeout> | undefined;
       btn.addEventListener('click', async () => {
-        const requestId = btn.getAttribute('data-request-id');
-        (btn as HTMLButtonElement).disabled = true;
-        btn.textContent = 'আপডেট হচ্ছে...';
+        const b = btn as HTMLButtonElement;
+        if (!b.classList.contains('is-armed')) {
+          b.classList.add('is-armed');
+          b.innerHTML = '<i class="fas fa-circle-check"></i> নিশ্চিত? আবার চাপুন, অনুরোধ বন্ধ হবে';
+          armTimer = setTimeout(() => { b.classList.remove('is-armed'); b.innerHTML = FULFILL_HTML; }, 4000);
+          return;
+        }
+        clearTimeout(armTimer);
+        const requestId = b.getAttribute('data-request-id');
+        b.disabled = true;
+        b.textContent = 'আপডেট হচ্ছে...';
 
         const { data, error } = await supabase.rpc('mark_blood_request_fulfilled', {
           p_blood_request_id: requestId,
         });
 
         if (error || !data?.success) {
-          alert('আপডেট করতে সমস্যা হয়েছে, আবার চেষ্টা করুন');
-          (btn as HTMLButtonElement).disabled = false;
-          btn.innerHTML = '<i class="fas fa-check"></i> ব্লাড ম্যানেজ হয়ে গেছে';
+          window.showToast('আপডেট করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।', 'error');
+          b.disabled = false;
+          b.classList.remove('is-armed');
+          b.innerHTML = FULFILL_HTML;
           return;
         }
 
+        window.showToast('আলহামদুলিল্লাহ! অনুরোধটি বন্ধ করা হয়েছে', 'success');
         loadCurrentRequests();
       });
     });
@@ -1147,6 +1218,11 @@ const groupsWithCount = bloodGroupSlugs.map((g) => ({
     font-weight: 700;
     font-size: 0.85rem;
     cursor: pointer;
+  }
+
+  .btn-fulfill.is-armed {
+    background: #14693A;
+    box-shadow: 0 0 0 3px rgba(30, 158, 90, 0.25);
   }
 
   .btn-donor-list {

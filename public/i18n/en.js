@@ -4684,4 +4684,10 @@ window.SF_I18N_EN = {
 "লিংকটি পুরনো বা ভুল হতে পারে। হোম থেকে আবার খুঁজে নিন।": "The link may be old or wrong. Find it again from home.",
 "হোমে ফিরুন": "Back to home",
 "আগের পেজে যান": "Go back",
+"নতুন ডোনার সাড়া দিয়েছেন, কল করে কথা বলুন": "A new donor has responded, call them to talk",
+"এখনো কেউ সাড়া দেননি। কেউ সাড়া দিলে এখানে সাথে সাথে দেখাবে।": "No one has responded yet. Responses will show here right away.",
+"কেউ সাড়া দেননি": "No one responded",
+"নিশ্চিত? আবার চাপুন, অনুরোধ বন্ধ হবে": "Sure? Tap again to close the request",
+"আপডেট করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।": "Couldn't update. Check your internet and try again.",
+"আলহামদুলিল্লাহ! অনুরোধটি বন্ধ করা হয়েছে": "Alhamdulillah! The request has been closed",
 };
