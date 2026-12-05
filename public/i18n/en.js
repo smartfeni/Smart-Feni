@@ -4692,4 +4692,11 @@ window.SF_I18N_EN = {
 "আলহামদুলিল্লাহ! অনুরোধটি বন্ধ করা হয়েছে": "Alhamdulillah! The request has been closed",
 "আলহামদুলিল্লাহ! অনুরোধ বন্ধ হয়েছে। যারা সাড়া দিয়েছিলেন তাদের জানিয়ে দেওয়া হয়েছে": "Alhamdulillah! The request is closed. Everyone who responded has been notified",
 "🩸 {} রক্তের প্রয়োজন মিটে গেছে। সাড়া দেওয়ার জন্য অনেক ধন্যবাদ, আপনার মতো মানুষদের জন্যই ফেনী এগিয়ে যায়।": "🩸 The {} blood need has been met. Thank you so much for responding, people like you move Feni forward.",
+"এখন টাকা লাগবে না। পণ্য হাতে পেয়ে পুরো টাকা দিন।": "No payment now. Pay the full amount when you receive the items.",
+"এখন টাকা লাগবে না। রাইডার কনফার্ম করলে জানিয়ে দেব। পণ্য হাতে পেয়ে পুরো টাকা দিন।": "No payment now. We'll let you know when a rider confirms. Pay the full amount when you receive the items.",
+"এখন টাকা লাগবে না। রাইডার কনফার্ম করলে জানিয়ে দেব, তখন ডেলিভারি চার্জ বা পুরো টাকা অগ্রিম দেবেন (বিকাশ/নগদ)। রাইডার আপনাকে কল করতে পারেন।": "No payment now. We'll let you know when a rider confirms; then pay the delivery charge or the full amount in advance (bKash/Nagad). The rider may call you.",
+"এখন টাকা লাগবে না। রাইডার কনফার্ম করলে জানিয়ে দেব। পণ্যের দাম রাইডার কিনে জানাবেন, পণ্য হাতে পেয়ে পুরো টাকা দিন।": "No payment now. We'll let you know when a rider confirms. The rider will tell you the price after buying; pay the full amount when you receive the items.",
+"এখন টাকা লাগবে না। রাইডার কনফার্ম করলে জানিয়ে দেব, তখন ডেলিভারি চার্জ অগ্রিম দেবেন (বিকাশ/নগদ)। পণ্যের দাম রাইডার কিনে জানাবেন। রাইডার আপনাকে কল করতে পারেন।": "No payment now. We'll let you know when a rider confirms; then pay the delivery charge in advance (bKash/Nagad). The rider will tell you the price after buying. The rider may call you.",
+"এখন টাকা লাগবে না। রাইডার কনফার্ম করলে জানিয়ে দেব। চার্জ রাইডারকে হাতে দিন।": "No payment now. We'll let you know when a rider confirms. Pay the charge to the rider in cash.",
+"এখন টাকা লাগবে না। রাইডার কনফার্ম করলে জানিয়ে দেব, তখন ডেলিভারি চার্জ অগ্রিম দেবেন (বিকাশ/নগদ)। রাইডার আপনাকে কল করতে পারেন।": "No payment now. We'll let you know when a rider confirms; then pay the delivery charge in advance (bKash/Nagad). The rider may call you.",
 };

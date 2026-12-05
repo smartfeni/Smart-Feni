@@ -166,6 +166,18 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
     let needCust = false;
     let custFare = '';
     function custOk() { const n = Number(custFare); return Number.isInteger(n) && n >= 40 && n <= 500; }
+    // ক্যাশ অন ডেলিভারি পাওয়ার যোগ্য কিনা (my_cod_status) — শিট/পেমেন্ট লেখার জন্য। ধীর/ব্যর্থ হলে false, অর্ডার আটকায় না।
+    let codOk = false;
+    let codP = null;
+    function codEligible() {
+      if (!codP) {
+        codP = Promise.race([
+          Promise.resolve(supabase.rpc('my_cod_status')).then(({ data }) => !!(data && data.eligible)).catch(() => false),
+          new Promise((r) => setTimeout(() => r(false), 2500)),
+        ]).then((v) => { codOk = v; return v; });
+      }
+      return codP;
+    }
     function custFareCard() {
       const c = card('আপনার প্রস্তাবিত ডেলিভারি চার্জ', 'scooter');
       const l = mk('label', 'qa-lbl'); l.appendChild(document.createTextNode('চার্জ (৳৪০–৫০০) ')); l.appendChild(mk('i', '', '*'));
@@ -572,9 +584,14 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
       }
       rows.push(['ঠিকানা', d ? d.address : '']);
       rows.push([needCust ? 'ডেলিভারি চার্জ (আপনার প্রস্তাব)' : 'ডেলিভারি চার্জ', fare !== null ? tk(fare) : '—', 'tot']);
+      const cod = await codEligible();
       const note = type === 'anything'
-        ? 'এখন টাকা লাগবে না। রাইডার কনফার্ম হলে ১ ঘণ্টার মধ্যে অগ্রিম দিতে হবে: কমপক্ষে ডেলিভারি চার্জ (বিকাশ/নগদ), নাহলে অর্ডার অটো-বাতিল হবে। পণ্যের দাম রাইডার কিনে জানাবেন। রাইডার অন্য চার্জ অফার করলে আপনি মেনে নিলে তবেই চূড়ান্ত।'
-        : 'এখন টাকা লাগবে না। রাইডার কনফার্ম হলে ১ ঘণ্টার মধ্যে ডেলিভারি চার্জ অগ্রিম দিতে হবে (বিকাশ/নগদ), নাহলে অর্ডার অটো-বাতিল হবে। রাইডার অন্য চার্জ অফার করলে আপনি মেনে নিলে তবেই চূড়ান্ত।';
+        ? (cod
+          ? 'এখন টাকা লাগবে না। রাইডার কনফার্ম করলে জানিয়ে দেব। পণ্যের দাম রাইডার কিনে জানাবেন, পণ্য হাতে পেয়ে পুরো টাকা দিন।'
+          : 'এখন টাকা লাগবে না। রাইডার কনফার্ম করলে জানিয়ে দেব, তখন ডেলিভারি চার্জ অগ্রিম দেবেন (বিকাশ/নগদ)। পণ্যের দাম রাইডার কিনে জানাবেন। রাইডার আপনাকে কল করতে পারেন।')
+        : (cod
+          ? 'এখন টাকা লাগবে না। রাইডার কনফার্ম করলে জানিয়ে দেব। চার্জ রাইডারকে হাতে দিন।'
+          : 'এখন টাকা লাগবে না। রাইডার কনফার্ম করলে জানিয়ে দেব, তখন ডেলিভারি চার্জ অগ্রিম দেবেন (বিকাশ/নগদ)। রাইডার আপনাকে কল করতে পারেন।');
       return window.SFMarketConfirm.open({ rows, note });
     }
 
@@ -644,6 +661,7 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
       const stop = (t) => { body.textContent = ''; const d = mk('div', 'qa-empty'); d.appendChild(icon('scooter')); d.appendChild(mk('div', '', t)); body.appendChild(d); };
       funnelStep('market', session ? 'anything_open' : 'login_wall');
       if (!session) { stop('অর্ডার দিতে লগইন করুন।'); if (window.openAuthModal) window.openAuthModal(); return; }
+      codEligible();
       const access = await marketAccess();
       if (!access.allowed) { stop(marketBlockedText(access)); if (access.failed) body.firstChild.appendChild(marketRetryBtn()); return; }
       try {
