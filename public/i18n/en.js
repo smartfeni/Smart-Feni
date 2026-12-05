@@ -4690,4 +4690,6 @@ window.SF_I18N_EN = {
 "নিশ্চিত? আবার চাপুন, অনুরোধ বন্ধ হবে": "Sure? Tap again to close the request",
 "আপডেট করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।": "Couldn't update. Check your internet and try again.",
 "আলহামদুলিল্লাহ! অনুরোধটি বন্ধ করা হয়েছে": "Alhamdulillah! The request has been closed",
+"আলহামদুলিল্লাহ! অনুরোধ বন্ধ হয়েছে। যারা সাড়া দিয়েছিলেন তাদের জানিয়ে দেওয়া হয়েছে": "Alhamdulillah! The request is closed. Everyone who responded has been notified",
+"🩸 {} রক্তের প্রয়োজন মিটে গেছে। সাড়া দেওয়ার জন্য অনেক ধন্যবাদ, আপনার মতো মানুষদের জন্যই ফেনী এগিয়ে যায়।": "🩸 The {} blood need has been met. Thank you so much for responding, people like you move Feni forward.",
 };
