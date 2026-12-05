@@ -248,6 +248,7 @@ export function mountConsoleSerials(root, opts = {}) {
   function card(r) {
     const late = isLate(r);
     const c = el('div', 'csr-card' + (late ? ' late' : ''));
+    c.dataset.focusId = r.id;
     const top = el('div', 'csr-top');
     const main = el('div', 'csr-main');
     main.appendChild(el('div', 'csr-doc', needsDoctor(r) ? 'ডাক্তার এখনো ঠিক হয়নি' : (r.doctor_name || 'ডাক্তার')));

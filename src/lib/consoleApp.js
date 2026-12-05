@@ -116,7 +116,38 @@ export async function initConsole() {
     setInterval(() => { if (document.visibilityState === 'visible') refreshOrdersBadge(); }, 60000);
   }
   markNotifFromUrl().finally(refreshInboxBadge);
+  focusFromUrl();
   setInterval(() => { if (document.visibilityState === 'visible') refreshInboxBadge(); }, 60000);
+}
+
+// করণীয় তালিকা থেকে আসা ?focus=<id>: তালিকা লোড হলে [data-focus-id="<id>"] কার্ডে স্ক্রল করে কিছুক্ষণ হাইলাইট।
+// প্রতিটা পেজ কার্ড বানানোর সময় data-focus-id বসায় (ভাঁজ/অন্য ট্যাবে থাকলে শুধু তালিকা খোলে)।
+// ১৫ সেকেন্ডে না মিললে জানায় (হয়তো আগেই কেউ শেষ করেছে)।
+function focusFromUrl() {
+  const id = new URLSearchParams(location.search).get('focus');
+  if (!id || !/^[0-9a-z-]{6,64}$/i.test(id)) return;
+  const sel = '[data-focus-id~="' + id + '"]'; // এক কার্ডে একাধিক আইটেম (যেমন একই লিস্টিংয়ের কয়েকটা রিপোর্ট) হলে স্পেসে আলাদা
+  let done = false;
+  const hit = () => {
+    const el = document.querySelector(sel);
+    if (!el || done) return !!el;
+    done = true;
+    el.dataset.focused = '1';
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const prev = el.style.boxShadow;
+    el.style.transition = 'box-shadow .3s';
+    el.style.boxShadow = '0 0 0 3px #FF6B35, 0 8px 24px rgba(255,107,53,.25)';
+    // কয়েক সেকেন্ড পর হালকা রিং থেকে যায়, যাতে স্টাফ স্ক্রল করে ফিরে এলেও কার্ডটা চেনা যায়
+    setTimeout(() => { el.style.boxShadow = (prev ? prev + ', ' : '') + '0 0 0 2px rgba(255,107,53,.5)'; }, 3500);
+    return true;
+  };
+  if (hit()) return;
+  const mo = new MutationObserver(() => { if (hit()) mo.disconnect(); });
+  mo.observe(document.body, { childList: true, subtree: true });
+  setTimeout(() => {
+    mo.disconnect();
+    if (!done && window.showToast) window.showToast('আইটেমটি তালিকায় পাওয়া যায়নি, হয়তো আগেই শেষ হয়েছে', 'info');
+  }, 15000);
 }
 
 // push ট্যাপে আসা ?notif=<id>: নিজের নোটিফিকেশন পড়া হিসেবে চিহ্ন (RLS: শুধু নিজেরটা)
