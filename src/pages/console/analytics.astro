@@ -85,6 +85,22 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
           </div>
         </div>
 
+        <!-- ===== ফানেল: কোন ধাপে কত মানুষ হারাচ্ছে (RPC admin_funnels) ===== -->
+        <div class="fn-card">
+          <div class="fn-head">
+            <h2><i class="fas fa-filter"></i> ফানেল: কোন ধাপে কত মানুষ থামছে</h2>
+            <span class="fn-range" id="fnRange"></span>
+          </div>
+          <div class="fn-tabs" role="tablist" id="fnTabs">
+            <button type="button" class="fn-tab active" data-fn="market" role="tab" aria-selected="true">কুইক ডেলিভারি</button>
+            <button type="button" class="fn-tab" data-fn="signup" role="tab" aria-selected="false">সাইনআপ</button>
+            <button type="button" class="fn-tab" data-fn="blood" role="tab" aria-selected="false">রক্ত</button>
+            <button type="button" class="fn-tab" data-fn="serial" role="tab" aria-selected="false">ডাক্তার সিরিয়াল</button>
+          </div>
+          <div id="fnBody" class="fn-body"></div>
+          <p class="fn-note">মানুষ = আলাদা ডিভাইস। "আসল" চিহ্নিত ধাপ সরাসরি ডাটাবেস থেকে, বাকিগুলো অ্যাপের ইভেন্ট (৫ ডিসেম্বর ২০২৬-এর আপডেট লাইভ হওয়ার পর থেকে গোনা শুরু)।</p>
+        </div>
+
         <!-- ===== ব্রেকডাউন — উপজেলা ও ক্যাটাগরি ===== -->
         <div class="breakdown-grid">
           <div class="breakdown-card">
@@ -454,6 +470,38 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     }
   </style>
 
+  <style is:global>
+    /* ফানেল (JS দিয়ে বসানো HTML, তাই global) */
+    .fn-card { background: #fff; border-radius: 20px; padding: 20px; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06); margin-bottom: 20px; }
+    .fn-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .fn-head h2 { margin: 0; font-size: 1.05rem; color: #1B2A4A; }
+    .fn-head h2 i { color: #FF6B35; margin-right: 6px; }
+    .fn-range { font-size: 0.8rem; color: #64748B; }
+    .fn-tabs { display: flex; gap: 6px; overflow-x: auto; margin: 14px 0 12px; padding-bottom: 2px; scrollbar-width: none; }
+    .fn-tabs::-webkit-scrollbar { display: none; }
+    .fn-tab { flex: none; border: 1.5px solid #E2E8F0; background: #fff; color: #1B2A4A; border-radius: 999px; padding: 8px 14px; font: inherit; font-size: 0.86rem; font-weight: 600; cursor: pointer; }
+    .fn-tab.active { background: #1B2A4A; border-color: #1B2A4A; color: #fff; }
+    .fn-row { padding: 8px 0; border-bottom: 1px dashed #EEF2F6; }
+    .fn-row:last-of-type { border-bottom: 0; }
+    .fn-row-top { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+    .fn-label { font-size: 0.9rem; color: #1B2A4A; font-weight: 600; }
+    .fn-db { font-style: normal; font-size: 0.68rem; font-weight: 700; color: #14693A; background: #E8F7EE; border-radius: 999px; padding: 1px 7px; margin-left: 4px; vertical-align: 1px; }
+    .fn-n { font-weight: 800; color: #1B2A4A; font-size: 1rem; }
+    .fn-track { height: 8px; background: #F1F5F9; border-radius: 999px; margin: 6px 0 4px; overflow: hidden; }
+    .fn-fill { height: 100%; background: #FF6B35; border-radius: 999px; min-width: 2px; }
+    .fn-fill.is-db { background: #1E9E5A; }
+    .fn-pct { font-size: 0.75rem; color: #64748B; }
+    .fn-pct.is-low { color: #C2410C; font-weight: 700; }
+    .fn-side { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .fn-side span { background: #F8FAFC; border-radius: 10px; padding: 6px 10px; font-size: 0.8rem; color: #475569; }
+    .fn-side b { color: #1B2A4A; }
+    .fn-errs { margin-top: 14px; background: #FFF7ED; border-radius: 14px; padding: 12px 14px; }
+    .fn-errs-title { margin: 0 0 6px; font-size: 0.82rem; font-weight: 700; color: #9A3412; }
+    .fn-err { display: flex; justify-content: space-between; font-size: 0.85rem; color: #1B2A4A; padding: 3px 0; }
+    .fn-empty { color: #64748B; font-size: 0.9rem; margin: 10px 0; }
+    .fn-note { margin: 12px 0 0; font-size: 0.74rem; color: #64748B; line-height: 1.5; }
+  </style>
+
   <script>
     import { onConsoleReady, canOpenAdminPath } from '../../lib/consoleApp.js';
     import { supabase } from '../../lib/supabase.js';
@@ -587,6 +635,103 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       }).join('');
     }
 
+    // ===== ফানেল =====
+    // ধাপ: ev = অ্যাপের funnel_step ইভেন্ট (আলাদা ডিভাইস), db = ডাটাবেসের আসল হিসাব
+    const FUNNELS = {
+      market: {
+        main: [['ev', 'home', 'কুইক ডেলিভারি খুলেছেন'], ['ev', 'shop', 'দোকানে ঢুকেছেন'], ['ev', 'cart_add', 'কার্টে পণ্য যোগ'], ['ev', 'checkout', 'চেকআউটে এসেছেন'], ['ev', 'submit', 'অর্ডার দিতে চেপেছেন'], ['ev', 'placed', 'অর্ডার হয়েছে'], ['db', 'market_orders', 'অর্ডার (যেকোনো কিছুসহ)'], ['db', 'market_paid', 'অগ্রিম/COD কনফার্ম'], ['db', 'market_completed', 'ডেলিভারি সম্পন্ন']],
+        side: [['ev', 'anything_open', '"যেকোনো কিছু" ফর্ম খুলেছেন'], ['ev', 'login_wall', 'লগইন না থাকায় থেমেছেন'], ['db', 'market_cancelled', 'বাতিল অর্ডার']],
+      },
+      signup: {
+        main: [['ev', 'open', 'সাইনআপ ফর্ম খুলেছেন'], ['ev', 'step1_try', '১ম ধাপে "পরবর্তী" চেপেছেন'], ['ev', 'step2', '২য় ধাপে পৌঁছেছেন'], ['ev', 'submit', 'জমা দিয়েছেন'], ['ev', 'done', 'অ্যাকাউন্ট তৈরি (অ্যাপে)'], ['db', 'signup_new', 'নতুন অ্যাকাউন্ট (সব উপায়ে)']],
+        side: [],
+      },
+      blood: {
+        main: [['ev', 'page', 'রক্তের পেজ দেখেছেন'], ['ev', 'form_open', 'অনুরোধ ফর্ম খুলেছেন'], ['ev', 'submit', 'জমা দিয়েছেন'], ['db', 'blood_requests', 'অনুরোধ হয়েছে'], ['db', 'blood_responded', 'ডোনার সাড়া দিয়েছেন'], ['db', 'blood_fulfilled', 'রক্ত ম্যানেজ হয়েছে']],
+        side: [['ev', 'login_wall', 'লগইন না থাকায় থেমেছেন']],
+      },
+      serial: {
+        main: [['dv', 'doctor_views', 'ডাক্তারের পেজ দেখেছেন'], ['ev', 'form_open', 'সিরিয়াল ফর্ম খুলেছেন'], ['ev', 'submit', 'জমা দিয়েছেন'], ['ev', 'done', 'অনুরোধ গেছে (অ্যাপে)'], ['db', 'serial_requests', 'সিরিয়াল অনুরোধ'], ['db', 'serial_confirmed', 'সিরিয়াল কনফার্ম']],
+        side: [['ev', 'login_wall', 'লগইন না থাকায় থেমেছেন']],
+      },
+    };
+    const REASONS = {
+      step1_fields: '১ম ধাপে ঘর খালি/ভুল', step2_fields: '২য় ধাপে ঘর খালি/ভুল', short_password: 'ছোট পাসওয়ার্ড',
+      bad_email: 'ভুল ইমেইল', email_taken: 'ইমেইল আগে থেকে আছে', phone_taken: 'ফোন আগে থেকে আছে',
+      no_blood_group: 'ব্লাড গ্রুপ দেননি', already_registered: 'আগেই অ্যাকাউন্ট আছে', signup_failed: 'সাইনআপ ব্যর্থ',
+      fields: 'ঘর খালি/ভুল', insert_failed: 'জমা ব্যর্থ', network: 'ইন্টারনেট সমস্যা',
+      ITEM_UNAVAILABLE: 'পণ্য নেই', SHOP_CLOSED: 'দোকান বন্ধ', login_required: 'লগইন লাগবে', unknown: 'অজানা',
+    };
+    let fnData = null;
+    let fnActive = 'market';
+    let fnSeq = 0;
+
+    function fnValue(d, src, key, funnel) {
+      if (src === 'db') return Number((d.db || {})[key]) || 0;
+      if (src === 'dv') return Number(d.doctor_views) || 0;
+      const row = (d.steps || []).find((x) => x.funnel === funnel && x.step === key);
+      return row ? Number(row.n) || 0 : 0;
+    }
+
+    function renderFunnel() {
+      const body = document.getElementById('fnBody');
+      if (!body) return;
+      if (!fnData) { body.innerHTML = '<p class="fn-empty">লোড হচ্ছে…</p>'; return; }
+      const def = FUNNELS[fnActive];
+      const vals = def.main.map(([src, key]) => fnValue(fnData, src, key, fnActive));
+      const max = Math.max(1, ...vals);
+      let html = '';
+      def.main.forEach(([src, , label], i) => {
+        const n = vals[i];
+        const prev = i > 0 ? vals[i - 1] : null;
+        const pct = prev ? Math.round((n / prev) * 100) : null;
+        const low = pct !== null && pct < 50;
+        html += `
+          <div class="fn-row">
+            <div class="fn-row-top">
+              <span class="fn-label">${esc(label)}${src === 'db' ? ' <em class="fn-db">আসল</em>' : ''}</span>
+              <span class="fn-n">${bnNum(n)}</span>
+            </div>
+            <div class="fn-track"><div class="fn-fill${src === 'db' ? ' is-db' : ''}" style="width:${Math.round((n / max) * 100)}%"></div></div>
+            ${pct !== null ? `<span class="fn-pct${low ? ' is-low' : ''}">${prev ? 'আগের ধাপের ' + bnNum(pct) + '%' : '—'}</span>` : ''}
+          </div>`;
+      });
+      if (def.side.length) {
+        html += '<div class="fn-side">' + def.side.map(([src, key, label]) => `<span>${esc(label)}: <b>${bnNum(fnValue(fnData, src, key, fnActive))}</b></span>`).join('') + '</div>';
+      }
+      const errs = (fnData.errors || []).filter((e) => e.funnel === fnActive).slice(0, 6);
+      if (errs.length) {
+        html += '<div class="fn-errs"><p class="fn-errs-title"><i class="fas fa-triangle-exclamation"></i> যেখানে আটকেছেন (বার)</p>' +
+          errs.map((e) => `<div class="fn-err"><span>${esc(REASONS[e.reason] || e.reason)}</span><b>${bnNum(e.n)}</b></div>`).join('') + '</div>';
+      }
+      body.innerHTML = html;
+    }
+
+    async function loadFunnels() {
+      const seq = ++fnSeq;
+      const raw = parseInt(rangeFilter.value, 10) || 0;
+      const days = raw <= 0 ? 90 : raw;
+      fnData = null; renderFunnel();
+      const { data, error } = await supabase.rpc('admin_funnels', { p_days: days });
+      if (seq !== fnSeq) return;
+      const r = document.getElementById('fnRange');
+      if (r) r.textContent = raw <= 0 ? 'গত ৯০ দিন' : raw === 1 ? 'শেষ ২৪ ঘণ্টা' : 'গত ' + bnNum(days) + ' দিন';
+      if (error || !data) {
+        document.getElementById('fnBody').innerHTML = '<p class="fn-empty">ফানেল লোড করা যায়নি</p>';
+        return;
+      }
+      fnData = data;
+      renderFunnel();
+    }
+
+    document.querySelectorAll('#fnTabs .fn-tab').forEach((b) => {
+      b.addEventListener('click', () => {
+        fnActive = b.getAttribute('data-fn');
+        document.querySelectorAll('#fnTabs .fn-tab').forEach((x) => { x.classList.toggle('active', x === b); x.setAttribute('aria-selected', x === b ? 'true' : 'false'); });
+        renderFunnel();
+      });
+    });
+
     function render(summary) {
       renderStats(summary);
       renderBreakdown(summary.upazila, 'upazilaBreakdown', 'upazilaEmpty', upazilaNames);
@@ -599,13 +744,14 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       clearTimeout(searchTimer);
       searchTimer = setTimeout(loadSummary, 300);
     });
-    rangeFilter.addEventListener('change', loadSummary);
+    rangeFilter.addEventListener('change', () => { loadSummary(); loadFunnels(); });
     upazilaFilter.addEventListener('change', loadSummary);
 
     onConsoleReady((ctx) => {
       if (!canOpenAdminPath('/admin/analytics', ctx)) { document.getElementById('cxDeny').hidden = false; return; }
       document.getElementById('adminGuardedContent').hidden = false;
       loadSummary();
+      loadFunnels();
     });
   </script>
 </ConsoleShell>
