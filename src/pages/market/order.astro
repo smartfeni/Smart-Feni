@@ -361,6 +361,7 @@ import DisputeReasonModal from '../../components/delivery/DisputeReasonModal.ast
       const lp = lastPay();
       if (lp && lp.status === 'pending') return ['orange', 'অগ্রিম যাচাই হচ্ছে', 'যাচাই হলেই রাইডার রওনা দেবেন।', 'bags', true];
       if (kind() === 'anything' && req.purchase_total === null) return ['orange', 'রাইডার দাম জানাচ্ছেন…', 'রাইডার দোকানে গিয়ে দাম জানাবেন। চাইলে এখনই শুধু চার্জ দিতে পারেন।', 'basket', true];
+      if (codOk) return ['orange', 'পেমেন্ট বেছে নিন', 'অগ্রিম অথবা ক্যাশ অন ডেলিভারি, বেছে নিলেই রাইডার রওনা দেবেন।', 'bags', true];
       if (kind() === 'anything') return ['orange', 'দাম এসেছে, অগ্রিম দিন', 'রাইডারের পাঠানো দাম দেখে অগ্রিম দিন।', 'bags', true];
       if (kind() === 'send') return ['orange', 'অগ্রিম দিন', 'শুধু ডেলিভারি চার্জ দিলেই রাইডার নিতে যাবেন।', 'bags', true];
       return ['orange', 'অগ্রিম দিন', 'রাইডার ঠিক হয়েছে। অগ্রিম দিলেই দোকানে যাবেন।', 'bags', true];
@@ -505,7 +506,10 @@ import DisputeReasonModal from '../../components/delivery/DisputeReasonModal.ast
     function fullNow() { return Math.round(Number(req.items_total || 0)) + fareNow(); }
 
     function advanceCard() {
-      const c = card('অগ্রিম পেমেন্ট', 'bags');
+      const k = kind();
+      const noQuote = k === 'anything' && req.purchase_total === null;
+      const codMode = codOk && !noQuote; // COD যোগ্য: শুধু দুই অপশন (অগ্রিম / ক্যাশ অন ডেলিভারি), টাইমার নেই
+      const c = card(codMode ? 'পেমেন্ট' : 'অগ্রিম পেমেন্ট', 'bags');
       const lp = lastPay();
       if (lp && lp.status === 'pending') {
         const w = mk('div', 'qo-wait');
@@ -519,26 +523,35 @@ import DisputeReasonModal from '../../components/delivery/DisputeReasonModal.ast
         const e = mk('div', 'qo-bad', 'আগের পেমেন্ট (' + tk(lp.amount_claimed) + ') মেলেনি।' + (lp.admin_note ? ' কারণ: ' + lp.admin_note : '') + ' দেখে আবার জমা দিন।');
         c.appendChild(e);
       }
-      c.appendChild(mk('p', 'qo-sub', 'রাইডার দোকানে যাওয়ার আগে অগ্রিম দিন। বাকিটা পণ্য হাতে পেয়ে।'));
-      const left = advanceLeftMs(req);
-      if (left !== null) {
-        const dl = new Date(new Date(req.market_accepted_at).getTime() + 3600000);
-        const hh = dl.toLocaleTimeString('bn-BD', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Dhaka' });
-        const due = mk('div', 'qo-due');
-        due.setAttribute('role', 'timer');
-        const top = mk('div', 'qo-due-top');
-        top.appendChild(mk('span', '', '⏱ অগ্রিম দেওয়ার সময় বাকি'));
-        const cd = mk('b', '', left > 0 ? leftText(left) : 'সময় শেষ'); cd.setAttribute('data-adv-left', '');
-        top.appendChild(cd);
-        due.appendChild(top);
-        due.appendChild(mk('small', '', hh + '-এর মধ্যে না দিলে অর্ডারটি অটো-বাতিল হবে।'));
-        if (left < 10 * 60000) due.classList.add('late');
-        c.appendChild(due);
-        startTick();
+      if (!codMode) {
+        c.appendChild(mk('p', 'qo-sub', 'রাইডার দোকানে যাওয়ার আগে অগ্রিম দিন। বাকিটা পণ্য হাতে পেয়ে।'));
+        const left = advanceLeftMs(req);
+        if (left !== null) {
+          const dl = new Date(new Date(req.market_accepted_at).getTime() + 3600000);
+          const hh = dl.toLocaleTimeString('bn-BD', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Dhaka' });
+          const due = mk('div', 'qo-due');
+          due.setAttribute('role', 'timer');
+          const top = mk('div', 'qo-due-top');
+          top.appendChild(mk('span', '', '⏱ অগ্রিম দেওয়ার সময় বাকি'));
+          const cd = mk('b', '', left > 0 ? leftText(left) : 'সময় শেষ'); cd.setAttribute('data-adv-left', '');
+          top.appendChild(cd);
+          due.appendChild(top);
+          due.appendChild(mk('small', '', hh + '-এর মধ্যে না দিলে অর্ডারটি অটো-বাতিল হবে।'));
+          if (left < 10 * 60000) due.classList.add('late');
+          c.appendChild(due);
+          startTick();
+        }
       }
+      const optBtn = (t, sub, amt, onClick) => {
+        const b = mk('button', 'qo-opt');
+        b.type = 'button';
+        const l = mk('span'); l.appendChild(mk('b', '', t)); if (sub) l.appendChild(mk('small', '', sub));
+        b.appendChild(l);
+        if (amt !== null) b.appendChild(mk('em', '', tk(amt)));
+        b.addEventListener('click', onClick);
+        return b;
+      };
       const opts = mk('div', 'qo-opts');
-      const k = kind();
-      const noQuote = k === 'anything' && req.purchase_total === null;
       const opt = [];
       if (k === 'send') opt.push(['charge', 'ডেলিভারি চার্জ', fareNow(), 'এর বাইরে কিছু দিতে হবে না']);
       else if (noQuote) opt.push(['charge', 'শুধু ডেলিভারি চার্জ', fareNow(), 'পণ্যের দাম জানার পর বাকিটা']);
@@ -547,24 +560,13 @@ import DisputeReasonModal from '../../components/delivery/DisputeReasonModal.ast
         opt.push(['full', 'পুরো টাকা', fullNow(), 'ডেলিভারিতে আর কিছু দিতে হবে না']);
       }
       if (noQuote) c.appendChild(mk('div', 'qo-wait', 'রাইডার দাম জানালে "পুরো টাকা" অপশনও আসবে।'));
-      opt.forEach(([mode, t, amt, sub]) => {
-        const b = mk('button', 'qo-opt');
-        b.type = 'button';
-        const l = mk('span'); l.appendChild(mk('b', '', t)); l.appendChild(mk('small', '', sub));
-        b.appendChild(l);
-        b.appendChild(mk('em', '', tk(amt)));
-        b.addEventListener('click', () => openPay(mode, amt));
-        opts.appendChild(b);
-      });
-      if (codOk && !noQuote) {
-        const b = mk('button', 'qo-opt');
-        b.type = 'button';
-        const l = mk('span'); l.appendChild(mk('b', '', 'ক্যাশ অন ডেলিভারি')); l.appendChild(mk('small', '', 'পণ্য হাতে পেয়ে পুরো টাকা দিন'));
-        b.appendChild(l);
-        b.appendChild(mk('em', '', tk(fullNow())));
-        b.addEventListener('click', chooseCod);
-        opts.appendChild(b);
-      }
+      opt.forEach(([mode, t, amt, sub]) => opts.appendChild(optBtn(t, sub, amt, () => openPay(mode, amt))));
+      if (!codMode) { c.appendChild(opts); return c; }
+      const pick = mk('div', 'qo-opts');
+      pick.appendChild(optBtn('অগ্রিম পেমেন্ট করুন', 'বিকাশ/নগদে', null, () => { pick.style.display = 'none'; opts.style.display = ''; }));
+      pick.appendChild(optBtn('ক্যাশ অন ডেলিভারি', 'পণ্য হাতে পেয়ে পুরো টাকা দিন', fullNow(), chooseCod));
+      opts.style.display = 'none';
+      c.appendChild(pick);
       c.appendChild(opts);
       return c;
     }

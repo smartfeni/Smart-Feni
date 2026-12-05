@@ -4662,4 +4662,9 @@ window.SF_I18N_EN = {
 "অর্ডার কনফার্ম — ক্যাশ অন ডেলিভারি": "Order confirmed — cash on delivery",
 "অগ্রিম নেই": "No advance",
 "এখন করা যায়নি, আবার চেষ্টা করুন": "Couldn't do it now, please try again",
+"পেমেন্ট": "Payment",
+"অগ্রিম পেমেন্ট করুন": "Pay in advance",
+"বিকাশ/নগদে": "Via bKash/Nagad",
+"পেমেন্ট বেছে নিন": "Choose payment",
+"অগ্রিম অথবা ক্যাশ অন ডেলিভারি, বেছে নিলেই রাইডার রওনা দেবেন।": "Advance or cash on delivery — the rider sets off once you choose.",
 };
