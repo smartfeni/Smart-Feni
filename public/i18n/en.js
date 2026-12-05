@@ -4667,4 +4667,5 @@ window.SF_I18N_EN = {
 "বিকাশ/নগদে": "Via bKash/Nagad",
 "পেমেন্ট বেছে নিন": "Choose payment",
 "অগ্রিম অথবা ক্যাশ অন ডেলিভারি, বেছে নিলেই রাইডার রওনা দেবেন।": "Advance or cash on delivery — the rider sets off once you choose.",
+"দাম এলে পেমেন্ট বেছে নেবেন।": "Choose payment once the price arrives.",
 };
