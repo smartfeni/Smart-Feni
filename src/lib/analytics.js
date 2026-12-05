@@ -47,3 +47,21 @@ export function trackEvent(eventName, params = {}) {
       }
     });
 }
+// ============================================================
+// ফানেল (ধাপে ধাপে কত মানুষ এগোয়/হারায়) — কনসোলের অ্যানালিটিক্সে দেখা যায় (RPC admin_funnels)।
+// event_name = 'funnel_step', category = ফানেলের নাম (signup | blood | market | serial),
+// meta.step = ধাপ, meta.reason = আটকানোর কারণ (error ধাপে)।
+// একই পেজ-লোডে একই ধাপ একবারই পাঠানো হয় (বারবার চাপলে বাড়তি গোনা নয়)।
+// কোনো ব্যক্তিগত তথ্য (নাম/ফোন/লেখা) পাঠানো হয় না।
+// ============================================================
+const sentSteps = new Set();
+export function funnelStep(funnel, step, extra = {}) {
+  try {
+    const key = funnel + ':' + step + ':' + (extra.reason || '');
+    if (sentSteps.has(key)) return;
+    sentSteps.add(key);
+    trackEvent('funnel_step', { category: funnel, step, ...extra });
+  } catch (e) {
+    /* অ্যানালিটিক্স কখনো ইউজারের কাজ আটকাবে না */
+  }
+}

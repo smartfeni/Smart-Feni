@@ -177,6 +177,7 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
 
   <script>
     import { supabase } from '../../lib/supabase.js';
+    import { funnelStep } from '../../lib/analytics.js';
     import { fetchMarketShop, fetchShopMenu, bnNum, marketAccess, marketBlockedText, marketRetryBtn, shopOpenState, bnTime } from '../../lib/marketApi.js';
     import { getCart, getDrop, addItem, decItem, clearCart, cartTotal, setDrop, syncCartWithMenu, removeLines, cartAgeMs } from '../../lib/marketCart.js';
 
@@ -614,6 +615,7 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
       if (!c.lines.length || !d || !shop) return;
       busy = true; render();
       if (isPre()) { await placePreorder(c, d); return; }
+      funnelStep('market', 'submit');
       try {
         const { data: { session } } = await supabase.auth.getSession();
         const res = await fetch('/api/delivery/create-request', {
@@ -635,6 +637,7 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
         });
         const out = await res.json().catch(() => ({}));
         if (!res.ok) {
+          funnelStep('market', 'error', { reason: out.code || 'http_' + res.status });
           busy = false; render();
           showErr(out.error || 'অর্ডার দেওয়া যায়নি, আবার চেষ্টা করুন');
           if (out.code === 'ITEM_UNAVAILABLE' || out.code === 'SHOP_CLOSED') { try { shop = await fetchMarketShop(shop.id) || shop; } catch (e) {} }
@@ -647,6 +650,7 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
           return;
         }
         const r = out.request || {};
+        funnelStep('market', 'placed');
         clearCart();
         $('qcDoneNo').textContent = 'অর্ডার নম্বর: ' + (r.order_no ? '#' + bnNum(r.order_no) : String(r.id || '').slice(0, 8).toUpperCase()) + (r.initial_price ? ' · চার্জ ' + tk(r.initial_price) : '');
         if (r.id) {
@@ -659,6 +663,7 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
           document.body.style.overflow = 'hidden';
         }
       } catch (e) {
+        funnelStep('market', 'error', { reason: 'network' });
         busy = false; render();
         showErr('ইন্টারনেটে সমস্যা, আবার চেষ্টা করুন');
       }
@@ -700,6 +705,7 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
       const body = $('qcBody');
       if (window.SFLoader) body.innerHTML = window.SFLoader.block('লোড হচ্ছে…');
       const { data: { session } } = await supabase.auth.getSession();
+      funnelStep('market', session ? 'checkout' : 'login_wall');
       if (!session) {
         body.textContent = '';
         body.appendChild(empty('অর্ডার দিতে লগইন করুন।', 'scooter'));

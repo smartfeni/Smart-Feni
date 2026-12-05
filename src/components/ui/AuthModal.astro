@@ -738,6 +738,7 @@ const upazilas = [
   import { applyPendingReferral } from '../../lib/referral.js';
   import { isNativeApp } from '../../lib/native-bridge.js';
   import { isProApp, isAdminApp } from '../../lib/proApp.js';
+  import { funnelStep } from '../../lib/analytics.js';
 
   // ============================================================
   // মোডাল ওপেন/ক্লোজ, ট্যাব সুইচ — UI লজিক (আগের মতোই)
@@ -776,6 +777,7 @@ const upazilas = [
   }
 
   function setTab(tabName) {
+    if (tabName === 'signup' && overlay?.classList.contains('open')) funnelStep('signup', 'open');
     tabs.forEach((t) => t.classList.toggle('active', t.getAttribute('data-tab') === tabName));
     panes.forEach((p) => p.classList.toggle('active', p.id === `${tabName}Pane`));
     clearMessage();
@@ -984,14 +986,18 @@ const upazilas = [
 
     clearMessage();
 
+    funnelStep('signup', 'step1_try');
     if (!window.SFValidateForm(signupStep1)) {
+      funnelStep('signup', 'error', { reason: 'step1_fields' });
       return;
     }
     if (password.length < 6) {
+      funnelStep('signup', 'error', { reason: 'short_password' });
       showMessage('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে');
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recoveryEmail)) {
+      funnelStep('signup', 'error', { reason: 'bad_email' });
       showMessage('সঠিক ইমেইল ঠিকানা দিন');
       return;
     }
@@ -1006,6 +1012,7 @@ const upazilas = [
     });
 
     if (emailTaken === true) {
+      funnelStep('signup', 'error', { reason: 'email_taken' });
       showMessage('এই ইমেইল দিয়ে আগে থেকেই একটি একাউন্ট আছে');
       setLoading(signupNext, false);
       return;
@@ -1018,6 +1025,7 @@ const upazilas = [
         p_phone: normPhone,
       });
       if (samePhone === true) {
+        funnelStep('signup', 'error', { reason: 'phone_taken' });
         showMessage('এই ফোন নাম্বারে আগে থেকেই অ্যাকাউন্ট আছে');
         setLoading(signupNext, false);
         return;
@@ -1026,6 +1034,7 @@ const upazilas = [
 
     setLoading(signupNext, false);
     setSignupStep(2);
+    funnelStep('signup', 'step2');
   });
 
   const signupSubmit = document.getElementById('signupSubmit');
@@ -1050,16 +1059,19 @@ const upazilas = [
     }
 
     if (!window.SFValidateForm(signupStep2)) {
+      funnelStep('signup', 'error', { reason: 'step2_fields' });
       return;
     }
     // ব্লাড গ্রুপ বাধ্যতামূলক — শুধু "ডোনার হতে চাই না" টিক দিলে ছাড়
     // (SFValidateForm select না ধরলেও এখানে আটকাবে)
     if (!bloodGroup) {
+      funnelStep('signup', 'error', { reason: 'no_blood_group' });
       showMessage('ব্লাড গ্রুপ নির্বাচন করুন');
       return;
     }
 
     setLoading(signupSubmit, true, 'অ্যাকাউন্ট তৈরি হচ্ছে...');
+    funnelStep('signup', 'submit');
 
     const { data, error } = await supabase.auth.signUp({
       email: phoneToEmail(phone),
@@ -1070,6 +1082,7 @@ const upazilas = [
     });
 
     if (error) {
+      funnelStep('signup', 'error', { reason: error.message === 'User already registered' ? 'already_registered' : 'signup_failed' });
       showMessage(error.message === 'User already registered'
         ? 'এই ফোন নাম্বারে আগে থেকেই অ্যাকাউন্ট আছে'
         : 'সাইনআপ ব্যর্থ: ' + error.message);
@@ -1105,6 +1118,7 @@ const upazilas = [
     setLoading(signupSubmit, false);
     notifyHeader(name, avatarUrl);
     closeAuthModal();
+    funnelStep('signup', 'done');
     window.showToast('অ্যাকাউন্ট তৈরি হয়েছে ✓', 'success');
   });
 
