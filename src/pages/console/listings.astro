@@ -399,6 +399,7 @@ const upazilaOptions = ['ফেনী সদর', 'ছাগলনাইয়�
     import { supabase } from '../../lib/supabase.js';
     import { categories } from '../../data/services.js';
     import { searchBox, matchesQ, moreButton, noMatch } from '../../lib/consoleListTools.js';
+    import { askText, askChoice } from '../../lib/consoleAsk.js';
 
     const upazilaOptionsEl = document.getElementById('upazilaOptionsData');
     const upazilaOptions = upazilaOptionsEl ? JSON.parse(upazilaOptionsEl.textContent) : [];
@@ -742,15 +743,19 @@ const upazilaOptions = ['ফেনী সদর', 'ছাগলনাইয়�
     }
 
     async function connectToProfile(listingId, currentPhone) {
-      const phone = prompt('ড্রাইভারের ফোন নম্বর দিন (যেটা দিয়ে তিনি Smart Feni-তে একাউন্ট খুলেছেন):', currentPhone || '');
+      const phone = await askText({ title: 'ড্রাইভারের প্রোফাইলে কানেক্ট', label: 'ড্রাইভারের ফোন নম্বর', hint: 'যে নম্বর দিয়ে তিনি Smart Feni-তে একাউন্ট খুলেছেন।', type: 'tel', value: currentPhone || '', required: true, okText: 'খুঁজুন' });
       if (!phone) return;
 
       const cleanPhone = phone.trim();
+      // প্রোফাইলে নম্বর কখনো 01…, কখনো +8801… — দুটোই খোঁজা (বাংলা অঙ্কও চলবে)
+      const digits = cleanPhone.replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d))).replace(/\D/g, '');
+      const local = digits.startsWith('880') ? digits.slice(2) : digits;
+      const variants = [...new Set([cleanPhone, local, '+88' + local, '88' + local])];
 
       const { data: profiles, error } = await supabase
         .from('profiles')
         .select('id, full_name, phone')
-        .eq('phone', cleanPhone);
+        .in('phone', variants);
 
       if (error) { alert('প্রোফাইল সার্চ ব্যর্থ: ' + error.message); return; }
 
@@ -762,10 +767,8 @@ const upazilaOptions = ['ফেনী সদর', 'ছাগলনাইয়�
       let selectedProfile = profiles[0];
 
       if (profiles.length > 1) {
-        const list = profiles.map((p, i) => `${i + 1}. ${p.full_name || '(নাম নাই)'} — ${p.phone}`).join('\n');
-        const choice = prompt(`একাধিক প্রোফাইল পাওয়া গেছে, নম্বর লিখে বেছে নিন:\n${list}`, '1');
-        const idx = parseInt(choice, 10) - 1;
-        if (isNaN(idx) || !profiles[idx]) return;
+        const idx = await askChoice({ title: 'একাধিক প্রোফাইল পাওয়া গেছে', hint: 'কোনটার সাথে কানেক্ট করবেন?', options: profiles.map((p, i) => ({ label: p.full_name || '(নাম নাই)', sub: p.phone, value: i })) });
+        if (idx == null || !profiles[idx]) return;
         selectedProfile = profiles[idx];
       }
 
@@ -1183,7 +1186,7 @@ const upazilaOptions = ['ফেনী সদর', 'ছাগলনাইয়�
     }
 
     async function rejectEdit(editId, btn) {
-      const reason = prompt('প্রত্যাখ্যানের কারণ লিখুন (ঐচ্ছিক — মালিক নোটিফিকেশনে দেখবেন):', '');
+      const reason = await askText({ title: 'এডিট প্রত্যাখ্যান', label: 'কারণ (ঐচ্ছিক)', hint: 'মালিক নোটিফিকেশনে এই কারণটা দেখবেন।', multiline: true, maxLength: 300, okText: 'প্রত্যাখ্যান করুন', danger: true });
       if (reason === null) return; // বাতিল
 
       btn.disabled = true;
