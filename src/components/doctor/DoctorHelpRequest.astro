@@ -1,0 +1,250 @@
+---
+// path: src/components/doctor/DoctorHelpRequest.astro
+// ডাক্তার ডিরেক্টরির উপরে "ডাক্তার ঠিক করে দিন" কার্ড + বটম শিট।
+// রোগী নির্দিষ্ট ডাক্তার না বেছে সমস্যা লেখেন → RPC submit_doctor_help_request
+// (serial_requests, request_kind='general', ক্লিনিক নেই → অ্যাডমিনের দায়িত্বে)।
+// অ্যাডমিন কল করে ডাক্তার ঠিক করেন (কনসোল: serial_assign_chamber), তারপর সিরিয়াল নিয়ে কনফার্ম।
+// লগইন না থাকলে অনুরোধ মনে রেখে লগইনের পর শিট নিজেই খোলে।
+// ইউজারের লেখা কোথাও innerHTML-এ বসে না।
+---
+
+<section class="dhr-card" id="dhrCard">
+  <div class="dhr-ico" aria-hidden="true"><i class="fas fa-user-doctor"></i></div>
+  <div class="dhr-txt">
+    <b>কোন ডাক্তার দেখাবেন বুঝতে পারছেন না?</b>
+    <span>সমস্যা লিখুন। আমরা কল করে ঠিক ডাক্তার বলে দেব, আপনি রাজি হলে সিরিয়াল নিয়ে দেব।</span>
+  </div>
+  <button type="button" class="dhr-open" id="dhrOpen">সমস্যা লিখুন <i class="fas fa-arrow-right" aria-hidden="true"></i></button>
+</section>
+
+<div class="dhr-ov" id="dhrOv" aria-hidden="true">
+  <div class="dhr-sheet" role="dialog" aria-modal="true" aria-labelledby="dhrTitle">
+    <div class="dhr-head">
+      <div>
+        <h3 id="dhrTitle">ডাক্তার ঠিক করে দিন</h3>
+        <p>আমরা কল করে ডাক্তার বলে দেব, রাজি হলে সিরিয়াল নিয়ে দেব</p>
+      </div>
+      <button type="button" class="dhr-x" id="dhrClose" aria-label="বন্ধ করুন"><i class="fas fa-xmark"></i></button>
+    </div>
+
+    <div class="dhr-body" id="dhrForm">
+      <div class="dhr-urg">
+        <i class="fas fa-triangle-exclamation"></i>
+        <span>জরুরি হলে এই ফর্ম নয়, <b>এখনই ৯৯৯-এ কল করুন বা হাসপাতালে যান।</b></span>
+        <a href="tel:999" data-shop-name="জরুরি ৯৯৯ (ডাক্তার সাজেস্ট ফর্ম)">৯৯৯</a>
+      </div>
+
+      <label class="dhr-label" for="dhrProblem">কী সমস্যা?<span class="required-mark">*</span></label>
+      <textarea id="dhrProblem" class="dhr-input" rows="3" maxlength="300" required placeholder="যেমন: ৩ দিন ধরে জ্বর আর কাশি, বয়স ৬০"></textarea>
+      <div class="field-error-msg" data-error-for="dhrProblem"><i class="fas fa-circle-exclamation"></i><span>সমস্যা লিখুন</span></div>
+
+      <label class="dhr-label" for="dhrDate">কবে দেখাতে চান?<span class="required-mark">*</span></label>
+      <select id="dhrDate" class="dhr-input" required></select>
+
+      <label class="dhr-label" for="dhrName">রোগীর নাম<span class="required-mark">*</span></label>
+      <input type="text" id="dhrName" class="dhr-input" maxlength="80" autocomplete="name" required />
+      <div class="field-error-msg" data-error-for="dhrName"><i class="fas fa-circle-exclamation"></i><span>রোগীর নাম লিখুন</span></div>
+
+      <label class="dhr-label" for="dhrPhone">মোবাইল নম্বর (যে নম্বরে কল পাবেন)<span class="required-mark">*</span></label>
+      <input type="tel" id="dhrPhone" class="dhr-input" inputmode="numeric" maxlength="14" autocomplete="tel" placeholder="01XXXXXXXXX" required />
+      <div class="field-error-msg" data-error-for="dhrPhone"><i class="fas fa-circle-exclamation"></i><span>মোবাইল নম্বর দিন</span></div>
+
+      <div class="dhr-urgbox" id="dhrUrgBox" hidden>
+        লেখা দেখে জরুরি মনে হচ্ছে। দেরি না করে এখনই ৯৯৯-এ কল করুন বা কাছের হাসপাতালে যান।
+        <a href="tel:999" class="dhr-999" data-shop-name="জরুরি ৯৯৯ (ডাক্তার সাজেস্ট ফর্ম)"><i class="fas fa-phone"></i> ৯৯৯-এ কল করুন</a>
+      </div>
+      <div class="dhr-err" id="dhrErr" hidden></div>
+
+      <button type="button" class="dhr-submit" id="dhrSubmit"><i class="fas fa-paper-plane"></i> <span id="dhrSubmitText">অনুরোধ পাঠান</span></button>
+      <p class="dhr-disc">আপনার তথ্য শুধু স্মার্ট ফেনী টিম দেখবে, ৩০ দিন পর মুছে যাবে।</p>
+    </div>
+
+    <div class="dhr-done" id="dhrDone" hidden>
+      <div class="dhr-done-ic"><i class="fas fa-circle-check"></i></div>
+      <h4>অনুরোধ পাঠানো হয়েছে</h4>
+      <p>স্মার্ট ফেনী টিম শিগগির আপনাকে কল করবে। ডাক্তার ঠিক হলে সিরিয়াল নম্বর নোটিফিকেশনে আর "আমার অর্ডার"-এ পাবেন।</p>
+      <a class="dhr-submit" id="dhrDoneLink" href="/my-orders">আমার অনুরোধ দেখুন</a>
+      <button type="button" class="dhr-ghost" id="dhrDoneClose">ঠিক আছে</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  import { supabase } from '../../lib/supabase.js';
+  import { isUrgentText } from '../../lib/serialUrgent.js';
+  import { funnelStep } from '../../lib/analytics.js';
+
+  const $ = (id) => document.getElementById(id);
+  const ov = $('dhrOv');
+  if (ov) {
+    const BN = '০১২৩৪৫৬৭৮৯';
+    const bn = (v) => String(v).replace(/\d/g, (d) => BN[Number(d)]);
+    const WD = ['রবিবার', 'সোমবার', 'মঙ্গলবার', 'বুধবার', 'বৃহস্পতিবার', 'শুক্রবার', 'শনিবার'];
+    const MO = ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'];
+    const PENDING = 'sf_dhr_pending';
+    const ERR = {
+      login_required: 'আগে লগইন করুন',
+      blocked: 'আপনার অ্যাকাউন্ট থেকে এখন অনুরোধ পাঠানো যাচ্ছে না',
+      invalid_name: 'রোগীর নাম লিখুন',
+      invalid_phone: 'সঠিক মোবাইল নম্বর দিন (যেমন: 01711XXXXXX)',
+      invalid_problem: 'সমস্যা কমপক্ষে ৩ অক্ষর লিখুন',
+      invalid_date: 'দিনটি আবার বেছে নিন',
+      daily_limit: 'আজ আপনি ৩টি অনুরোধ করে ফেলেছেন। কাল আবার চেষ্টা করুন।',
+      phone_limit: 'এই নম্বরে আজ ৩টি অনুরোধ হয়ে গেছে। কাল আবার চেষ্টা করুন।',
+      duplicate_request: 'আপনার আগের অনুরোধ এখনো চলছে। আমরা শিগগির কল করব।',
+    };
+    const problem = $('dhrProblem') as HTMLTextAreaElement;
+    const dateSel = $('dhrDate') as HTMLSelectElement;
+    const nameIn = $('dhrName') as HTMLInputElement;
+    const phoneIn = $('dhrPhone') as HTMLInputElement;
+    const urgBox = $('dhrUrgBox') as HTMLElement;
+    const errEl = $('dhrErr') as HTMLElement;
+    const submit = $('dhrSubmit') as HTMLButtonElement;
+    const submitText = $('dhrSubmitText') as HTMLElement;
+    let urgAck = false;
+    let busy = false;
+
+    function dates() {
+      const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Dhaka', year: 'numeric', month: 'numeric', day: 'numeric' }).formatToParts(new Date()).map((x) => [x.type, x.value]));
+      const base = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day));
+      const out = [];
+      for (let i = 0; i < 7; i++) {
+        const dt = new Date(base + i * 86400000);
+        const rel = i === 0 ? 'যত তাড়াতাড়ি সম্ভব (আজ) · ' : i === 1 ? 'আগামীকাল · ' : i === 2 ? 'পরশু · ' : '';
+        out.push([dt.toISOString().slice(0, 10), rel + WD[dt.getUTCDay()] + ', ' + bn(dt.getUTCDate()) + ' ' + MO[dt.getUTCMonth()]]);
+      }
+      return out;
+    }
+    function normPhone(v) {
+      let s = String(v || '').replace(/[০-৯]/g, (d) => String(BN.indexOf(d))).replace(/[\s-]/g, '').replace(/^\+?88/, '');
+      return /^01[3-9]\d{8}$/.test(s) ? s : null;
+    }
+    function showErr(m) { errEl.textContent = m || ''; errEl.hidden = !m; }
+
+    function reset() {
+      urgAck = false; urgBox.hidden = true; showErr('');
+      submit.disabled = false; submitText.textContent = 'অনুরোধ পাঠান';
+      $('dhrForm').hidden = false; $('dhrDone').hidden = true;
+    }
+
+    async function open() {
+      const { data: { session } } = await supabase.auth.getSession();
+      funnelStep('serial', session ? 'help_open' : 'help_login_wall');
+      if (!session) {
+        try { sessionStorage.setItem(PENDING, JSON.stringify({ path: location.pathname, at: Date.now() })); } catch (_) {}
+        if (window.showToast) window.showToast('লগইন করুন, তারপর ফর্মটি নিজেই খুলে যাবে', 'info');
+        window.openAuthModal?.('login');
+        return;
+      }
+      reset();
+      dateSel.replaceChildren(...dates().map(([v, t]) => { const o = document.createElement('option'); o.value = v; o.textContent = t; return o; }));
+      ov.classList.add('open'); ov.setAttribute('aria-hidden', 'false');
+      document.body.style.overflow = 'hidden';
+      if (!nameIn.value || !phoneIn.value) {
+        const { data: prof } = await supabase.from('profiles').select('full_name, phone').eq('id', session.user.id).maybeSingle();
+        if (prof) {
+          if (!nameIn.value && prof.full_name) nameIn.value = prof.full_name;
+          if (!phoneIn.value && prof.phone && normPhone(prof.phone)) phoneIn.value = normPhone(prof.phone);
+        }
+      }
+      setTimeout(() => problem.focus(), 250);
+    }
+    function close() {
+      ov.classList.remove('open'); ov.setAttribute('aria-hidden', 'true');
+      document.body.style.overflow = '';
+    }
+    async function resume() {
+      let p = null;
+      try { p = JSON.parse(sessionStorage.getItem(PENDING) || 'null'); } catch (_) {}
+      if (!p || p.path !== location.pathname || Date.now() - (p.at || 0) > 20 * 60 * 1000) return;
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) return;
+      try { sessionStorage.removeItem(PENDING); } catch (_) {}
+      if (!ov.classList.contains('open')) open();
+    }
+
+    async function send() {
+      if (busy) return;
+      showErr('');
+      if (window.SFValidateForm && !window.SFValidateForm($('dhrForm'))) return;
+      const pr = problem.value.trim();
+      const name = nameIn.value.trim();
+      const phone = normPhone(phoneIn.value);
+      if (pr.length < 3) { showErr('সমস্যা কমপক্ষে ৩ অক্ষর লিখুন'); problem.focus(); return; }
+      if (name.length < 2) { showErr('রোগীর নাম লিখুন'); nameIn.focus(); return; }
+      if (!phone) { showErr('সঠিক মোবাইল নম্বর দিন (যেমন: 01711XXXXXX)'); phoneIn.focus(); return; }
+      if (isUrgentText(pr) && !urgAck) {
+        urgAck = true; urgBox.hidden = false; submitText.textContent = 'তবুও অনুরোধ পাঠান';
+        urgBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+      busy = true;
+      const go = async () => {
+        funnelStep('serial', 'help_submit');
+        const { data, error } = await supabase.rpc('submit_doctor_help_request', { p_date: dateSel.value, p_name: name, p_phone: phone, p_problem: pr });
+        busy = false;
+        if (error) {
+          const key = Object.keys(ERR).find((k) => (error.message || '').includes(k));
+          funnelStep('serial', 'error', { reason: 'help_' + (key || 'unknown') });
+          showErr(key ? ERR[key] : 'পাঠানো যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।');
+          if (key === 'login_required') window.openAuthModal?.('login');
+          return;
+        }
+        funnelStep('serial', 'help_done');
+        problem.value = '';
+        ($('dhrDoneLink') as HTMLAnchorElement).href = data ? '/my-orders?serial=' + data : '/my-orders';
+        $('dhrForm').hidden = true; $('dhrDone').hidden = false;
+        if (window.showToast) window.showToast('অনুরোধ পাঠানো হয়েছে ✓', 'success');
+      };
+      if (window.SFLoading) await window.SFLoading.wrap(submit, go, { label: 'পাঠানো হচ্ছে…' });
+      else await go();
+    }
+
+    $('dhrOpen').addEventListener('click', open);
+    $('dhrClose').addEventListener('click', close);
+    $('dhrDoneClose').addEventListener('click', close);
+    ov.addEventListener('click', (e) => { if (e.target === ov) close(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && ov.classList.contains('open')) close(); });
+    submit.addEventListener('click', send);
+    problem.addEventListener('input', () => { if (urgAck) { urgAck = false; urgBox.hidden = true; submitText.textContent = 'অনুরোধ পাঠান'; } });
+    window.addEventListener('smartfeni:auth-changed', (e) => { if (e.detail && e.detail.loggedIn) setTimeout(resume, 300); });
+    supabase.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN') setTimeout(resume, 300); });
+    resume();
+  }
+</script>
+
+<style is:global>
+  .dhr-card { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 4px 0 16px; padding: 16px; border-radius: 20px; background: linear-gradient(135deg, #1B2A4A, #2C4370); color: #fff; box-shadow: 0 10px 24px rgba(27, 42, 74, 0.18); }
+  .dhr-ico { flex: none; width: 46px; height: 46px; border-radius: 14px; background: rgba(255, 255, 255, 0.14); display: flex; align-items: center; justify-content: center; font-size: 1.3rem; color: #FFB08F; }
+  .dhr-txt { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 4px; }
+  .dhr-txt b { font-size: 1rem; line-height: 1.4; }
+  .dhr-txt span { font-size: 0.82rem; line-height: 1.55; opacity: 0.88; }
+  .dhr-open { width: 100%; min-height: 48px; border: 0; border-radius: 14px; background: #FF6B35; color: #fff; font: inherit; font-weight: 800; font-size: 0.95rem; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .dhr-ov { position: fixed; inset: 0; z-index: 2300; background: rgba(15, 23, 42, 0.55); display: none; align-items: flex-end; justify-content: center; }
+  .dhr-ov.open { display: flex; }
+  .dhr-sheet { width: 100%; max-width: 520px; max-height: 92dvh; background: #fff; border-radius: 24px 24px 0 0; display: flex; flex-direction: column; overflow: hidden; }
+  @media (min-width: 640px) { .dhr-ov { align-items: center; } .dhr-sheet { border-radius: 24px; } }
+  .dhr-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 18px 18px 12px; border-bottom: 1px solid #F0F3F8; }
+  .dhr-head h3 { margin: 0; font-size: 1.1rem; font-weight: 700; color: #1B2A4A; }
+  .dhr-head p { margin: 3px 0 0; font-size: 0.8rem; color: #64748B; line-height: 1.5; }
+  .dhr-x { width: 34px; height: 34px; border-radius: 50%; border: none; background: #F1F4F9; color: #5A6E85; cursor: pointer; flex: none; }
+  .dhr-body, .dhr-done { overflow-y: auto; padding: 14px 18px calc(18px + env(safe-area-inset-bottom, 0px)); }
+  .dhr-urg { display: flex; align-items: center; gap: 9px; background: #FEF1F0; color: #B42318; border-radius: 12px; padding: 9px 12px; font-size: 0.78rem; line-height: 1.5; }
+  .dhr-urg a { background: #D14343; color: #fff; text-decoration: none; padding: 4px 13px; border-radius: 20px; font-weight: 700; flex: none; }
+  .dhr-label { display: block; font-size: 0.82rem; font-weight: 700; color: #1B2A4A; margin: 14px 0 6px; }
+  .dhr-input { width: 100%; box-sizing: border-box; padding: 12px 14px; border-radius: 14px; border: 1.5px solid #E5EAF0; background: #FBFCFE; font-size: 0.92rem; font-family: inherit; color: #1B2A4A; }
+  .dhr-input:focus { outline: none; border-color: #FF6B35; background: #fff; }
+  textarea.dhr-input { resize: none; line-height: 1.5; }
+  .dhr-urgbox { margin-top: 12px; background: #FEF1F0; border: 1.5px solid #F4A39B; color: #7A1F17; border-radius: 14px; padding: 12px 14px; font-size: 0.84rem; line-height: 1.6; }
+  .dhr-999 { margin-top: 10px; display: inline-flex; align-items: center; gap: 8px; background: #D14343; color: #fff; text-decoration: none; font-weight: 700; padding: 10px 16px; border-radius: 12px; }
+  .dhr-err { margin-top: 12px; background: #FFF0EA; color: #D14343; border-radius: 12px; padding: 10px 14px; font-size: 0.82rem; font-weight: 600; line-height: 1.5; }
+  .dhr-submit { width: 100%; margin-top: 16px; display: flex; align-items: center; justify-content: center; gap: 8px; background: #FF6B35; color: #fff; border: none; padding: 14px; border-radius: 14px; font-weight: 700; font-size: 0.95rem; cursor: pointer; font-family: inherit; text-decoration: none; box-sizing: border-box; }
+  .dhr-submit:disabled { opacity: 0.6; }
+  .dhr-disc { margin: 10px 0 0; font-size: 0.74rem; color: #64748B; text-align: center; line-height: 1.55; }
+  .dhr-done { text-align: center; padding-top: 28px; }
+  .dhr-done-ic { font-size: 3rem; color: #1FA45A; }
+  .dhr-done h4 { font-size: 1.15rem; color: #1B2A4A; margin: 10px 0 8px; }
+  .dhr-done p { font-size: 0.88rem; color: #5A6E85; line-height: 1.7; margin: 0; }
+  .dhr-ghost { width: 100%; margin-top: 10px; padding: 12px; border: 0; border-radius: 14px; background: transparent; color: #1B2A4A; font: inherit; font-weight: 600; cursor: pointer; }
+  .dhr-body [hidden], .dhr-done[hidden], .dhr-body[hidden] { display: none !important; }
+</style>
