@@ -77,7 +77,9 @@ export function marketRiderHtml(req, esc) {
     if (!isSend && !pickupDone) {
       h += '<div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:#FDECEA;color:#A3261B;font-weight:700;font-size:0.88rem;"><i class="fas fa-wallet"></i> দোকানে ' + TK(req.purchase_total) + ' দিয়ে কিনুন (রসিদ থাকলে রাখুন)।</div>';
     }
-    h += '<div style="display:flex;justify-content:space-between;padding:8px 0 4px;font-weight:600;color:#33415C;"><span>অগ্রিম পাওয়া গেছে</span><b style="color:#17663F;">' + TK(req.advance_verified_amount) + '</b></div>';
+    h += req.is_cod
+      ? '<div style="display:flex;justify-content:space-between;padding:8px 0 4px;font-weight:600;color:#33415C;"><span>ক্যাশ অন ডেলিভারি</span><b style="color:#C2410C;">অগ্রিম নেই</b></div>'
+      : '<div style="display:flex;justify-content:space-between;padding:8px 0 4px;font-weight:600;color:#33415C;"><span>অগ্রিম পাওয়া গেছে</span><b style="color:#17663F;">' + TK(req.advance_verified_amount) + '</b></div>';
     h += '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;padding:12px 14px;border-radius:14px;background:#1B2A4A;color:#fff;"><span style="font-weight:700;">কাস্টমারের কাছে নেবেন</span><b style="font-size:1.45rem;">' + TK(isFinite(due) ? due : 0) + '</b></div>';
   } else if (req.status === 'confirmed') {
     h += '<div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:#FFF7ED;color:#9A3412;font-weight:700;font-size:0.88rem;">' + (isSend ? 'কাস্টমার চার্জ অগ্রিম দেবেন। যাচাই হলেই নিতে যান।' : 'অগ্রিম যাচাইয়ের পর এখানে কাস্টমারের কাছে নেওয়ার টাকা দেখাবে।') + '</div>';

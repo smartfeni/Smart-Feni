@@ -4654,4 +4654,12 @@ window.SF_I18N_EN = {
 "রক্ত খুঁজুন / ডোনার হোন": "Find blood / Become a donor",
 "ডাক্তার ও সিরিয়াল": "Doctors & serials",
 "এখানে লিখুন…": "Type here…",
+"ক্যাশ অন ডেলিভারি": "Cash on delivery",
+"পণ্য হাতে পেয়ে পুরো টাকা দিন": "Pay the full amount on delivery",
+"পণ্য হাতে পেয়ে টাকা দেবেন": "Pay on delivery",
+"অর্ডার কনফার্ম ✓": "Order confirmed ✓",
+"পণ্য হাতে পেয়ে রাইডারকে দেবেন {}": "Pay the rider {} on delivery",
+"অর্ডার কনফার্ম — ক্যাশ অন ডেলিভারি": "Order confirmed — cash on delivery",
+"অগ্রিম নেই": "No advance",
+"এখন করা যায়নি, আবার চেষ্টা করুন": "Couldn't do it now, please try again",
 };

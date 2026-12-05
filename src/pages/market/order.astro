@@ -262,6 +262,7 @@ import DisputeReasonModal from '../../components/delivery/DisputeReasonModal.ast
     let pollTimer = null;
     let payments = [];
     let payCfg = { bkash: '', nagad: '', rider: '' };
+    let codOk = false; // ক্যাশ অন ডেলিভারি এই কাস্টমারের জন্য খোলা কিনা (সার্ভার ঠিক করে)
     function lastPay() { return payments[0] || null; }
 
     // showToast শুধু success/error চেনে: সতর্কতা (warning) লাল, বাকিটা সবুজ
@@ -406,7 +407,7 @@ import DisputeReasonModal from '../../components/delivery/DisputeReasonModal.ast
         ['অর্ডার হয়েছে', timeBn(req.created_at)],
         ['যাচাই হয়েছে', req.published_at ? timeBn(req.published_at) : s === 'review' ? 'স্মার্ট ফেনী টিম দেখছে' : 'সরাসরি রাইডারদের কাছে গেছে'],
         ['রাইডার কনফার্ম', req.market_accepted_at ? timeBn(req.market_accepted_at) : req.status === 'confirmed' || s === 'done' ? 'রাইডার ঠিক হয়েছে' : 'রাইডারের অফারের অপেক্ষা'],
-        ['অগ্রিম পেমেন্ট', req.advance_verified ? tk(req.advance_verified_amount) + ' পাওয়া গেছে' : lastPay() && lastPay().status === 'pending' ? 'যাচাই হচ্ছে' : 'শুধু চার্জ বা পুরো টাকা'],
+        [req.is_cod ? 'ক্যাশ অন ডেলিভারি' : 'অগ্রিম পেমেন্ট', req.is_cod ? 'পণ্য হাতে পেয়ে টাকা দেবেন' : req.advance_verified ? tk(req.advance_verified_amount) + ' পাওয়া গেছে' : lastPay() && lastPay().status === 'pending' ? 'যাচাই হচ্ছে' : 'শুধু চার্জ বা পুরো টাকা'],
         ['পিকআপ', req.pickup_done_at ? timeBn(req.pickup_done_at) : kind() === 'send' ? 'রাইডার পিকআপের জায়গা থেকে নেবেন' : kind() === 'anything' ? 'রাইডার দোকান থেকে কিনে নেবেন' : 'রাইডার দোকান থেকে নেবেন'],
         ['ডেলিভারি', s === 'done' ? (req.market_completed_at ? timeBn(req.market_completed_at) : 'সম্পন্ন') : 'আপনার ঠিকানায়'],
       ];
@@ -555,13 +556,37 @@ import DisputeReasonModal from '../../components/delivery/DisputeReasonModal.ast
         b.addEventListener('click', () => openPay(mode, amt));
         opts.appendChild(b);
       });
+      if (codOk && !noQuote) {
+        const b = mk('button', 'qo-opt');
+        b.type = 'button';
+        const l = mk('span'); l.appendChild(mk('b', '', 'ক্যাশ অন ডেলিভারি')); l.appendChild(mk('small', '', 'পণ্য হাতে পেয়ে পুরো টাকা দিন'));
+        b.appendChild(l);
+        b.appendChild(mk('em', '', tk(fullNow())));
+        b.addEventListener('click', chooseCod);
+        opts.appendChild(b);
+      }
       c.appendChild(opts);
       return c;
     }
 
+    async function chooseCod() {
+      if (busy) return;
+      busy = true;
+      const { data, error } = await supabase.rpc('market_choose_cod', { p_request_id: req.id });
+      busy = false;
+      if (error || !(data && data.ok)) { toast((error && error.message) || 'এখন করা যায়নি, আবার চেষ্টা করুন', 'error'); return; }
+      toast('অর্ডার কনফার্ম — ক্যাশ অন ডেলিভারি', 'success');
+      await load();
+    }
+
     function paidCard() {
-      const c = card('অগ্রিম পেমেন্ট', 'bags');
+      const c = card(req.is_cod ? 'ক্যাশ অন ডেলিভারি' : 'অগ্রিম পেমেন্ট', 'bags');
       c.classList.add('qo-paid');
+      if (req.is_cod) {
+        c.appendChild(mk('b', '', 'অর্ডার কনফার্ম ✓'));
+        c.appendChild(mk('span', '', 'পণ্য হাতে পেয়ে রাইডারকে দেবেন ' + tk(Math.round(Number(req.cod_due || 0)))));
+        return c;
+      }
       c.appendChild(mk('b', '', 'অগ্রিম ' + tk(req.advance_verified_amount) + ' পাওয়া গেছে ✓'));
       const due = Math.round(Number(req.cod_due || 0));
       c.appendChild(mk('span', '', due > 0 ? 'পণ্য হাতে পেয়ে রাইডারকে দেবেন ' + tk(due) : 'ডেলিভারিতে আর কিছু দিতে হবে না'));
@@ -1013,6 +1038,10 @@ import DisputeReasonModal from '../../components/delivery/DisputeReasonModal.ast
       if (data.is_market) {
         const r1 = await supabase.from('delivery_payments').select('id, mode, method, amount_claimed, trx_id, sender_last4, status, verified_amount, admin_note, created_at').eq('request_id', data.id).order('created_at', { ascending: false });
         pays = r1.data || [];
+        if (data.status === 'confirmed' && !data.advance_verified) {
+          const r3 = await supabase.rpc('my_cod_status');
+          codOk = !!(r3.data && r3.data.eligible);
+        }
       }
       if (data.status === 'completed' && !reviewed) {
         const r2 = await supabase.from('delivery_reviews').select('request_id').eq('request_id', data.id).maybeSingle();
