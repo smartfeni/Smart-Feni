@@ -22,6 +22,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     <div class="py-deny" id="pyDeny" hidden>এই পেজ দেখার অনুমতি নেই।</div>
     <div class="py-main" id="pyMain" hidden>
       <div class="py-tabs" id="pyTabs" role="tablist" aria-label="অবস্থা"></div>
+      <div id="pySearch"></div>
       <div class="py-list" id="pyList"></div>
     </div>
   </div>
@@ -77,6 +78,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   import { getSignedUrl } from '../../lib/storageSigned.js';
   import { onConsoleReady, canOpenAdminPath, bn, dayLabel, timeLabel } from '../../lib/consoleApp.js';
   import { openPhoto } from '../../lib/consoleRiders.js';
+  import { searchBox, matchesQ, moreButton, noMatch } from '../../lib/consoleListTools.js';
 
   const $ = (id) => document.getElementById(id);
   const toast = (t, type = 'success') => window.showToast?.(t, type);
@@ -84,6 +86,9 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   const TABS = [['pending', 'যাচাই বাকি'], ['verified', 'মিলেছে'], ['mismatch', 'মেলেনি']];
   const ST = { pending: 'যাচাই বাকি', verified: 'মিলেছে', mismatch: 'মেলেনি' };
   let tab = 'pending';
+  let q = '';
+  let limitN = 200; // শেষ কয়টা পেমেন্ট আনা হবে ("আরো পুরনো দেখুন"-এ ২০০ করে বাড়ে)
+  let hasMore = false;
   let rows = [];
   let cancels = {};
   let trxUse = {}; // TrxID (বড় হাতের) → কয়টা আলাদা পেমেন্টে আছে
@@ -216,10 +221,18 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     renderTabs();
     const box = $('pyList');
     box.textContent = '';
-    const list = rows.filter((r) => r.status === tab);
-    if (tab === 'pending') list.reverse();
-    if (!list.length) { box.appendChild(el('div', 'py-empty', tab === 'pending' ? 'যাচাই বাকি কোনো পেমেন্ট নেই।' : 'এখানে কিছু নেই।')); return; }
+    // খুঁজলে সব অবস্থার মধ্যে (কার্ডে অবস্থা লেখা থাকে)
+    const list = q
+      ? rows.filter((r) => matchesQ(q, [r.trx_id, r.sender_last4, r.receiver_number, r.amount_claimed, r.delivery_requests && r.delivery_requests.order_no, r.customer && r.customer.full_name, r.customer && r.customer.phone, r.rider_name]))
+      : rows.filter((r) => r.status === tab);
+    if (!q && tab === 'pending') list.reverse();
+    if (q) box.appendChild(el('p', 'py-hint', 'সব অবস্থায় খোঁজা হচ্ছে · মিলেছে ' + bn(list.length) + 'টা'));
+    if (!list.length) box.appendChild(q ? noMatch('মেলেনি। পুরনো পেমেন্ট হলে নিচে "আরো পুরনো দেখুন" চাপুন।') : el('div', 'py-empty', tab === 'pending' ? 'যাচাই বাকি কোনো পেমেন্ট নেই।' : 'এখানে কিছু নেই।'));
     list.forEach((p) => box.appendChild(card(p)));
+    if (hasMore && (q || tab !== 'pending')) {
+      const b = moreButton('আরো পুরনো দেখুন', () => { b.disabled = true; b.textContent = 'লোড হচ্ছে…'; limitN += 200; load(); });
+      box.appendChild(b);
+    }
   }
 
   async function load() {
@@ -228,12 +241,13 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     // শেষ ২০০টা + সব যাচাই-বাকি (পুরনো pending ২০০-র বাইরে পড়ে হারিয়ে যেত না)
     const fetchSet = (withCust, pendingOnly) => {
       let q = supabase.from('delivery_payments').select(withCust ? cols + ', customer:profiles!delivery_payments_customer_id_fkey(full_name, phone)' : cols).order('created_at', { ascending: false });
-      q = pendingOnly ? q.eq('status', 'pending').limit(1000) : q.limit(200);
+      q = pendingOnly ? q.eq('status', 'pending').limit(1000) : q.limit(limitN);
       return q;
     };
     let [res, pend] = await Promise.all([fetchSet(true, false), fetchSet(true, true)]);
     if (res.error) [res, pend] = await Promise.all([fetchSet(false, false), fetchSet(false, true)]);
     if (res.error) { $('pyList').textContent = ''; $('pyList').appendChild(el('div', 'py-empty', 'লোড করা যায়নি। একটু পরে আবার চেষ্টা করুন।')); return; }
+    hasMore = (res.data || []).length >= limitN;
     const byId = new Map();
     (res.data || []).concat(pend.error ? [] : (pend.data || [])).forEach((r) => byId.set(r.id, r));
     rows = [...byId.values()].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
@@ -273,6 +287,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     if (!canOpenAdminPath('/admin/delivery-orders', ctx)) { $('pyDeny').hidden = false; return; }
     canManage = !!(ctx.isSuper || !ctx.access.isStaff || ctx.access.can('delivery_orders.manage'));
     $('pyMain').hidden = false;
+    $('pySearch').appendChild(searchBox('TrxID, ফোন, অর্ডার নম্বর বা নাম', (v) => { q = v; render(); }).el);
     load();
     setInterval(() => {
       const a = document.activeElement;

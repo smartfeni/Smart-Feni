@@ -24,6 +24,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     <div class="wl-deny" id="wlDeny" hidden>এই পেজ দেখার অনুমতি নেই।</div>
     <div class="wl-main" id="wlMain" hidden>
       <div class="wl-tabs" id="wlTabs" role="tablist" aria-label="ওয়ালেট"></div>
+      <div id="wlSearch"></div>
       <div class="wl-list" id="wlList"></div>
     </div>
   </div>
@@ -103,6 +104,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   import { supabase } from '../../lib/supabase.js';
   import { sendFeeField, addSendFee } from '../../lib/consoleSendFee.js';
   import { onConsoleReady, canOpenAdminPath, bn, dayLabel, timeLabel, agoLabel } from '../../lib/consoleApp.js';
+  import { searchBox, matchesQ, moreButton, noMatch } from '../../lib/consoleListTools.js';
 
   const $ = (id) => document.getElementById(id);
   const toast = (t, type = 'success') => window.showToast?.(t, type);
@@ -119,6 +121,10 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   let ctx = null;
   let canManage = false;
   let reqs = [];
+  let q = '';
+  let limitN = 150; // শেষ কয়টা অনুরোধ আনা হবে (অপেক্ষায় থাকা সব আলাদাভাবে আসে)
+  let hasMore = false;
+  let doneShown = 30;
   let wallets = [];
   const names = {};
 
@@ -237,14 +243,23 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
 
   function renderRequests() {
     const box = $('wlList');
-    const pend = reqs.filter((r) => r.status === 'pending');
-    const done = reqs.filter((r) => r.status !== 'pending').slice(0, 30);
     if (!reqs.length) { box.appendChild(el('div', 'wl-empty', 'এখনো কোনো অনুরোধ আসেনি।')); return; }
-    box.appendChild(el('h2', 'wl-h', pend.length ? 'অপেক্ষায় · পুরনোটা আগে (' + bn(pend.length) + ')' : 'অপেক্ষায় কিছু নেই'));
+    const list = q ? reqs.filter((r) => { const p = names[r.rider_id] || {}; return matchesQ(q, [p.name, p.phone, r.order_no, r.trx_id, r.admin_trx_id, r.number, r.amount, r.note]); }) : reqs;
+    const pend = list.filter((r) => r.status === 'pending');
+    const doneAll = list.filter((r) => r.status !== 'pending');
+    const done = doneAll.slice(0, doneShown);
+    if (q && !list.length) box.appendChild(noMatch('মেলেনি। পুরনো অনুরোধ হলে নিচে "আরো পুরনো দেখুন" চাপুন।'));
+    if (!q || pend.length) box.appendChild(el('h2', 'wl-h', pend.length ? 'অপেক্ষায় · পুরনোটা আগে (' + bn(pend.length) + ')' : 'অপেক্ষায় কিছু নেই'));
     pend.slice().reverse().forEach((r) => box.appendChild(reqCard(r)));
     if (done.length) {
-      box.appendChild(el('h2', 'wl-h', 'সাম্প্রতিক'));
+      box.appendChild(el('h2', 'wl-h', q ? 'শেষ হওয়া (' + bn(doneAll.length) + ')' : 'সাম্প্রতিক'));
       done.forEach((r) => box.appendChild(reqCard(r)));
+    }
+    if (doneAll.length > doneShown) {
+      box.appendChild(moreButton('আরো দেখুন (বাকি ' + bn(doneAll.length - doneShown) + 'টা)', () => { doneShown += 30; render(); }));
+    } else if (hasMore) {
+      const b = moreButton('আরো পুরনো দেখুন', () => { b.disabled = true; b.textContent = 'লোড হচ্ছে…'; limitN += 150; doneShown += 30; load(); });
+      box.appendChild(b);
     }
   }
 
@@ -310,7 +325,9 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     kpi(k, 'কোম্পানি রাইডারদের দেবে', tk(due.reduce((a, w) => a + Number(w.balance), 0)), 'green');
     box.appendChild(k);
     if (!wallets.length) { box.appendChild(el('div', 'wl-empty', 'কোনো রাইডার নেই।')); return; }
-    wallets.forEach((w) => {
+    const shown = q ? wallets.filter((w) => matchesQ(q, [w.name, w.phone])) : wallets;
+    if (!shown.length) box.appendChild(noMatch());
+    shown.forEach((w) => {
       const c = el('section', 'wl-rider');
       const h = el('button', 'wl-rh');
       h.type = 'button';
@@ -356,14 +373,20 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
 
   async function load() {
     if (!reqs.length && !wallets.length) $('wlList').innerHTML = window.SFSkeleton ? window.SFSkeleton.html('row', 4) : '';
-    const [rq, ws] = await Promise.all([
-      supabase.from('rider_wallet_requests').select('*, delivery_requests(order_no)').order('created_at', { ascending: false }).limit(150),
+    const sel = '*, delivery_requests(order_no)';
+    const [rq, ws, pq] = await Promise.all([
+      supabase.from('rider_wallet_requests').select(sel).order('created_at', { ascending: false }).limit(limitN),
       supabase.rpc('admin_rider_wallets'),
+      // অপেক্ষায় থাকা সব (শেষ ১৫০-র বাইরে পড়ে হারিয়ে না যায়)
+      supabase.from('rider_wallet_requests').select(sel).eq('status', 'pending').order('created_at', { ascending: false }).limit(500),
     ]);
     if (rq.error || ws.error) { $('wlList').textContent = ''; $('wlList').appendChild(el('div', 'wl-empty', 'লোড করা যায়নি। একটু পরে আবার চেষ্টা করুন।')); return; }
     wallets = Array.isArray(ws.data) ? ws.data : [];
     wallets.forEach((w) => { names[w.rider_id] = { name: w.name, phone: w.phone }; });
-    reqs = (rq.data || []).map((r) => ({ ...r, order_no: r.delivery_requests && r.delivery_requests.order_no }));
+    hasMore = (rq.data || []).length >= limitN;
+    const byId = new Map();
+    (rq.data || []).concat(pq.error ? [] : (pq.data || [])).forEach((r) => byId.set(r.id, r));
+    reqs = [...byId.values()].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).map((r) => ({ ...r, order_no: r.delivery_requests && r.delivery_requests.order_no }));
     const pend = reqs.filter((r) => r.status === 'pending').length;
     const owe = wallets.filter((w) => Number(w.balance) < 0).reduce((a, w) => a - Number(w.balance), 0);
     $('wlSub').textContent = (pend ? bn(pend) + 'টা অনুরোধ অপেক্ষায় · ' : '') + 'রাইডারদের কাছে কোম্পানির ' + tk(owe);
@@ -375,6 +398,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     if (!canOpenAdminPath('/admin/delivery-orders', data)) { $('wlDeny').hidden = false; return; }
     canManage = !!(data.isSuper || !data.access.isStaff || data.access.can('delivery_orders.manage'));
     $('wlMain').hidden = false;
+    $('wlSearch').appendChild(searchBox('রাইডারের নাম, ফোন, অর্ডার বা TrxID', (v) => { q = v; doneShown = 30; render(); }).el);
     load();
     setInterval(() => { if (document.visibilityState === 'visible' && st.tab === 'requests') load(); }, 60000);
   });

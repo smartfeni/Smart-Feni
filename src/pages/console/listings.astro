@@ -60,6 +60,7 @@ const upazilaOptions = ['ফেনী সদর', 'ছাগলনাইয়�
               <option value="screenshot-import">স্ক্রিনশট ইম্পোর্ট</option>
             </select>
           </div>
+          <div id="lsSearch" style="margin:0 0 12px;"></div>
 
           <div id="listingsContainer" class="listings-container"></div>
 
@@ -397,6 +398,7 @@ const upazilaOptions = ['ফেনী সদর', 'ছাগলনাইয়�
     import { onConsoleReady } from '../../lib/consoleApp.js';
     import { supabase } from '../../lib/supabase.js';
     import { categories } from '../../data/services.js';
+    import { searchBox, matchesQ, moreButton, noMatch } from '../../lib/consoleListTools.js';
 
     const upazilaOptionsEl = document.getElementById('upazilaOptionsData');
     const upazilaOptions = upazilaOptionsEl ? JSON.parse(upazilaOptionsEl.textContent) : [];
@@ -803,12 +805,15 @@ const upazilaOptions = ['ফেনী সদর', 'ছাগলনাইয়�
       posterMap = {};
       const ids = [...new Set(list.map((l) => l.user_id).filter(Boolean))];
       if (ids.length === 0) return;
-      const { data, error } = await supabase.from('profiles').select('id, full_name, phone').in('id', ids);
-      if (error) {
-        console.error('পোস্টারের তথ্য আনা যায়নি:', error.message);
-        return;
+      // অনেক id একসাথে দিলে URL খুব লম্বা হয় — ১৫০টা করে
+      for (let i = 0; i < ids.length; i += 150) {
+        const { data, error } = await supabase.from('profiles').select('id, full_name, phone').in('id', ids.slice(i, i + 150));
+        if (error) {
+          console.error('পোস্টারের তথ্য আনা যায়নি:', error.message);
+          return;
+        }
+        (data || []).forEach((p) => { posterMap[p.id] = p; });
       }
-      posterMap = Object.fromEntries((data || []).map((p) => [p.id, p]));
     }
 
     function telLink(phone) {
@@ -972,30 +977,67 @@ const upazilaOptions = ['ফেনী সদর', 'ছাগলনাইয়�
         query = query.eq('source', source);
       }
 
-      const { data, error } = await query;
-
-      if (error) {
-        container.innerHTML = `<p style="text-align:center;color:#D14343;padding:40px 0;">লোড করা যায়নি: ${error.message}</p>`;
-        return;
+      // সার্ভার একবারে ১০০০টার বেশি দেয় না — পাতা ধরে সব আনা
+      const data = [];
+      for (let from = 0; ; from += 1000) {
+        const { data: part, error } = await query.range(from, from + 999);
+        if (error) {
+          container.innerHTML = `<p style="text-align:center;color:#D14343;padding:40px 0;">লোড করা যায়নি: ${escapeHtml(error.message)}</p>`;
+          return;
+        }
+        data.push(...(part || []));
+        if (!part || part.length < 1000) break;
       }
 
-      const listings = sortListingsForReview(data || []);
-      resultCount.textContent = `মোট ${listings.length} টি লিস্টিং`;
-      container.innerHTML = '';
+      allListings = sortListingsForReview(data);
+      await loadPosters(allListings);
+      renderListings();
+    }
 
-      if (listings.length === 0) {
+    // খোঁজা + একবারে ৪০টা আঁকা (৮০০+ কার্ড একসাথে আঁকলে ফোন ধীর হয়)
+    const PAGE = 40;
+    let allListings = [];
+    let listingQ = '';
+    let shownCount = PAGE;
+    const focusParam = new URLSearchParams(location.search).get('focus');
+
+    function renderListings() {
+      const list = listingQ
+        ? allListings.filter((l) => {
+          const p = posterMap[l.user_id] || {};
+          return matchesQ(listingQ, [l.title, l.description, l.contact_phone, l.price, l.upazila, categoryNameMap[l.category], p.full_name, p.phone, l.id]);
+        })
+        : allListings;
+      resultCount.textContent = `মোট ${allListings.length} টি লিস্টিং` + (listingQ ? ` · খোঁজে মিলেছে ${list.length} টি` : '');
+      container.innerHTML = '';
+      if (allListings.length === 0) {
         emptyState.style.display = 'flex';
         return;
       }
-
       emptyState.style.display = 'none';
-      await loadPosters(listings);
-      listings.forEach((listing) => container.appendChild(renderCard(listing)));
+      if (list.length === 0) {
+        container.appendChild(noMatch());
+        return;
+      }
+      // করণীয় তালিকা থেকে আসা আইটেম প্রথম পাতার বাইরে থাকলে ততদূর দেখানো
+      if (focusParam) {
+        const i = list.findIndex((l) => l.id === focusParam);
+        if (i >= shownCount) shownCount = i + 1;
+      }
+      list.slice(0, shownCount).forEach((listing) => container.appendChild(renderCard(listing)));
+      const left = list.length - shownCount;
+      if (left > 0) {
+        container.appendChild(moreButton(`আরো দেখুন (বাকি ${left} টি)`, () => { shownCount += PAGE; renderListings(); }));
+      }
     }
 
-    categoryFilter.addEventListener('change', loadListings);
-    statusFilter.addEventListener('change', loadListings);
-    sourceFilter.addEventListener('change', loadListings);
+    const lsSearch = searchBox('শিরোনাম, ফোন, পোস্টদাতা বা উপজেলা', (q) => { listingQ = q; shownCount = PAGE; renderListings(); });
+    document.getElementById('lsSearch').appendChild(lsSearch.el);
+
+    const onFilter = () => { shownCount = PAGE; loadListings(); };
+    categoryFilter.addEventListener('change', onFilter);
+    statusFilter.addEventListener('change', onFilter);
+    sourceFilter.addEventListener('change', onFilter);
 
     // ============================================================
     // ট্যাব ২ (নতুন): এডিট রিভিউ (listing_edits)
