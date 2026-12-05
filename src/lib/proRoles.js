@@ -37,6 +37,12 @@ export function proLoginUrl(next) {
   return '/pro/login' + (next ? '?next=' + encodeURIComponent(next) : '');
 }
 
+// রোল-পেজে গিয়ে রোল না পেলে: মনে রাখা রোল মুছে রোল-তালিকায় (নইলে /pro ↔ রোল-পেজ লুপ)
+export function leaveRolePage() {
+  try { localStorage.removeItem(LAST_KEY); } catch (_) { /* উপেক্ষা */ }
+  location.replace('/pro?pick=1');
+}
+
 export function lastRole() {
   try { return localStorage.getItem(LAST_KEY); } catch (_) { return null; }
 }
