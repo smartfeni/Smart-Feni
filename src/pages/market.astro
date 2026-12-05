@@ -658,6 +658,11 @@ import MarketLocationSheet from '../components/market/MarketLocationSheet.astro'
 
       // লগইন ছাড়াও দোকান দেখা যায়; অর্ডারের সময় লগইন লাগে
       const { data: { session } } = await supabase.auth.getSession();
+      // স্পিড: চালু-কিনা যাচাইয়ের সাথে সাথেই দোকানের ডেটা আনা শুরু (আগে পরপর = এক রাউন্ড-ট্রিপ বেশি)।
+      // পণ্যের সার্চ-ইনডেক্স অপেক্ষার বাইরে: দোকান আগে দেখায়, ইনডেক্স এলে খোঁজা/খাবারের ধরন আবার মেলানো হয়।
+      const dataP = Promise.all([fetchMarketCategories(), fetchMarketShops(), fetchShopRatings(), session ? fetchFavoriteIds().catch(() => new Set()) : Promise.resolve(new Set())]);
+      dataP.catch(() => {});
+      const idxP = fetchMarketItemIndex().catch(() => ({}));
       const access = await marketAccess();
       if (!access.allowed) {
         showMsg(empty(marketBlockedText(access), 'scooter', access.failed ? marketRetryBtn() : null));
@@ -673,12 +678,12 @@ import MarketLocationSheet from '../components/market/MarketLocationSheet.astro'
       } else if (dropIsStale()) wantSheet = true;
 
       try {
-        const res = await Promise.all([fetchMarketCategories(), fetchMarketShops(), fetchMarketItemIndex().catch(() => ({})), fetchShopRatings(), session ? fetchFavoriteIds().catch(() => new Set()) : Promise.resolve(new Set())]);
+        const res = await dataP;
         cats = res[0];
         shops = res[1];
-        itemIdx = res[2] || {};
-        ratings = res[3] || {};
-        favIds = res[4];
+        ratings = res[2] || {};
+        favIds = res[3];
+        if (q) itemIdx = (await idxP) || {}; // হোমের সার্চ থেকে ?q= নিয়ে এলে পণ্যের নামেও মিলিয়ে তবে দেখানো
       } catch (err) {
         if (window.SFReportError) { try { window.SFReportError(err, 'market-load'); } catch (e) {} }
         showMsg(empty('লোড করতে সমস্যা হয়েছে। একটু পরে আবার চেষ্টা করুন।', 'basket'));
@@ -693,6 +698,10 @@ import MarketLocationSheet from '../components/market/MarketLocationSheet.astro'
       renderBody();
       catsReady = true;
       maybeShowSheet();
+      idxP.then((idx) => {
+        itemIdx = idx || {};
+        if (q || food) renderBody(); // ইনডেক্স ছাড়া শুধু দোকানের নামে মিলেছিল
+      });
     }
 
     // পেছনে ফিরলে (bfcache) চলমান অর্ডারের পিল আবার দেখি
