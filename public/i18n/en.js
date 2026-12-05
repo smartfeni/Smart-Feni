@@ -4707,4 +4707,6 @@ window.SF_I18N_EN = {
 "কনফার্ম হচ্ছে…": "Confirming…",
 "কনফার্ম করা যায়নি, আবার চেষ্টা করুন": "Couldn't confirm, try again",
 "কনফার্ম হয়েছে। ডেলিভারিতে পুরো টাকা নেবেন": "Confirmed. Collect the full amount at delivery",
+"সিরিয়াল রিকোয়েস্ট করুন": "Request a serial",
+"লগইন করুন, তারপর ফর্মটি নিজেই খুলে যাবে": "Please log in, the form will then open by itself",
 };

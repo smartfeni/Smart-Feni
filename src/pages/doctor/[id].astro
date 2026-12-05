@@ -226,6 +226,17 @@ const doctorJsonLd = doctor
             </div>
           </div>
 
+          {chambers.some((c) => c.serialEnabled) && (() => {
+            const sc = chambers.filter((c) => c.serialEnabled);
+            return (
+              <button type="button" class="dd-hero-serial" id="ddHeroSerial" data-one={sc.length === 1 ? sc[0].id : ''}>
+                <span class="dd-hs-ico" aria-hidden="true"><i class="fas fa-ticket"></i></span>
+                <span class="dd-hs-txt"><b>সিরিয়াল রিকোয়েস্ট করুন</b><small>আমরা কল করে সিরিয়াল জানাব</small></span>
+                <i class="fas fa-chevron-right" aria-hidden="true"></i>
+              </button>
+            );
+          })()}
+
           <button type="button" class="dd-share" id="ddShare"><i class="fas fa-share-nodes"></i> শেয়ার করুন</button>
 
           {doctor.bio && (
@@ -244,7 +255,7 @@ const doctorJsonLd = doctor
           )}
 
           <!-- ===== চেম্বার তালিকা ===== -->
-          <section class="dd-section">
+          <section class="dd-section" id="ddChambers">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
               <h2 class="dd-h2"><i class="fas fa-hospital"></i> চেম্বার ও সিরিয়াল</h2>
               <InfoButton topic="doctor-serial" />
@@ -408,6 +419,13 @@ const doctorJsonLd = doctor
     .dd-l3 { background: #FFE3D6; clip-path: polygon(39% 0, 100% 0, 100% 100%, 11% 100%); overflow: hidden; display: flex; align-items: center; justify-content: center; padding-left: 28%; color: #FF6B35; font-size: 3.6rem; }
     .dd-l3 img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 
+    .dd-hero-serial { margin: 14px 0 0; width: 100%; display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 12px 16px; border: 0; border-radius: 18px; background: linear-gradient(135deg, #FF6B35, #FF8A55); color: #fff; font-family: inherit; text-align: left; cursor: pointer; box-shadow: 0 8px 20px rgba(255, 107, 53, 0.28); }
+    .dd-hero-serial .dd-hs-ico { flex: none; width: 42px; height: 42px; border-radius: 12px; background: rgba(255, 255, 255, 0.2); display: flex; align-items: center; justify-content: center; font-size: 1.15rem; }
+    .dd-hero-serial .dd-hs-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    .dd-hero-serial b { font-size: 1.05rem; }
+    .dd-hero-serial small { font-size: 0.8rem; font-weight: 600; opacity: 0.92; }
+    .dd-chamber-flash { animation: ddFlash 1.6s ease; }
+    @keyframes ddFlash { 0%, 100% { box-shadow: none; } 30% { box-shadow: 0 0 0 3px #FF6B35; } }
     .dd-share { margin: 12px 0 0 auto; display: flex; align-items: center; gap: 8px; background: #fff; border: 1.5px solid #E5EAF0; color: #5A6E85; padding: 9px 16px; border-radius: 40px; font-weight: 700; font-size: 0.82rem; cursor: pointer; font-family: inherit; }
 
     .dd-section { margin-top: 24px; }
@@ -721,6 +739,17 @@ const doctorJsonLd = doctor
         g('ddmDone').style.display = 'none';
       }
 
+      const PENDING_KEY = 'sf_serial_pending';
+      async function resumePendingSerial() {
+        let pend = null;
+        try { pend = JSON.parse(sessionStorage.getItem(PENDING_KEY) || 'null'); } catch (_) {}
+        if (!pend || pend.path !== location.pathname || Date.now() - (pend.at || 0) > 20 * 60 * 1000) return;
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session) return;
+        try { sessionStorage.removeItem(PENDING_KEY); } catch (_) {}
+        if (!ddmOverlay.classList.contains('open')) openSerial(pend.id);
+      }
+
       async function openSerial(chamberId) {
         const ch = sched.chambers.find((c) => c.id === chamberId);
         if (!ch) return;
@@ -728,7 +757,9 @@ const doctorJsonLd = doctor
         const { data: { session } } = await supabase.auth.getSession();
         funnelStep('serial', session ? 'form_open' : 'login_wall');
         if (!session) {
-          window.showToast('সিরিয়াল রিকোয়েস্ট করতে আগে লগইন করুন', 'error');
+          // লগইনের পর আবার চাপতে না হয়: কোন চেম্বার চেয়েছিলেন মনে রাখা, লগইন হলেই ফর্ম খোলে
+          try { sessionStorage.setItem(PENDING_KEY, JSON.stringify({ id: chamberId, path: location.pathname, at: Date.now() })); } catch (_) {}
+          window.showToast('লগইন করুন, তারপর ফর্মটি নিজেই খুলে যাবে', 'info');
           window.openAuthModal?.('login');
           return;
         }
@@ -843,6 +874,23 @@ const doctorJsonLd = doctor
       document.querySelectorAll('[data-serial-chamber]').forEach((btn) => {
         btn.addEventListener('click', () => openSerial(btn.dataset.serialChamber));
       });
+      // উপরের বড় বাটন: একটাই চেম্বার হলে সরাসরি ফর্ম, একাধিক হলে চেম্বার তালিকায় নিয়ে যায়
+      const heroSerial = document.getElementById('ddHeroSerial');
+      if (heroSerial) {
+        heroSerial.addEventListener('click', () => {
+          if (heroSerial.dataset.one) { openSerial(heroSerial.dataset.one); return; }
+          const sec = document.getElementById('ddChambers');
+          if (!sec) return;
+          sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          document.querySelectorAll('[data-serial-chamber]').forEach((b) => {
+            b.classList.remove('dd-chamber-flash'); void b.offsetWidth; b.classList.add('dd-chamber-flash');
+          });
+        });
+      }
+      // লগইন হলে (মোডাল বা গুগল রিডাইরেক্ট শেষে) আগে চাওয়া সিরিয়াল ফর্ম খোলা
+      window.addEventListener('smartfeni:auth-changed', (e) => { if (e.detail && e.detail.loggedIn) setTimeout(resumePendingSerial, 300); });
+      supabase.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN') setTimeout(resumePendingSerial, 300); });
+      resumePendingSerial();
       problemIn.addEventListener('input', () => { updateCount(); if (urgentAck) { urgentAck = false; urgentBox.style.display = 'none'; submitText.textContent = 'অনুরোধ পাঠান'; } });
       submitBtn.addEventListener('click', submitSerial);
       g('ddmClose').addEventListener('click', closeSerial);
