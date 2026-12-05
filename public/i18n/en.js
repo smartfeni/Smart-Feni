@@ -4709,4 +4709,7 @@ window.SF_I18N_EN = {
 "কনফার্ম হয়েছে। ডেলিভারিতে পুরো টাকা নেবেন": "Confirmed. Collect the full amount at delivery",
 "সিরিয়াল রিকোয়েস্ট করুন": "Request a serial",
 "লগইন করুন, তারপর ফর্মটি নিজেই খুলে যাবে": "Please log in, the form will then open by itself",
+"সমস্যা (ঐচ্ছিক)": "Problem (optional)",
+"না লিখলেও চলবে। যেমন: কয়েকদিন ধরে পেটে ব্যথা": "Optional. e.g. stomach pain for a few days",
+"সমস্যা ৩০০ অক্ষরের মধ্যে লিখুন": "Keep the problem within 300 characters",
 };
