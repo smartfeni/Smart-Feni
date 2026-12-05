@@ -30,7 +30,10 @@ export function marketRiderHtml(req, esc) {
   const isSend = req.order_type === 'send';
   const verified = !!req.advance_verified;
   const pickupDone = !!req.pickup_done_at;
-  const canQuote = !isSend && req.status === 'confirmed' && !pickupDone && !verified;
+  // শুধু চার্জ অগ্রিম দেওয়া থাকলে (পুরো টাকা বা COD নয়) পিকআপের আগে কিনে দাম পাঠানো যায়
+  const fare = Number(req.final_price) || 0;
+  const chargeOnly = verified && !req.is_cod && (Number(req.advance_verified_amount) || 0) <= fare;
+  const canQuote = !isSend && req.status === 'confirmed' && !pickupDone && (!verified || chargeOnly);
   const lines = Array.isArray(req.purchase_lines) ? req.purchase_lines : [];
   const photos = Array.isArray(req.item_photo_paths) ? req.item_photo_paths : [];
   const SIZE = { small: 'ছোট', medium: 'মাঝারি', large: 'বড়' };
@@ -55,7 +58,7 @@ export function marketRiderHtml(req, esc) {
       const rows = (lines.length ? lines : [{ label: '', amount: '' }]).map((l) => qRow(esc(l.label || ''), l.amount === '' ? '' : String(Math.round(Number(l.amount) || 0)))).join('');
       h += '<div data-qd-quote style="margin-top:10px;padding:12px;border-radius:14px;background:#fff;border:1.5px solid #FFD9C4;">'
         + '<b style="display:block;color:#1B2A4A;margin-bottom:4px;">দোকানে দাম জেনে পাঠান</b>'
-        + '<p style="margin:0 0 8px;font-size:0.82rem;color:#5A6B85;font-weight:600;">কাস্টমার দাম দেখে অগ্রিম দেবেন। অগ্রিম যাচাইয়ের আগে কিনবেন না।</p>'
+        + '<p style="margin:0 0 8px;font-size:0.82rem;color:#5A6B85;font-weight:600;">' + (verified ? 'কিনে দাম পাঠান। কাস্টমারের কাছে নেওয়ার টাকা নিজে হিসাব হবে।' : 'কাস্টমার দাম দেখে অগ্রিম দেবেন। অগ্রিম যাচাইয়ের আগে কিনবেন না।') + '</p>'
         + '<div data-qd-rows>' + rows + '</div>'
         + '<button type="button" data-qd-addrow style="min-height:44px;border:0;background:none;color:#C2410C;font-weight:800;font-family:inherit;cursor:pointer;padding:0 4px;">+ আরেকটা দাম</button>'
         // ব্রাউজারের ইংরেজি "Choose file"-এর বদলে বাংলা বাটন (ইনপুট লুকানো, লেবেল চাপলে খোলে)
@@ -75,7 +78,7 @@ export function marketRiderHtml(req, esc) {
   if (verified) {
     const due = Number(req.cod_due);
     if (!isSend && !pickupDone) {
-      h += '<div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:#FDECEA;color:#A3261B;font-weight:700;font-size:0.88rem;"><i class="fas fa-wallet"></i> দোকানে ' + TK(req.purchase_total) + ' দিয়ে কিনুন (রসিদ থাকলে রাখুন)।</div>';
+      h += '<div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:#FDECEA;color:#A3261B;font-weight:700;font-size:0.88rem;"><i class="fas fa-wallet"></i> ' + (req.purchase_total == null ? 'দোকানে কিনে উপরে দাম পাঠান (রসিদ থাকলে রাখুন)।' : 'দোকানে ' + TK(req.purchase_total) + ' দিয়ে কিনুন (রসিদ থাকলে রাখুন)।') + '</div>';
     }
     h += req.is_cod
       ? '<div style="display:flex;justify-content:space-between;padding:8px 0 4px;font-weight:600;color:#33415C;"><span>ক্যাশ অন ডেলিভারি</span><b style="color:#C2410C;">অগ্রিম নেই</b></div>'
@@ -227,7 +230,7 @@ export function bindMarketRider(card, req, supabase, onDone) {
       const { error } = await supabase.rpc('rider_submit_purchase_price', { p_request_id: req.id, p_lines: lines, p_receipt: receipt });
       // সার্ভারের নিজের বার্তা বাংলায়; ইংরেজি (নেটওয়ার্ক/সিস্টেম) হলে সাধারণ বাংলা বার্তা
       if (error) { err(/[ঀ-৿]/.test(error.message || '') ? error.message : 'পাঠানো যায়নি, আবার চেষ্টা করুন'); btn.disabled = false; btn.textContent = old; return; }
-      if (window.showToast) window.showToast('দাম পাঠানো হয়েছে, কাস্টমার অগ্রিম দিলে জানানো হবে', 'success');
+      if (window.showToast) window.showToast(req.advance_verified ? 'দাম পাঠানো হয়েছে, কাস্টমারকে জানানো হয়েছে' : 'দাম পাঠানো হয়েছে, কাস্টমার অগ্রিম দিলে জানানো হবে', 'success');
       if (typeof onDone === 'function') onDone();
     } catch (_) {
       err('ইন্টারনেটে সমস্যা, আবার চেষ্টা করুন');

@@ -4668,4 +4668,9 @@ window.SF_I18N_EN = {
 "পেমেন্ট বেছে নিন": "Choose payment",
 "অগ্রিম অথবা ক্যাশ অন ডেলিভারি, বেছে নিলেই রাইডার রওনা দেবেন।": "Advance or cash on delivery — the rider sets off once you choose.",
 "দাম এলে পেমেন্ট বেছে নেবেন।": "Choose payment once the price arrives.",
+"রাইডার পণ্যের দাম জানালে বাকি টাকা এখানে দেখাবে": "The remaining amount will show here once the rider shares the price",
+"কিনে দাম পাঠান। কাস্টমারের কাছে নেওয়ার টাকা নিজে হিসাব হবে।": "Buy, then send the price. The amount to collect from the customer is calculated automatically.",
+"দোকানে কিনে উপরে দাম পাঠান (রসিদ থাকলে রাখুন)।": "Buy at the shop and send the price above (keep the receipt if any).",
+"ডেলিভারি লোকেশন:": "Delivery location:",
+"দাম পাঠানো হয়েছে, কাস্টমারকে জানানো হয়েছে": "Price sent, the customer has been notified",
 };
