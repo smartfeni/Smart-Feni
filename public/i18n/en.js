@@ -4676,4 +4676,12 @@ window.SF_I18N_EN = {
 "কাস্টমার এখনো পেমেন্ট কনফার্ম করেনি। এখনো দোকানে যাবেন না/কিছু কিনবেন না।": "The customer hasn't confirmed payment yet. Don't go to the shop/buy anything yet.",
 "{} জমা হয়েছে ✓ যাচাইয়ের পর লাইভ হবে, নোটিফিকেশনে জানাবো": "{} submitted ✓ It will go live after review; we'll notify you",
 "পোস্ট করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।": "Couldn't post. Check your internet and try again.",
+"দোকান থেকে বাজার/খাবার ঘরে": "Groceries/food from shops to your door",
+"ফেনীর ক্লাব ও সংগঠন": "Clubs and organizations of Feni",
+"কুইক ডেলিভারির দোকান": "Quick Delivery shops",
+"কুইক ডেলিভারির পণ্য": "Quick Delivery items",
+"পেজটি পাওয়া যায়নি": "Page not found",
+"লিংকটি পুরনো বা ভুল হতে পারে। হোম থেকে আবার খুঁজে নিন।": "The link may be old or wrong. Find it again from home.",
+"হোমে ফিরুন": "Back to home",
+"আগের পেজে যান": "Go back",
 };
