@@ -86,9 +86,29 @@ export function marketRiderHtml(req, esc) {
     h += '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px;padding:12px 14px;border-radius:14px;background:#1B2A4A;color:#fff;"><span style="font-weight:700;">কাস্টমারের কাছে নেবেন</span><b style="font-size:1.45rem;">' + TK(isFinite(due) ? due : 0) + '</b></div>';
   } else if (req.status === 'confirmed') {
     h += '<div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:#FFF7ED;color:#9A3412;font-weight:700;font-size:0.88rem;">' + (isSend ? 'কাস্টমার চার্জ অগ্রিম দেবেন। যাচাই হলেই নিতে যান।' : 'অগ্রিম যাচাইয়ের পর এখানে কাস্টমারের কাছে নেওয়ার টাকা দেখাবে।') + '</div>';
+    h += phoneCodHtml(req);
   }
   h += '</div>';
   return h;
+}
+
+// ============================================================
+// ফোনে কনফার্ম (অগ্রিম ছাড়া): অগ্রিম না আসা অর্ডারে রাইডার কাস্টমারকে কল করে কথা বলে নিলে
+// অর্ডারটা ক্যাশ অন ডেলিভারি হয়ে যায় (RPC rider_phone_confirm_cod: শুধু এই অর্ডারের রাইডার)।
+// অর্ডার এনিথিং-এ দোকানের দাম পাঠানোর পরেই (নাহলে কাস্টমারকে মোট টাকা বলা যায় না)।
+// ভুল চাপ ঠেকাতে দুইবার চাপতে হয়।
+// ============================================================
+function phoneCodHtml(req) {
+  if (req.order_type === 'anything' && req.purchase_total == null) return '';
+  const fare = Number(req.final_price) || 0;
+  const total = (Number(req.purchase_total != null ? req.purchase_total : req.items_total) || 0) + fare;
+  const cust = req.profiles || {};
+  return '<div data-qd-phonecod style="margin:10px 0;padding:14px;border-radius:16px;background:#fff;border:1.5px solid #FFD9C4;">'
+    + '<b style="display:block;color:#1B2A4A;margin-bottom:4px;">অগ্রিম আসেনি? কাস্টমারকে কল করুন</b>'
+    + '<p style="margin:0 0 10px;font-size:0.84rem;color:#5A6B85;font-weight:600;line-height:1.55;">কথা বলে নিশ্চিত হলে অগ্রিম ছাড়াই কনফার্ম করতে পারেন। তখন পুরো ' + TK(total) + ' ডেলিভারির সময় কাস্টমারের কাছে নেবেন। কাস্টমার পরে না নিলে দায় আপনার।</p>'
+    + '<div style="display:flex;flex-wrap:wrap;gap:8px;">' + telBtn(cust.phone, 'কাস্টমারকে কল')
+    + '<button type="button" data-qd-phonecod-btn style="flex:1;min-width:170px;min-height:44px;border:1.5px solid #FF6B35;border-radius:12px;background:#FFF4EC;color:#C2410C;font-weight:800;font-size:0.9rem;font-family:inherit;cursor:pointer;padding:0 12px;">ফোনে কথা হয়েছে, কনফার্ম</button></div>'
+    + '</div>';
 }
 
 // ============================================================
@@ -114,6 +134,8 @@ export function foldRiderCard(card, req) {
 
   const topNodes = [];
   if (quote) topNodes.push(quote);
+  const phoneCod = card.querySelector('[data-qd-phonecod]');
+  if (phoneCod) topNodes.push(phoneCod);
   topKids.forEach((e) => {
     if (e.matches('.btn-confirm-delivery') && req.is_market && req.advance_verified && req.pickup_done_at) {
       const due = document.createElement('div');
@@ -181,6 +203,8 @@ export function bindMarketRider(card, req, supabase, onDone) {
     } catch (_) { /* ছবি না এলেও চলবে */ }
     im.addEventListener('click', () => { if (im.src) window.open(im.src, '_blank', 'noopener'); });
   });
+
+  bindPhoneCod(card, req, supabase, onDone);
 
   const box = card.querySelector('[data-qd-quote]');
   if (!box) return;
@@ -273,4 +297,36 @@ export async function renderRiderToday(supabase, riderId, anchorEl) {
       + '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">' + cell('COD আদায়', sum('rider_cod_collected')) + cell('দোকানে দিয়েছি', sum('rider_purchase_paid')) + cell('আমার আয়', sum('rider_earning')) + '</div>'
       + '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;padding:12px 14px;border-radius:14px;background:' + (pend > 0 ? '#FF6B35' : '#1F8A5B') + ';"><span style="font-weight:700;">' + (pend > 0 ? 'অফিসে জমা দিতে হবে' : pend < 0 ? 'অফিস আপনাকে দেবে' : 'হিসাব শেষ ✓') + '</span><b style="font-size:1.3rem;">' + TK(Math.abs(pend)) + '</b></div>';
   } catch (_) { /* কার্ড না এলেও চলবে */ }
+}
+
+function bindPhoneCod(card, req, supabase, onDone) {
+  const btn = card.querySelector('[data-qd-phonecod-btn]');
+  if (!btn) return;
+  const label = btn.textContent;
+  let armT = null;
+  btn.addEventListener('click', async () => {
+    if (!btn.dataset.armed) {
+      btn.dataset.armed = '1';
+      btn.textContent = 'নিশ্চিত? আবার চাপুন';
+      btn.style.background = '#FF6B35'; btn.style.color = '#fff';
+      armT = setTimeout(() => { delete btn.dataset.armed; btn.textContent = label; btn.style.background = '#FFF4EC'; btn.style.color = '#C2410C'; }, 4000);
+      return;
+    }
+    clearTimeout(armT);
+    btn.disabled = true;
+    btn.textContent = 'কনফার্ম হচ্ছে…';
+    try {
+      const { error } = await supabase.rpc('rider_phone_confirm_cod', { p_request_id: req.id });
+      if (error) {
+        if (window.showToast) window.showToast(/[ঀ-৿]/.test(error.message || '') ? error.message : 'কনফার্ম করা যায়নি, আবার চেষ্টা করুন', 'error');
+        delete btn.dataset.armed; btn.disabled = false; btn.textContent = label; btn.style.background = '#FFF4EC'; btn.style.color = '#C2410C';
+        return;
+      }
+      if (window.showToast) window.showToast('কনফার্ম হয়েছে। ডেলিভারিতে পুরো টাকা নেবেন', 'success');
+      if (typeof onDone === 'function') onDone();
+    } catch (_) {
+      if (window.showToast) window.showToast('ইন্টারনেটে সমস্যা, আবার চেষ্টা করুন', 'error');
+      delete btn.dataset.armed; btn.disabled = false; btn.textContent = label; btn.style.background = '#FFF4EC'; btn.style.color = '#C2410C';
+    }
+  });
 }

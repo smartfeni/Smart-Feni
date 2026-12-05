@@ -4699,4 +4699,12 @@ window.SF_I18N_EN = {
 "এখন টাকা লাগবে না। রাইডার কনফার্ম করলে জানিয়ে দেব, তখন ডেলিভারি চার্জ অগ্রিম দেবেন (বিকাশ/নগদ)। পণ্যের দাম রাইডার কিনে জানাবেন। রাইডার আপনাকে কল করতে পারেন।": "No payment now. We'll let you know when a rider confirms; then pay the delivery charge in advance (bKash/Nagad). The rider will tell you the price after buying. The rider may call you.",
 "এখন টাকা লাগবে না। রাইডার কনফার্ম করলে জানিয়ে দেব। চার্জ রাইডারকে হাতে দিন।": "No payment now. We'll let you know when a rider confirms. Pay the charge to the rider in cash.",
 "এখন টাকা লাগবে না। রাইডার কনফার্ম করলে জানিয়ে দেব, তখন ডেলিভারি চার্জ অগ্রিম দেবেন (বিকাশ/নগদ)। রাইডার আপনাকে কল করতে পারেন।": "No payment now. We'll let you know when a rider confirms; then pay the delivery charge in advance (bKash/Nagad). The rider may call you.",
+"অগ্রিম আসেনি? কাস্টমারকে কল করুন": "No advance yet? Call the customer",
+"কথা বলে নিশ্চিত হলে অগ্রিম ছাড়াই কনফার্ম করতে পারেন। তখন পুরো {} ডেলিভারির সময় কাস্টমারের কাছে নেবেন। কাস্টমার পরে না নিলে দায় আপনার।": "If you confirm by talking to them, you can confirm without an advance. Then collect the full {} from the customer at delivery. If the customer later refuses, it's your responsibility.",
+"কাস্টমারকে কল": "Call customer",
+"ফোনে কথা হয়েছে, কনফার্ম": "Talked on phone, confirm",
+"নিশ্চিত? আবার চাপুন": "Sure? Tap again",
+"কনফার্ম হচ্ছে…": "Confirming…",
+"কনফার্ম করা যায়নি, আবার চেষ্টা করুন": "Couldn't confirm, try again",
+"কনফার্ম হয়েছে। ডেলিভারিতে পুরো টাকা নেবেন": "Confirmed. Collect the full amount at delivery",
 };
