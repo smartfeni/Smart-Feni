@@ -4673,4 +4673,5 @@ window.SF_I18N_EN = {
 "দোকানে কিনে উপরে দাম পাঠান (রসিদ থাকলে রাখুন)।": "Buy at the shop and send the price above (keep the receipt if any).",
 "ডেলিভারি লোকেশন:": "Delivery location:",
 "দাম পাঠানো হয়েছে, কাস্টমারকে জানানো হয়েছে": "Price sent, the customer has been notified",
+"কাস্টমার এখনো পেমেন্ট কনফার্ম করেনি। এখনো দোকানে যাবেন না/কিছু কিনবেন না।": "The customer hasn't confirmed payment yet. Don't go to the shop/buy anything yet.",
 };
