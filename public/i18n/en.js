@@ -4674,4 +4674,6 @@ window.SF_I18N_EN = {
 "ডেলিভারি লোকেশন:": "Delivery location:",
 "দাম পাঠানো হয়েছে, কাস্টমারকে জানানো হয়েছে": "Price sent, the customer has been notified",
 "কাস্টমার এখনো পেমেন্ট কনফার্ম করেনি। এখনো দোকানে যাবেন না/কিছু কিনবেন না।": "The customer hasn't confirmed payment yet. Don't go to the shop/buy anything yet.",
+"{} জমা হয়েছে ✓ যাচাইয়ের পর লাইভ হবে, নোটিফিকেশনে জানাবো": "{} submitted ✓ It will go live after review; we'll notify you",
+"পোস্ট করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।": "Couldn't post. Check your internet and try again.",
 };
