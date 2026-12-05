@@ -4712,4 +4712,8 @@ window.SF_I18N_EN = {
 "সমস্যা (ঐচ্ছিক)": "Problem (optional)",
 "না লিখলেও চলবে। যেমন: কয়েকদিন ধরে পেটে ব্যথা": "Optional. e.g. stomach pain for a few days",
 "সমস্যা ৩০০ অক্ষরের মধ্যে লিখুন": "Keep the problem within 300 characters",
+"ইমেইল (ঐচ্ছিক)": "Email (optional)",
+"না দিলেও চলবে": "Optional",
+"পাসওয়ার্ড ভুলে গেলে রিসেট লিংক এই ইমেইলে যাবে": "If you forget your password, the reset link will go to this email",
+"ইমেইল দেওয়া না থাকলে হেল্পলাইনে WhatsApp করুন:": "If you didn't add an email, WhatsApp our helpline:",
 };

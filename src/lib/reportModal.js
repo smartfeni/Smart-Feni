@@ -18,7 +18,7 @@
 
 import { submitReport } from './contentEngagement.js';
 
-const HELPLINE_NUMBER = '01xxxxxxxxx'; // TODO: রিয়েল হেল্পলাইন নাম্বার বসাতে হবে
+const HELPLINE_NUMBER = '01816355833';
 
 export function initReportModal({ reasons = [] }) {
   const overlay = document.getElementById('reportOverlay');
