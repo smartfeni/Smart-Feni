@@ -312,8 +312,15 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
       return jsonReply('দুঃখিত, এই মুহূর্তে সহায়ক সাময়িকভাবে বন্ধ আছে। অনুগ্রহ করে সরাসরি যোগাযোগ করুন।', 200, true);
     }
 
-    // ---------- রেট লিমিট (service role থাকলে) ----------
-    if (adminDb) {
+    // ---------- রেট লিমিট ----------
+    // লিমিট চেক করা না গেলে উত্তর দেওয়া হয় না (fail-closed, ডাক্তার-চ্যাটের মতো) —
+    // নইলে চেক ভাঙার সময় যে কেউ সীমাহীন Gemini কল করাতে পারত। অ্যাডমিন এরর লগে জানেন।
+    const BUSY_REPLY = 'এই মুহূর্তে সহায়ক ব্যস্ত আছে। একটু পরে আবার চেষ্টা করুন অথবা সরাসরি যোগাযোগ করুন।';
+    if (!adminDb) {
+      await report('chat_limit_no_db', 'AI চ্যাট: রেট লিমিট চেক করা যায়নি (service role নেই)', 'SUPABASE_SERVICE_ROLE_KEY পাওয়া যায়নি');
+      return jsonReply(BUSY_REPLY, 200, true);
+    }
+    {
       let ip = '';
       try { ip = clientAddress || ''; } catch { /* কিছু রানটাইমে নেই */ }
       if (!ip) ip = (request.headers.get('x-forwarded-for') || '').split(',')[0].trim();
@@ -327,9 +334,9 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
       });
 
       if (limitErr || !limitRes) {
-        // fail-open: লিমিট চেক না হলেও চ্যাট চলবে, কিন্তু অ্যাডমিন জানবে
         console.error('Chat API: limit rpc failed', limitErr?.message);
-        await report('chat_limit_rpc', 'AI চ্যাট: রেট লিমিট চেক ব্যর্থ', limitErr?.message || 'empty result', limitErr?.code);
+        await report('chat_limit_rpc', 'AI চ্যাট: রেট লিমিট চেক ব্যর্থ (উত্তর আটকানো হয়েছে)', limitErr?.message || 'empty result', limitErr?.code);
+        return jsonReply(BUSY_REPLY, 200, true);
       } else if (!limitRes.allowed) {
         const reason = String(limitRes.reason || '');
         return jsonReply(
