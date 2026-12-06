@@ -16,7 +16,7 @@
 // DB: messenger_conversations / messenger_messages (লেখা শুধু service role)।
 // ============================================================
 
-import { extractOrderFields, cleanPhone, type OrderFields } from './orderExtract';
+import { extractOrderFields, cleanPhone, toAsciiDigits, type OrderFields } from './orderExtract';
 import { reportServerError } from './serverErrorReporter.js';
 import { detectArea, pickupOutsideTown, coordsFromLink, mapLink, upazilaButtons, unionButtons, upazilaIndex, parseAreaPayload, UPAZILA_NAMES } from './messengerFare';
 
@@ -51,6 +51,8 @@ export const T = {
   askUnion: (up: string) => up + '-এর কোন ইউনিয়ন/পৌরসভায়? নিচ থেকে বেছে নিন।',
   unknown: 'জানি না',
   locationOk: '📍 লোকেশন পেয়েছি, ধন্যবাদ!',
+  advanceGot: '✅ ধন্যবাদ! অগ্রিমের তথ্য রাইডারকে পাঠানো হয়েছে। রাইডার বিকাশ মিলিয়ে রওনা দেবেন।',
+  advanceHow: (bkash: string) => 'অগ্রিম এই বিকাশ নম্বরে Send Money করুন: ' + bkash + '\nতারপর TrxID (যেমন: BJK7A1B2C3) অথবা যে নম্বর থেকে পাঠিয়েছেন তার শেষ ৪ সংখ্যা লিখে পাঠান।',
   editAsk: 'ঠিক আছে, কী বদলাতে চান লিখে পাঠান।',
   codExplain: 'আমাদের ক্যাশ অন ডেলিভারি নেই। 🙏 রাইডার নিজের টাকায় দোকান থেকে পণ্য কিনে আনেন, শেষে অর্ডার ফেরত দিলে তাঁর ক্ষতি হয়। তাই অর্ডার নিশ্চিত করতে অগ্রিম লাগে, শুধু ডেলিভারি চার্জ দিলেও চলবে। বাকি টাকা পণ্য হাতে পেয়ে দিতে পারবেন।',
   codOk: 'ধন্যবাদ! 😊',
@@ -82,6 +84,8 @@ export const T_EN: typeof T = {
   askUnion: (up: string) => 'Which union/municipality of ' + up + '?',
   unknown: "Don't know",
   locationOk: '📍 Location received, thank you!',
+  advanceGot: '✅ Thank you! We sent the advance details to the rider. The rider will check bKash and set out.',
+  advanceHow: (bkash: string) => 'Please Send Money the advance to this bKash number: ' + bkash + '\nThen write the TrxID (e.g. BJK7A1B2C3) or the last 4 digits of the number you sent from.',
   editAsk: 'Sure, please write what you want to change.',
   codExplain: 'We do not offer cash on delivery. 🙏 Our rider buys the items from the shop with their own money, so a cancelled order is a loss for them. An advance is needed to confirm the order; the delivery charge alone is enough. You can pay the rest when you receive the items.',
   codOk: 'Thank you! 😊',
@@ -346,6 +350,22 @@ async function quoteAndSummarize(ctx: Ctx, conv: any, state: any, fields: OrderF
 
 const REQUIRED_OK = (f: any) => REQUIRED.every(([k]) => !!f?.[k]);
 
+// অগ্রিমের প্রমাণ: বিকাশ TrxID (অক্ষর+সংখ্যা, ৮–১২) অথবা পাঠানো নম্বরের শেষ ৪ সংখ্যা
+export function parseAdvanceRef(raw: string): string | null {
+  const t = toAsciiDigits(String(raw || '')).trim();
+  if (!t) return null;
+  const trx = t.match(/(?:^|[^A-Za-z0-9])([A-Za-z0-9]{8,12})(?=$|[^A-Za-z0-9])/g)
+    ?.map((x) => x.replace(/^[^A-Za-z0-9]/, ''))
+    .find((x) => /[A-Za-z]/.test(x) && /\d/.test(x));
+  if (trx) return 'TrxID: ' + trx.toUpperCase();
+  const phone = t.replace(/[\s-]/g, '').match(/(?:\+?88)?(01[3-9]\d{8})/);
+  if (phone) return 'শেষ ৪: ' + phone[1].slice(-4);
+  const four = t.match(/(?:^|\D)(\d{4})(?:\D|$)/);
+  const isAmount = four && new RegExp('(৳|tk\\.?)\\s*' + four[1] + '|' + four[1] + '\\s*(টাকা|taka|tk|৳)', 'i').test(t);
+  if (four && !isAmount && (t.length <= 20 || /শেষ|last/i.test(t))) return 'শেষ ৪: ' + four[1];
+  return null;
+}
+
 // ---------- মূল: একটা messaging ইভেন্ট ----------
 export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   const msg = ev?.message;
@@ -450,6 +470,29 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
       }
       return;
     }
+  }
+
+  // রাইডার অর্ডার নিয়েছেন, কাস্টমারের অগ্রিমের TrxID / শেষ ৪ সংখ্যার অপেক্ষা
+  const wantsHuman = !!text && (RE_DELETE.test(text) || RE_HUMAN.test(text) || RE_COMPLAINT.test(text));
+  if (state.step === 'await_advance' && state.order_id && !wantsHuman) {
+    const ref = text ? parseAdvanceRef(text) : null;
+    if (ref) {
+      const { data: rec, error: recErr } = await ctx.db.rpc('bot_record_advance', { p_order_id: state.order_id, p_ref: ref });
+      if (recErr || !rec?.ok) { await handoff(ctx, conv, 'অগ্রিমের তথ্য রাখা যায়নি'); return; }
+      await updateConv(ctx.db, conv.id, { state: { ...state, step: 'advance_sent', advance_ref: ref, adv_asked: 0 } });
+      await say(ctx, conv, t.advanceGot);
+      return;
+    }
+    if (!text && atts.length && atts.every((a) => a?.payload?.sticker_id)) return;
+    const n = (state.adv_asked || 0) + 1;
+    if (n >= 2) { await handoff(ctx, conv, 'অগ্রিম নিয়ে প্রশ্ন'); return; }
+    await updateConv(ctx.db, conv.id, { state: { ...state, adv_asked: n } });
+    await say(ctx, conv, t.advanceHow(state.bkash || ''));
+    return;
+  }
+  if ((state.step === 'advance_sent' || state.step === 'ordered') && state.order_no && !wantsHuman) {
+    await handoff(ctx, conv, 'অর্ডারের পর মেসেজ', t.afterOrder(state.order_no));
+    return;
   }
 
   // ভয়েস/ছবি/ফাইল (লেখা ছাড়া)
