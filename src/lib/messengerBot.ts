@@ -24,7 +24,9 @@ export const GRAPH_URL = 'https://graph.facebook.com/v21.0';
 export const ROUTE = '/api/messenger/webhook';
 const AI_TIMEOUT_MS = 6000;
 const ECHO_PAUSE_HOURS = 6;
-const AFTER_ORDER_HOURS = 3;
+const MAX_ACTIVE_ORDERS = 3;
+// নতুন অর্ডারের তথ্য নেওয়ার ধাপ (এর বাইরে থাকলে আগে চালু অর্ডার দেখা হয়)
+const COLLECT_STEPS = ['collect', 'confirm', 'pick_upazila', 'pick_union'];
 const MAX_TEXTS = 12;
 const MAX_JOINED = 3500;
 
@@ -59,6 +61,10 @@ export const T = {
   mediaAsk: 'দুঃখিত, ভয়েস বা ছবি আমি পড়তে পারি না। 🙏 অনুগ্রহ করে অর্ডারটা লিখে পাঠান।',
   handoff: 'ধন্যবাদ, আপনার মেসেজ আমাদের প্রতিনিধির কাছে পাঠানো হয়েছে। একজন প্রতিনিধি শীঘ্রই উত্তর দেবেন। 🙏',
   afterOrder: (no: string) => 'আপনার অর্ডার #' + no + ' চলছে। আপনার মেসেজ প্রতিনিধির কাছে পাঠানো হয়েছে, শীঘ্রই উত্তর দেবেন। 🙏',
+  activeAsk: (nos: string) => 'আপনার অর্ডার #' + nos + ' চলছে। নতুন আরেকটা অর্ডার দিতে চান, নাকি চলমান অর্ডার নিয়ে কিছু বলবেন? নিচ থেকে বেছে নিন।',
+  advanceMissing: (no: string, bkash: string) => 'অর্ডার #' + no + '-এর অগ্রিম এখনো পাইনি। এই বিকাশ নম্বরে Send Money করুন: ' + bkash + '\nতারপর TrxID অথবা যে নম্বর থেকে পাঠিয়েছেন তার শেষ ৪ সংখ্যা লিখে পাঠান।',
+  whichOrder: 'কোন অর্ডারের অগ্রিম পাঠিয়েছেন? নিচ থেকে বেছে নিন।',
+  newOrderAsk: 'ঠিক আছে! নতুন অর্ডারে কী আনতে হবে, কোথায় পৌঁছাতে হবে আর আপনার ফোন নম্বর লিখুন।',
 };
 
 // ইংরেজি (কাস্টমার শুধু ইংরেজিতে লিখলে; Meta-র রিভিউয়াররাও ইংরেজিতে লেখেন)
@@ -92,6 +98,10 @@ export const T_EN: typeof T = {
   mediaAsk: 'Sorry, I cannot read voice messages or photos. 🙏 Please type your order.',
   handoff: 'Thank you, your message has been forwarded to our team. A representative will reply shortly. 🙏',
   afterOrder: (no: string) => 'Your order #' + no + ' is in progress. Your message has been forwarded to our team, they will reply shortly. 🙏',
+  activeAsk: (nos: string) => 'Your order #' + nos + ' is in progress. Do you want to place another order, or talk about the current order?',
+  advanceMissing: (no: string, bkash: string) => 'We have not received the advance for order #' + no + ' yet. Please Send Money to this bKash number: ' + bkash + '\nThen write the TrxID or the last 4 digits of the number you sent from.',
+  whichOrder: 'Which order did you send the advance for?',
+  newOrderAsk: 'Sure! For the new order, write what to buy, where to deliver and your phone number.',
 };
 
 export const QR = {
@@ -103,6 +113,10 @@ export const QR = {
     { content_type: 'text', title: 'ঠিক আছে, অগ্রিম দেব', payload: 'SF_COD_OK' },
     { content_type: 'text', title: 'তবুও COD লাগবে', payload: 'SF_COD_NEED' },
   ],
+  active: [
+    { content_type: 'text', title: '🆕 নতুন অর্ডার', payload: 'SF_NEW_ORDER' },
+    { content_type: 'text', title: 'অর্ডার নিয়ে কথা', payload: 'SF_TALK' },
+  ],
 };
 export const QR_EN: typeof QR = {
   confirm: [
@@ -112,6 +126,10 @@ export const QR_EN: typeof QR = {
   cod: [
     { content_type: 'text', title: 'OK, I will pay advance', payload: 'SF_COD_OK' },
     { content_type: 'text', title: 'I still need COD', payload: 'SF_COD_NEED' },
+  ],
+  active: [
+    { content_type: 'text', title: '🆕 New order', payload: 'SF_NEW_ORDER' },
+    { content_type: 'text', title: 'About my order', payload: 'SF_TALK' },
   ],
 };
 // ভাষা: বাংলা অক্ষর থাকলে বাংলা; ইংরেজি অক্ষরে লেখা হলে সাধারণ ইংরেজি শব্দ অন্তত ২টা থাকলে ইংরেজি
@@ -366,6 +384,25 @@ export function parseAdvanceRef(raw: string): string | null {
   return null;
 }
 
+// কথোপকথনের চালু অর্ডার (ডেলিভার্ড/বাতিল নয়) — সময় নয়, অর্ডারের অবস্থাই ঠিক করে নতুন অর্ডার কিনা
+type ActiveOrder = { id: string; order_no: string; status: string; awaiting: boolean; bkash: string | null };
+async function activeOrders(ctx: Ctx, convId: string): Promise<ActiveOrder[] | null> {
+  const { data, error } = await ctx.db.rpc('bot_active_orders', { p_conv: convId });
+  if (error) {
+    await reportServerError(ctx.db, { route: ROUTE, action: 'messenger_active_orders', title: 'Messenger বট: চালু অর্ডার দেখা যায়নি', message: String(error.message || '').slice(0, 200), code: error.code || null });
+    return null;
+  }
+  return Array.isArray(data) ? data : [];
+}
+const orderNos = (list: ActiveOrder[]) => list.map((o) => o.order_no).join(', #');
+
+async function recordAdvance(ctx: Ctx, conv: any, state: any, orderId: string, ref: string) {
+  const { data: rec, error } = await ctx.db.rpc('bot_record_advance', { p_order_id: orderId, p_ref: ref });
+  if (error || !rec?.ok) { await handoff(ctx, conv, 'অগ্রিমের তথ্য রাখা যায়নি'); return; }
+  await updateConv(ctx.db, conv.id, { state: { ...state, pending_ref: null, active_asked: 0 } });
+  await say(ctx, conv, tOf(conv).advanceGot);
+}
+
 // ---------- মূল: একটা messaging ইভেন্ট ----------
 export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   const msg = ev?.message;
@@ -409,19 +446,7 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
     await updateConv(ctx.db, conv.id, { state: conv.state });
   }
 
-  // অর্ডারের পরে আবার মেসেজ
-  if (conv.status === 'done') {
-    const at = conv.state?.ordered_at ? new Date(conv.state.ordered_at).getTime() : 0;
-    if (Date.now() - at < AFTER_ORDER_HOURS * 3600_000) {
-      if (payload === 'SF_CONFIRM') return; // দুবার চাপা
-      await handoff(ctx, conv, 'অর্ডারের পর মেসেজ', tOf(conv).afterOrder(conv.state?.order_no || ''));
-      return;
-    }
-    conv = { ...conv, status: 'bot', state: { lang }, fail_count: 0, cod_asked: 0, media_asked: 0 };
-    await updateConv(ctx.db, conv.id, { status: 'bot', state: { lang }, fail_count: 0, cod_asked: 0, media_asked: 0, manual_order_id: null });
-  }
-
-  const state = conv.state || {};
+  let state = conv.state || {};
   const t = tOf(conv);
   const qr = qrOf(conv);
 
@@ -440,6 +465,21 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   } else if (payload === 'SF_COD_NEED') {
     await handoff(ctx, conv, 'COD চান');
     return;
+  } else if (payload === 'SF_NEW_ORDER') {
+    const list = await activeOrders(ctx, conv.id);
+    if (!list || list.length >= MAX_ACTIVE_ORDERS) { await handoff(ctx, conv, 'একসাথে ৩টার বেশি অর্ডার'); return; }
+    await updateConv(ctx.db, conv.id, { status: 'bot', fail_count: 0, cod_asked: 0, media_asked: 0, state: { lang, step: 'collect' } });
+    await say(ctx, conv, t.newOrderAsk);
+    return;
+  } else if (payload === 'SF_TALK') {
+    const list = (await activeOrders(ctx, conv.id)) || [];
+    await handoff(ctx, conv, 'অর্ডার নিয়ে কথা', list.length ? t.afterOrder(orderNos(list)) : t.handoff);
+    return;
+  } else if (payload?.startsWith('SF_ADV:')) {
+    const id = payload.slice(7);
+    const list = (await activeOrders(ctx, conv.id)) || [];
+    if (state.pending_ref && list.some((o) => o.id === id && o.awaiting)) await recordAdvance(ctx, conv, state, id, state.pending_ref);
+    return;
   }
   const areaPick = parseAreaPayload(payload);
   if (areaPick && REQUIRED_OK(state.fields)) {
@@ -453,6 +493,37 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
     return;
   }
   if (areaPick) return; // পুরনো বাটন
+
+  // চালু অর্ডার থাকলে (নতুন অর্ডারের তথ্য নেওয়ার মাঝে না হলে): অগ্রিম, নতুন অর্ডার নাকি চলমান অর্ডার নিয়ে কথা
+  const wantsHuman = !!text && (RE_DELETE.test(text) || RE_HUMAN.test(text) || RE_COMPLAINT.test(text));
+  const collecting = COLLECT_STEPS.includes(state.step);
+  const ref = text ? parseAdvanceRef(text) : null;
+  // তথ্য নেওয়ার মাঝে শুধু স্পষ্ট TrxID (ফোন নম্বর/৪ সংখ্যা নয়, ওগুলো অর্ডারের তথ্যও হতে পারে)
+  if (!collecting || (ref?.startsWith('TrxID') && text.length <= 40)) {
+    const list = await activeOrders(ctx, conv.id);
+    if (list === null) { await handoff(ctx, conv, 'বট এখন বুঝতে পারছে না'); return; }
+    const awaiting = list.filter((o) => o.awaiting);
+    if (ref && awaiting.length === 1) { await recordAdvance(ctx, conv, state, awaiting[0].id, ref); return; }
+    if (ref && awaiting.length > 1) {
+      await updateConv(ctx.db, conv.id, { state: { ...state, pending_ref: ref } });
+      await say(ctx, conv, t.whichOrder, awaiting.slice(0, 13).map((o) => ({ content_type: 'text', title: ('#' + o.order_no).slice(0, 20), payload: 'SF_ADV:' + o.id })));
+      return;
+    }
+    if (!collecting && list.length && !wantsHuman) {
+      if (!text && atts.length && atts.every((a) => a?.payload?.sticker_id)) return; // লাইক/স্টিকার
+      if (state.active_asked) { await handoff(ctx, conv, 'অর্ডারের পর মেসেজ', t.afterOrder(orderNos(list))); return; }
+      await updateConv(ctx.db, conv.id, { state: { ...state, active_asked: 1 } });
+      const a = awaiting.length === 1 ? awaiting[0] : null;
+      await say(ctx, conv, (a ? t.advanceMissing(a.order_no, a.bkash || '') + '\n\n' : '') + t.activeAsk(orderNos(list)), qr.active);
+      return;
+    }
+    if (!collecting && !list.length && (state.step || conv.status === 'done')) {
+      // আগের সব অর্ডার শেষ/বাতিল → নতুন করে শুরু
+      state = { lang };
+      conv = { ...conv, status: 'bot', state, fail_count: 0, cod_asked: 0, media_asked: 0 };
+      await updateConv(ctx.db, conv.id, { status: 'bot', state, fail_count: 0, cod_asked: 0, media_asked: 0, manual_order_id: null });
+    }
+  }
 
   // Messenger-এ লোকেশন শেয়ার
   const loc = atts.find((a) => a?.type === 'location' && a?.payload?.coordinates);
@@ -470,29 +541,6 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
       }
       return;
     }
-  }
-
-  // রাইডার অর্ডার নিয়েছেন, কাস্টমারের অগ্রিমের TrxID / শেষ ৪ সংখ্যার অপেক্ষা
-  const wantsHuman = !!text && (RE_DELETE.test(text) || RE_HUMAN.test(text) || RE_COMPLAINT.test(text));
-  if (state.step === 'await_advance' && state.order_id && !wantsHuman) {
-    const ref = text ? parseAdvanceRef(text) : null;
-    if (ref) {
-      const { data: rec, error: recErr } = await ctx.db.rpc('bot_record_advance', { p_order_id: state.order_id, p_ref: ref });
-      if (recErr || !rec?.ok) { await handoff(ctx, conv, 'অগ্রিমের তথ্য রাখা যায়নি'); return; }
-      await updateConv(ctx.db, conv.id, { state: { ...state, step: 'advance_sent', advance_ref: ref, adv_asked: 0 } });
-      await say(ctx, conv, t.advanceGot);
-      return;
-    }
-    if (!text && atts.length && atts.every((a) => a?.payload?.sticker_id)) return;
-    const n = (state.adv_asked || 0) + 1;
-    if (n >= 2) { await handoff(ctx, conv, 'অগ্রিম নিয়ে প্রশ্ন'); return; }
-    await updateConv(ctx.db, conv.id, { state: { ...state, adv_asked: n } });
-    await say(ctx, conv, t.advanceHow(state.bkash || ''));
-    return;
-  }
-  if ((state.step === 'advance_sent' || state.step === 'advance_ok' || state.step === 'ordered') && state.order_no && !wantsHuman) {
-    await handoff(ctx, conv, 'অর্ডারের পর মেসেজ', t.afterOrder(state.order_no));
-    return;
   }
 
   // ভয়েস/ছবি/ফাইল (লেখা ছাড়া)
