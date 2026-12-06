@@ -19,6 +19,10 @@ import { createClient } from '@supabase/supabase-js';
 import { getAuthedUser } from '../../lib/deliverySupabase.js';
 // এরর মনিটরিং (ধাপ ৯): ৫০০ পথ ও গিলে-ফেলা এরর অ্যাডমিন এরর লগে রিপোর্ট হয়
 import { reportServerError } from '../../lib/serverErrorReporter.js';
+import { checkRateLimit } from '../../lib/rateLimit.js';
+
+// একজন ইউজার ঘণ্টায় কয়টা নতুন জায়গার নাম যোগ করতে পারবেন
+const PER_USER_HOUR = 20;
 
 export const prerender = false;
 
@@ -41,7 +45,7 @@ export async function POST({ request }) {
   let reportDb = null;
   try {
     // লগইন ছাড়া সেভ নয় (আগে যে কেউ নাম বসাতে পারত → stored XSS ঝুঁকি)
-    const { error: authError } = await getAuthedUser(request);
+    const { user: authUser, error: authError } = await getAuthedUser(request);
     if (authError) {
       return new Response(JSON.stringify({ error: authError }), {
         status: 401,
@@ -96,6 +100,16 @@ export async function POST({ request }) {
       auth: { autoRefreshToken: false, persistSession: false },
     });
     reportDb = supabaseAdmin;
+
+    const allowed = await checkRateLimit(supabaseAdmin, {
+      scope: 'loc_save_user', subject: authUser.id, windowMinutes: 60, limit: PER_USER_HOUR, route: '/api/save-location-suggestion',
+    });
+    if (!allowed) {
+      return new Response(JSON.stringify({ error: 'অল্প সময়ে অনেক জায়গা যোগ হয়েছে, কিছুক্ষণ পরে আবার চেষ্টা করুন' }), {
+        status: 429,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
 
     // কাছাকাছি (~500 মিটার বক্স) আগে থেকে কোনো সাজেশন আছে কিনা চেক —
     // ছোট রেঞ্জে DB থেকে টেনে এনে নিখুঁত দূরত্ব হিসাব করা হচ্ছে

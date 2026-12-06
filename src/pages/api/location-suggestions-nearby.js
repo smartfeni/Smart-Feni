@@ -18,6 +18,10 @@
 import { createClient } from '@supabase/supabase-js';
 // এরর মনিটরিং (ধাপ ৯): ৫০০ পথ ও গিলে-ফেলা এরর অ্যাডমিন এরর লগে রিপোর্ট হয়
 import { reportServerError } from '../../lib/serverErrorReporter.js';
+import { checkRateLimit, clientIpHash } from '../../lib/rateLimit.js';
+
+// ম্যাপ নাড়ালে বারবার ডাকা হয়, তাই সীমা উদার; শুধু স্ক্রিপ্ট দিয়ে পুরো ডাটা টানা ঠেকানো
+const PER_IP_HOUR = 300;
 
 export const prerender = false;
 
@@ -40,7 +44,7 @@ function num(url, key) {
   return Number(raw);
 }
 
-export async function GET({ url }) {
+export async function GET({ url, request, clientAddress }) {
   // এরর রিপোর্টের client: service role client তৈরির পর সেট হয়
   let reportDb = null;
   try {
@@ -84,6 +88,13 @@ export async function GET({ url }) {
       auth: { autoRefreshToken: false, persistSession: false },
     });
     reportDb = supabaseAdmin;
+
+    const ipHash = await clientIpHash(request, clientAddress, serviceRoleKey);
+    const allowed = await checkRateLimit(supabaseAdmin, {
+      scope: 'loc_nearby_ip', subject: ipHash, windowMinutes: 60, limit: PER_IP_HOUR, route: '/api/location-suggestions-nearby',
+    });
+    // সীমা পার হলে খালি ফলাফল — ক্লায়েন্ট আগের মতোই চলে (শুধু আশপাশের নাম দেখায় না)
+    if (!allowed) return json({ results: [], truncated: false, limited: true }, 429);
 
     const { data, error } = await supabaseAdmin
       .from('location_suggestions')

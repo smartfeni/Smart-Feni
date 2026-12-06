@@ -18,6 +18,7 @@
 
 import { createClient } from '@supabase/supabase-js';
 import { reportServerError } from '../../../lib/serverErrorReporter.js';
+import { checkRateLimit, clientIpHash } from '../../../lib/rateLimit.js';
 
 export const prerender = false;
 
@@ -25,8 +26,10 @@ const json = (obj: unknown, status = 200) =>
   new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json' } });
 
 const ROUTE = '/api/push/guest-register';
+// এক IP থেকে ঘণ্টায় কতবার (অ্যাপ খুললে একবার যায়; একই Wi-Fi-তে কয়েকটা ফোন থাকতে পারে)
+const PER_IP_HOUR = 30;
 
-export async function POST({ request }) {
+export async function POST({ request, clientAddress }) {
   // এরর রিপোর্টের ক্লায়েন্ট (service role) — তৈরি হওয়ার পর বসে
   let reportDb: any = null;
 
@@ -60,6 +63,11 @@ export async function POST({ request }) {
     });
 
     reportDb = supabaseAdmin;
+
+    // লগইন ছাড়া খোলা রুট — একই জায়গা থেকে ভুয়া টোকেনের বন্যা ঠেকাতে
+    const ipHash = await clientIpHash(request, clientAddress, serviceRoleKey);
+    const ok = await checkRateLimit(supabaseAdmin, { scope: 'push_guest_ip', subject: ipHash, windowMinutes: 60, limit: PER_IP_HOUR, route: ROUTE });
+    if (!ok) return json({ error: 'অল্প সময়ে অনেকবার চেষ্টা হয়েছে, পরে আবার হবে' }, 429);
 
     // লগইন করা ইউজারের টোকেন হলে গেস্ট হিসেবে রাখব না
     const { data: existingSub, error: existingSubError } = await supabaseAdmin
