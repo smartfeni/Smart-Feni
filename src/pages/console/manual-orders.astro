@@ -366,6 +366,7 @@ import Skeleton from '../../components/ui/Skeleton.astro';
     .mo-pill.active b { color: #FFB899; }
     .mo-summary { font-size: 13.5px; color: #5B6B86; padding: 0 2px; }
 
+    .mo-card.hl { box-shadow: 0 0 0 3px #FF6B35, 0 2px 12px rgba(27, 42, 74, 0.08); }
     .mo-card { background: #fff; border-radius: 20px; box-shadow: 0 2px 12px rgba(27, 42, 74, 0.08); padding: 14px; display: flex; flex-direction: column; gap: 10px; border-left: 6px solid #D5DCE8; }
     .mo-card.soon { border-left-color: #F59E0B; }
     .mo-card.late { border-left-color: #D92D20; }
@@ -706,6 +707,7 @@ import Skeleton from '../../components/ui/Skeleton.astro';
       const sched = new Date(o.scheduled_at);
       const diffMin = (sched.getTime() - Date.now()) / 60000;
       const card = el('div', 'mo-card');
+      card.id = 'moc-' + o.id;
       let urgencyChip = null;
       if (isActive) {
         if (!o.is_asap && diffMin < 0) { card.classList.add('late'); urgencyChip = el('span', 'mo-chip red', 'দেরি ' + fmtDur(diffMin)); }
@@ -1748,6 +1750,30 @@ import Skeleton from '../../components/ui/Skeleton.astro';
       setInterval(() => { if (!document.hidden && !anyOpen() && $('ordersPane').style.display !== 'none') loadOrders(); }, 15000);
     }
 
+    // ?o=<order id> (Messenger কনসোলের অর্ডার বাটন): চলমান হলে খুঁজে হাইলাইট, শেষ হলে এডিট শিটে খোলা
+    async function openDeepLink() {
+      let id = null;
+      try { id = new URLSearchParams(location.search).get('o'); } catch (e) { id = null; }
+      if (!id) return;
+      let o = active.find((x) => x.id === id);
+      if (o) {
+        view = bucketOf(o);
+        q = o.order_no;
+        $('searchIn').value = o.order_no;
+        renderOrders();
+        const c = $('moc-' + o.id);
+        if (c) { c.classList.add('hl'); setTimeout(() => c.scrollIntoView({ behavior: 'smooth', block: 'center' }), 100); }
+        return;
+      }
+      o = done.find((x) => x.id === id);
+      if (!o) {
+        const r = await supabase.from('manual_orders').select('*').eq('id', id).maybeSingle();
+        o = r.data || null;
+      }
+      if (!o) { toast('অর্ডার পাওয়া যায়নি', 'error'); return; }
+      openOrderForm(o);
+    }
+
     let moStarted = false;
     onConsoleReady(async (ctx) => {
       if (moStarted) return;
@@ -1761,6 +1787,7 @@ import Skeleton from '../../components/ui/Skeleton.astro';
       if (role === 'admin' || (acc && acc.isStaff && acc.can('manual_accounts.view'))) $('accountsTabBtn').style.display = '';
       wire();
       await loadOrders();
+      await openDeepLink();
       // রাইডার একসেপ্ট/পিক-আপ/ডেলিভার্ড করলে ফর্ম নিজে আপডেট হয় (Realtime; না চললে ৬০ সেকেন্ডের রিফ্রেশ আছে)
       try {
         let rt = null;

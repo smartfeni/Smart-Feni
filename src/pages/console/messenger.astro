@@ -53,6 +53,10 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   .ms-body { border-top: 1px solid #F0EBE4; padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; }
   .ms-info { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: #3D4A60; }
   .ms-info a { color: #1B2A4A; font-weight: 600; }
+  .ms-orders { display: flex; flex-wrap: wrap; gap: 8px; }
+  .ms-orders a { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 12px; border-radius: 12px; border: 1.5px solid #FFD2BF; background: #FFF4EC; color: #1B2A4A; font-size: 13.5px; font-weight: 700; text-decoration: none; }
+  .ms-orders a small { font-weight: 600; color: #5F6B7E; font-size: 12px; }
+  .ms-orders a.closed { border-color: #E7E2DA; background: #FAF7F3; }
   .ms-thread { display: flex; flex-direction: column; gap: 6px; max-height: 420px; overflow: auto; padding: 8px; background: #FAF7F3; border-radius: 12px; }
   .ms-msg { max-width: 82%; padding: 8px 11px; border-radius: 14px; font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
   .ms-msg small { display: block; font-size: 11px; color: #5F6B7E; margin-top: 3px; }
@@ -83,6 +87,13 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   let convs = [];
   let lastText = {};
   let orders = {};
+  let convOrders = {};
+  const ORDER_CLOSED = ['delivered', 'completed', 'cancelled'];
+  const ORDER_ST = { rider_assigned: 'রাইডার নিয়েছেন', picked_up: 'পিক-আপ হয়েছে', delivered: 'ডেলিভার্ড', completed: 'ডেলিভার্ড', cancelled: 'বাতিল' };
+  function orderStatusText(o) {
+    if (o.status === 'new') return o.published_at ? 'রাইডারের অপেক্ষা' : 'প্রকাশ বাকি';
+    return ORDER_ST[o.status] || o.status;
+  }
   let q = '';
   let shownN = 40;
 
@@ -168,13 +179,19 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     const f = (c.state && c.state.fields) || {};
     if (f.customer_phone) { const a = el('a', null, f.customer_phone); a.href = 'tel:' + f.customer_phone; info.appendChild(a); }
     if (f.drop_address) info.appendChild(el('span', null, 'ঠিকানা: ' + f.drop_address));
-    const o = c.manual_order_id && orders[c.manual_order_id];
-    if (o) {
-      const a = el('a', null, 'অর্ডার #' + o.order_no + (o.status === 'new' ? ' (প্রকাশ বাকি)' : ''));
-      a.href = '/console/manual-orders';
-      info.appendChild(a);
-    }
     if (info.childNodes.length) b.appendChild(info);
+    // এই কথোপকথনের প্রতিটা অর্ডারের আলাদা বাটন → অফলাইন অর্ডার পেজে সেই অর্ডার
+    const mine = convOrders[c.id] || [];
+    if (mine.length) {
+      const ob = el('div', 'ms-orders');
+      mine.forEach((o) => {
+        const a = el('a', ORDER_CLOSED.includes(o.status) ? 'closed' : null, 'অর্ডার #' + o.order_no + ' ');
+        a.href = '/console/manual-orders?o=' + encodeURIComponent(o.id);
+        a.appendChild(el('small', null, orderStatusText(o)));
+        ob.appendChild(a);
+      });
+      b.appendChild(ob);
+    }
     const thread = el('div', 'ms-thread');
     b.appendChild(thread);
     loadThread(c, thread);
@@ -247,8 +264,8 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     let list = st.tab === 'human' ? convs.filter((c) => c.status === 'human' || c.id === st.open) : convs;
     list = list.filter((c) => {
       const f = (c.state && c.state.fields) || {};
-      const o = c.manual_order_id && orders[c.manual_order_id];
-      return matchesQ(q, [c.customer_name, f.customer_phone, f.drop_address, o && o.order_no, lastText[c.id]]);
+      const nos = (convOrders[c.id] || []).map((o) => o.order_no).join(' ');
+      return matchesQ(q, [c.customer_name, f.customer_phone, f.drop_address, nos, lastText[c.id]]);
     });
     if (!list.length) {
       box.appendChild(q ? noMatch() : el('div', 'ms-empty', st.tab === 'human' ? 'এখন কোনো কথোপকথনে মানুষ লাগবে না। 👍' : 'এখনো কোনো মেসেজ আসেনি।'));
@@ -269,15 +286,15 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     $('msOff').hidden = !!set.error || !!(set.data && set.data.value === 'true');
     convs = cv.data || [];
     const ids = convs.map((c) => c.id);
-    const oids = convs.map((c) => c.manual_order_id).filter(Boolean);
     const [ms, os] = await Promise.all([
       ids.length ? supabase.from('messenger_messages').select('conversation_id, text, direction, created_at').in('conversation_id', ids.slice(0, 150)).order('created_at', { ascending: false }).limit(600) : { data: [] },
-      oids.length ? supabase.from('manual_orders').select('id, order_no, status').in('id', oids) : { data: [] },
+      ids.length ? supabase.from('manual_orders').select('id, order_no, status, published_at, messenger_conversation_id, created_at').in('messenger_conversation_id', ids).order('created_at', { ascending: false }).limit(600) : { data: [] },
     ]);
     lastText = {};
     (ms.data || []).forEach((m) => { if (!(m.conversation_id in lastText)) lastText[m.conversation_id] = (m.direction === 'in' ? '' : m.direction === 'out' ? 'বট: ' : 'আপনি: ') + (m.text || ''); });
     orders = {};
-    (os.data || []).forEach((o) => { orders[o.id] = o; });
+    convOrders = {};
+    (os.data || []).forEach((o) => { orders[o.id] = o; (convOrders[o.messenger_conversation_id] = convOrders[o.messenger_conversation_id] || []).push(o); });
     const hum = convs.filter((c) => c.status === 'human').length;
     $('msSub').textContent = hum ? bn(hum) + 'টা কথোপকথনে মানুষ লাগবে' : 'ফেসবুক পেজের মেসেজ, বট আর প্রতিনিধির কথোপকথন';
     render();
