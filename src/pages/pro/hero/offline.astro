@@ -82,6 +82,24 @@ import HeroTabs from '../../../components/pro/HeroTabs.astro';
       </div>
     </div>
 
+    <!-- ===== অগ্রিম পেয়েছি শিট (Messenger অর্ডার) ===== -->
+    <div class="oo-overlay" id="avOverlay">
+      <div class="oo-sheet" role="dialog" aria-label="অগ্রিম পেয়েছেন?" id="avSheet">
+        <div class="oo-grip"></div>
+        <div class="oo-sheet-h">
+          <h2>অগ্রিম পেয়েছেন?</h2>
+          <button type="button" class="oo-x" id="avClose" aria-label="বন্ধ করুন"><i class="fas fa-xmark"></i></button>
+        </div>
+        <p class="oo-muted" id="avInfo" data-no-i18n></p>
+        <label class="oo-lbl" for="avAmount">বিকাশে কত টাকা পেয়েছেন (৳)<span class="required-mark">*</span></label>
+        <input class="oo-in" id="avAmount" type="number" inputmode="decimal" min="1" step="any" required />
+        <p class="oo-err" id="avErr" style="display:none;"></p>
+        <div class="oo-actions">
+          <button class="oo-cta" id="avSave" type="button">নিশ্চিত করুন</button>
+        </div>
+      </div>
+    </div>
+
     <!-- ===== দাম বাড়ানোর অফার শিট (১ বার) ===== -->
     <div class="oo-overlay" id="ctOverlay">
       <div class="oo-sheet" role="dialog" aria-label="দাম বাড়ানোর অফার" id="ctSheet">
@@ -168,6 +186,9 @@ import HeroTabs from '../../../components/pro/HeroTabs.astro';
     .oo-actions { display: flex; gap: 8px; margin-top: 16px; }
     .oo-actions .oo-cta { height: 48px; font-size: 16px; }
     .oo-warn { margin: 8px 0 0; font-size: 13.5px; font-weight: 600; color: #8A5A00; background: #FFF1C9; border-radius: 12px; padding: 8px 12px; }
+    .oo-adv { background: #FFF7E0; border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; color: #3A4A66; }
+    .oo-adv b.oo-ref { font-size: 16px; color: #1B2A4A; word-break: break-all; }
+    .oo-adv.ok { background: #E8F7EE; color: #14693A; font-weight: 700; }
     .oo-err { margin: 12px 0 0; font-size: 14px; font-weight: 600; color: #B3261E; }
 
     @media (max-width: 380px) { .oo-money { grid-template-columns: 1fr 1fr; } }
@@ -193,6 +214,8 @@ import HeroTabs from '../../../components/pro/HeroTabs.astro';
       must_be_higher: 'নতুন চার্জ এখনকার চেয়ে বেশি হতে হবে',
       too_high: 'এত বেশি চার্জ চাওয়া যায় না',
       already_countered: 'আপনি এই অর্ডারে আগেই দাম বাড়ানোর অফার দিয়েছেন',
+      amount_required: 'টাকার পরিমাণ লিখুন',
+      already_verified: 'অগ্রিম আগেই নিশ্চিত করা হয়েছে',
     };
 
     let state = { open: [], mine: [] };
@@ -364,6 +387,8 @@ import HeroTabs from '../../../components/pro/HeroTabs.astro';
         if (o.rider_note) card.appendChild(el('div', 'oo-note', 'আপনার নোট: ' + o.rider_note));
         return card;
       }
+      const adv = advanceBox(o);
+      if (adv) card.appendChild(adv);
       const btns = el('div', 'oo-btns');
       if (o.status === 'rider_assigned') {
         const b = el('button', 'oo-cta', 'পিক-আপ করেছি');
@@ -378,6 +403,38 @@ import HeroTabs from '../../../components/pro/HeroTabs.astro';
       }
       card.appendChild(btns);
       return card;
+    }
+
+    // Messenger বটের অর্ডার: কাস্টমার বিকাশে অগ্রিম পাঠিয়ে TrxID/শেষ ৪ সংখ্যা দেন, রাইডার মিলিয়ে নিশ্চিত করেন
+    function advanceBox(o) {
+      if (o.advance_verified_at) {
+        return el('div', 'oo-adv ok', '✅ অগ্রিম ' + money(o.advance_verified_amount) + ' পাওয়া নিশ্চিত করেছেন');
+      }
+      if (o.advance_trx_id) {
+        const box = el('div', 'oo-adv');
+        const line = el('div', '');
+        line.appendChild(el('span', 'oo-lab', 'কাস্টমার অগ্রিম পাঠিয়েছেন: '));
+        const ref = el('b', 'oo-ref', o.advance_trx_id);
+        ref.setAttribute('data-no-i18n', '');
+        line.appendChild(ref);
+        box.appendChild(line);
+        box.appendChild(el('div', '', 'বিকাশ অ্যাপে মিলিয়ে দেখুন।'));
+        const btns = el('div', 'oo-btns');
+        const yes = el('button', 'oo-cta', 'অগ্রিম পেয়েছি');
+        yes.type = 'button';
+        yes.addEventListener('click', () => openAdvance(o));
+        const no = el('button', 'oo-ghost', 'পাইনি');
+        no.type = 'button';
+        no.addEventListener('click', () => rejectAdvance(o));
+        btns.appendChild(yes);
+        btns.appendChild(no);
+        box.appendChild(btns);
+        return box;
+      }
+      if (o.source === 'messenger') {
+        return el('div', 'oo-adv', 'কাস্টমারের অগ্রিমের অপেক্ষায়। বট আপনার বিকাশ নম্বর পাঠিয়েছে। অগ্রিম না এলে পণ্য কিনবেন না।');
+      }
+      return null;
     }
 
     function render() {
@@ -488,6 +545,36 @@ import HeroTabs from '../../../components/pro/HeroTabs.astro';
       if (ok) $('ctOverlay').classList.remove('active');
     }
 
+    // ---------- অগ্রিম যাচাই ----------
+    let avOrder = null;
+    function showAvErr(t) {
+      const e = $('avErr');
+      e.textContent = t || '';
+      e.style.display = t ? 'block' : 'none';
+      if (t) toast(t, 'error');
+    }
+    function openAdvance(o) {
+      avOrder = o;
+      $('avInfo').textContent = o.order_no + ' · ' + (o.advance_trx_id || '');
+      $('avAmount').value = Number(o.delivery_fee) > 0 ? o.delivery_fee : '';
+      showAvErr('');
+      $('avOverlay').classList.add('active');
+    }
+    async function saveAdvance() {
+      if (busy || !avOrder) return;
+      if (window.SFValidateForm && !window.SFValidateForm($('avSheet'))) return;
+      const v = num($('avAmount').value);
+      if (!(v > 0)) return showAvErr('টাকার পরিমাণ লিখুন।');
+      $('avSave').disabled = true;
+      const ok = await act('rider_verify_manual_advance', { p_order_id: avOrder.id, p_ok: true, p_amount: v }, 'অগ্রিম নিশ্চিত হয়েছে, কাস্টমারকে জানানো হয়েছে');
+      $('avSave').disabled = false;
+      if (ok) $('avOverlay').classList.remove('active');
+    }
+    async function rejectAdvance(o) {
+      if (!confirm('বিকাশে অগ্রিম পাননি? কাস্টমারকে আবার মিলিয়ে দেখতে বলা হবে।')) return;
+      await act('rider_verify_manual_advance', { p_order_id: o.id, p_ok: false }, 'কাস্টমারকে আবার দেখতে বলা হয়েছে');
+    }
+
     async function pickUpOrder(o) {
       if (!confirm('দোকান/পিকআপ জায়গা থেকে অর্ডার নিয়েছেন?')) return;
       await act('rider_pick_up_manual_order', { p_order_id: o.id }, 'পিক-আপ হয়েছে');
@@ -555,6 +642,9 @@ import HeroTabs from '../../../components/pro/HeroTabs.astro';
       $('dvSave').addEventListener('click', saveDeliver);
       $('dvCash').addEventListener('input', updateMismatch);
       $('dvOverlay').addEventListener('click', (e) => { if (e.target === $('dvOverlay')) $('dvOverlay').classList.remove('active'); });
+      $('avClose').addEventListener('click', () => $('avOverlay').classList.remove('active'));
+      $('avSave').addEventListener('click', saveAdvance);
+      $('avOverlay').addEventListener('click', (e) => { if (e.target === $('avOverlay')) $('avOverlay').classList.remove('active'); });
       $('ctClose').addEventListener('click', () => $('ctOverlay').classList.remove('active'));
       $('ctSave').addEventListener('click', saveCounter);
       $('ctOverlay').addEventListener('click', (e) => { if (e.target === $('ctOverlay')) $('ctOverlay').classList.remove('active'); });

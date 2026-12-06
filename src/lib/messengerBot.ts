@@ -490,7 +490,7 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
     await say(ctx, conv, t.advanceHow(state.bkash || ''));
     return;
   }
-  if ((state.step === 'advance_sent' || state.step === 'ordered') && state.order_no && !wantsHuman) {
+  if ((state.step === 'advance_sent' || state.step === 'advance_ok' || state.step === 'ordered') && state.order_no && !wantsHuman) {
     await handoff(ctx, conv, 'অর্ডারের পর মেসেজ', t.afterOrder(state.order_no));
     return;
   }
