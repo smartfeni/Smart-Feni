@@ -65,6 +65,7 @@ export const T = {
   advanceMissing: (no: string, bkash: string) => 'অর্ডার #' + no + '-এর অগ্রিম এখনো পাইনি। এই বিকাশ নম্বরে Send Money করুন: ' + bkash + '\nতারপর TrxID অথবা যে নম্বর থেকে পাঠিয়েছেন তার শেষ ৪ সংখ্যা লিখে পাঠান।',
   whichOrder: 'কোন অর্ডারের অগ্রিম পাঠিয়েছেন? নিচ থেকে বেছে নিন।',
   newOrderAsk: 'ঠিক আছে! নতুন অর্ডারে কী আনতে হবে, কোথায় পৌঁছাতে হবে আর আপনার ফোন নম্বর লিখুন।',
+  menuHint: 'বাটন না দেখলে নম্বর লিখে পাঠান:',
 };
 
 // ইংরেজি (কাস্টমার শুধু ইংরেজিতে লিখলে; Meta-র রিভিউয়াররাও ইংরেজিতে লেখেন)
@@ -102,6 +103,7 @@ export const T_EN: typeof T = {
   advanceMissing: (no: string, bkash: string) => 'We have not received the advance for order #' + no + ' yet. Please Send Money to this bKash number: ' + bkash + '\nThen write the TrxID or the last 4 digits of the number you sent from.',
   whichOrder: 'Which order did you send the advance for?',
   newOrderAsk: 'Sure! For the new order, write what to buy, where to deliver and your phone number.',
+  menuHint: 'If you cannot see the buttons, reply with the number:',
 };
 
 export const QR = {
@@ -237,7 +239,17 @@ async function updateConv(db: any, id: string, patch: Record<string, any>) {
   if (error) throw error;
 }
 
+// Facebook Lite-এ quick reply বাটন দেখা যায় না: বাটনের সাথে নম্বর দেওয়া তালিকাও যায়,
+// আর তালিকাটা state.menu-তে থাকে যাতে কাস্টমার নম্বর/লেখা দিয়ে উত্তর দিলেও বোঝা যায় (menuPick)
+const BN_DIGITS = '০১২৩৪৫৬৭৮৯';
+const numOf = (conv: any, n: number) => (conv?.state?.lang === 'en' ? String(n) : String(n).replace(/\d/g, (d) => BN_DIGITS[+d]));
+
 async function say(ctx: Ctx, conv: any, text: string, qr?: any[]) {
+  if (qr?.length) {
+    text = text + '\n\n' + tOf(conv).menuHint + '\n' + qr.map((b, i) => numOf(conv, i + 1) + '. ' + b.title).join('\n');
+    const { data: cur } = await ctx.db.from('messenger_conversations').select('state').eq('id', conv.id).maybeSingle();
+    await updateConv(ctx.db, conv.id, { state: { ...(cur?.state || {}), menu: qr.map((b) => ({ t: b.title, p: b.payload })) } });
+  }
   const r = await graphSend(ctx.pageToken, conv.psid, text, qr);
   if (!r.ok) {
     await reportServerError(ctx.db, { route: ROUTE, action: 'messenger_send', title: 'Messenger: মেসেজ পাঠানো যায়নি', message: r.error, code: r.code, status: 502 });
@@ -403,6 +415,28 @@ async function recordAdvance(ctx: Ctx, conv: any, state: any, orderId: string, r
   await say(ctx, conv, tOf(conv).advanceGot);
 }
 
+// বাটন না চেপে লিখলে: নম্বর, বাটনের লেখা বা ছোট সমার্থক শব্দ → সেই বাটনের payload
+const normTxt = (x: string) => String(x || '').normalize('NFC').toLowerCase().replace(/[\u{1F000}-\u{1FFFF}\u2600-\u27BF\uFE0F#]/gu, '').replace(/[!.?।,'"’]/g, ' ').replace(/\s+/g, ' ').trim();
+const SYN: Record<string, RegExp> = {
+  SF_CONFIRM: /^(হ্যাঁ|হ্যা|হা|হাঁ|জি|জ্বি|ওকে|ঠিক আছে|কনফার্ম|কনফার্ম করুন|কনফার্ম করলাম|ok|okay|yes|ha|haa|confirm|done)$/,
+  SF_EDIT: /^(না|বদলাব|বদলাতে চাই|ভুল|no|na|change|edit)$/,
+  SF_NEW_ORDER: /^(নতুন|নতুন অর্ডার|আরেকটা অর্ডার|new|new order)$/,
+  SF_TALK: /^(কথা|কথা বলব|কথা বলতে চাই|অর্ডার নিয়ে কথা|talk)$/,
+  SF_COD_OK: /^(ঠিক আছে|অগ্রিম দেব|অগ্রিম দিব|ওকে|ok|okay)$/,
+  SF_UN_NONE: /^(জানি না|জানিনা|জানি নাহ|don t know|dont know|unknown)$/,
+};
+export function menuPick(text: string, menu: { t: string; p: string }[]): string | null {
+  if (!Array.isArray(menu) || !menu.length || !text || text.length > 30) return null;
+  const n = toAsciiDigits(text).match(/^\s*(\d{1,2})\s*[.)।]?\s*$/);
+  if (n) return menu[+n[1] - 1]?.p || null;
+  const x = normTxt(text);
+  if (!x) return null;
+  const byTitle = menu.find((m) => normTxt(m.t) === x);
+  if (byTitle) return byTitle.p;
+  const bySyn = menu.find((m) => SYN[m.p]?.test(x));
+  return bySyn ? bySyn.p : null;
+}
+
 // ---------- মূল: একটা messaging ইভেন্ট ----------
 export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   const msg = ev?.message;
@@ -423,7 +457,7 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
 
   const psid = String(ev?.sender?.id || '');
   if (!psid) return;
-  const payload: string | null = msg?.quick_reply?.payload || ev?.postback?.payload || null;
+  let payload: string | null = msg?.quick_reply?.payload || ev?.postback?.payload || null;
   const text: string = typeof msg?.text === 'string' ? msg.text.trim() : typeof ev?.postback?.title === 'string' ? ev.postback.title : '';
   const atts: any[] = Array.isArray(msg?.attachments) ? msg.attachments : [];
   if (!msg && !ev?.postback) return; // read/delivery ইত্যাদি
@@ -449,6 +483,13 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   let state = conv.state || {};
   const t = tOf(conv);
   const qr = qrOf(conv);
+  // আগের মেসেজের বাটন-তালিকা: বাটন না চেপে নম্বর/লেখা দিলে সেই বাটন ধরা; তালিকা একবারই কাজে লাগে
+  if (state.menu) {
+    if (!payload && text) payload = menuPick(text, state.menu);
+    const { menu: _m, ...rest } = state;
+    state = rest;
+    conv = { ...conv, state };
+  }
 
   // বাটন
   if (payload === 'SF_CONFIRM') {
