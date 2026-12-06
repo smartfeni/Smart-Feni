@@ -96,7 +96,7 @@ export const QR_EN: typeof QR = {
 };
 // ভাষা: বাংলা অক্ষর থাকলে বাংলা; ইংরেজি অক্ষরে লেখা হলে সাধারণ ইংরেজি শব্দ অন্তত ২টা থাকলে ইংরেজি
 // (বাংলিশ যেমন "ami burger chai" বাংলাই থাকে); বাকিতে আগের ভাষা, না থাকলে বাংলা।
-const EN_WORDS = /\b(i|need|want|please|deliver|delivery|from|the|order|my|send|buy|address|phone|talk|human|hello|can|you|to|and|is|it|of|for|with|confirm|change|still|will|pay)\b/gi;
+const EN_WORDS = /\b(i|need|want|please|deliver|delivery|from|the|order|new|my|send|buy|address|phone|talk|human|hello|can|you|to|and|is|it|of|for|with|confirm|change|still|will|pay)\b/gi;
 export function detectLang(text: string, prev?: string): 'bn' | 'en' {
   if (/[\u0980-\u09FF]/.test(text)) return 'bn';
   const hits = new Set((text.match(EN_WORDS) || []).map((w) => w.toLowerCase()));
@@ -381,7 +381,9 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   const texts: string[] = [...(Array.isArray(state.texts) ? state.texts : []), text.slice(0, 1000)].slice(-MAX_TEXTS);
   if (RE_GREET_ONLY.test(text) && !state.fields) {
     await updateConv(ctx.db, conv.id, { state: { ...state, texts, step: 'collect' } });
-    await say(ctx, conv, t.greet);
+    // ইংরেজি অক্ষরে শুধু "Hi" — ভাষা নিশ্চিত না, তাই দুই ভাষায় স্বাগত (পরের মেসেজে ভাষা ঠিক হয়)
+    const unsure = lang === 'bn' && !/[ঀ-৿]/.test(text);
+    await say(ctx, conv, unsure ? `${T.greet}\n\n${T_EN.greet}` : t.greet);
     return;
   }
 
