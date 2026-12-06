@@ -49,6 +49,31 @@ export const T = {
   afterOrder: (no: string) => 'আপনার অর্ডার #' + no + ' চলছে। আপনার মেসেজ প্রতিনিধির কাছে পাঠানো হয়েছে, শীঘ্রই উত্তর দেবেন। 🙏',
 };
 
+// ইংরেজি (কাস্টমার শুধু ইংরেজিতে লিখলে; Meta-র রিভিউয়াররাও ইংরেজিতে লেখেন)
+export const T_EN: typeof T = {
+  greet: 'Hello, welcome to Smart Feni! 🙏\nTell us what to buy and where to deliver. For example: "2 strips of Napa from Life Pharmacy, deliver to Daudpur, phone 01XXXXXXXXX"',
+  notUnderstood: 'Sorry, I did not understand. 🙏 Please write what to buy, where to deliver and your phone number.',
+  ask: (missing: string[]) => 'Thank you! To take your order we still need: ' + missing.join(', ') + '. Please send it.',
+  summary: (f: OrderFields, night: boolean) =>
+    '📝 Your order:\n'
+    + (f.pickup_name ? '• From: ' + f.pickup_name + '\n' : '')
+    + '• Item: ' + f.details + '\n'
+    + '• Address: ' + f.drop_address + '\n'
+    + '• Phone: ' + f.customer_phone + '\n'
+    + (f.is_asap ? '• Time: as soon as possible\n' : f.delivery_date || f.delivery_time ? '• Time: ' + [f.delivery_date, f.delivery_time].filter(Boolean).join(' ') + '\n' : '')
+    + '\nProduct price is as per the shop bill. The delivery charge will be shared once a rider is assigned.'
+    + '\nAn advance payment is needed to confirm the order (just the delivery charge, part or full amount).'
+    + (night ? '\n🌙 It is night now, the rider may set out in the morning.' : '')
+    + '\n\nIf everything is correct, tap "Confirm".',
+  confirmed: (no: string) => '✅ Order #' + no + ' received. Once a rider is assigned we will send the delivery charge and the bKash number for the advance. Thank you!',
+  editAsk: 'Sure, please write what you want to change.',
+  codExplain: 'We do not offer cash on delivery. 🙏 Our rider buys the items from the shop with their own money, so a cancelled order is a loss for them. An advance is needed to confirm the order; the delivery charge alone is enough. You can pay the rest when you receive the items.',
+  codOk: 'Thank you! 😊',
+  mediaAsk: 'Sorry, I cannot read voice messages or photos. 🙏 Please type your order.',
+  handoff: 'Thank you, your message has been forwarded to our team. A representative will reply shortly. 🙏',
+  afterOrder: (no: string) => 'Your order #' + no + ' is in progress. Your message has been forwarded to our team, they will reply shortly. 🙏',
+};
+
 export const QR = {
   confirm: [
     { content_type: 'text', title: '✅ কনফার্ম', payload: 'SF_CONFIRM' },
@@ -59,11 +84,31 @@ export const QR = {
     { content_type: 'text', title: 'তবুও COD লাগবে', payload: 'SF_COD_NEED' },
   ],
 };
+export const QR_EN: typeof QR = {
+  confirm: [
+    { content_type: 'text', title: '✅ Confirm', payload: 'SF_CONFIRM' },
+    { content_type: 'text', title: '✏️ Change', payload: 'SF_EDIT' },
+  ],
+  cod: [
+    { content_type: 'text', title: 'OK, I will pay advance', payload: 'SF_COD_OK' },
+    { content_type: 'text', title: 'I still need COD', payload: 'SF_COD_NEED' },
+  ],
+};
+// ভাষা: বাংলা অক্ষর থাকলে বাংলা; ইংরেজি অক্ষরে লেখা হলে সাধারণ ইংরেজি শব্দ অন্তত ২টা থাকলে ইংরেজি
+// (বাংলিশ যেমন "ami burger chai" বাংলাই থাকে); বাকিতে আগের ভাষা, না থাকলে বাংলা।
+const EN_WORDS = /\b(i|need|want|please|deliver|delivery|from|the|order|my|send|buy|address|phone|talk|human|hello|can|you|to|and|is|it|of|for|with|confirm|change|still|will|pay)\b/gi;
+export function detectLang(text: string, prev?: string): 'bn' | 'en' {
+  if (/[\u0980-\u09FF]/.test(text)) return 'bn';
+  const hits = new Set((text.match(EN_WORDS) || []).map((w) => w.toLowerCase()));
+  if (hits.size >= 2) return 'en';
+  return prev === 'en' ? 'en' : 'bn';
+}
 
 // ---------- লেখা চেনা (ছোট, নিশ্চিত শব্দ) ----------
-const RE_HUMAN = /(মানুষ|অ্যাডমিন|এডমিন|প্রতিনিধি|কল\s*(দিন|দেন|করেন|করুন)|ফোন\s*(দিন|দেন|করেন|করুন)|\badmin\b|\bhuman\b|\bagent\b)/i;
+const RE_HUMAN = /(মানুষ|অ্যাডমিন|এডমিন|প্রতিনিধি|কল\s*(দিন|দেন|করেন|করুন)|ফোন\s*(দিন|দেন|করেন|করুন)|\badmin\b|\bhuman\b|\bagent\b|real\s*person|representative)/i;
 const RE_COMPLAINT = /(অভিযোগ|প্রতারণা|প্রতারক|ধোকা|ধোঁকা|বাটপার|চিটার|রিফান্ড|টাকা\s*ফেরত|খারাপ\s*ব্যবহার|\bcomplain|\brefund\b|\bfraud\b|\bscam\b)/i;
 const RE_COD = /(ক্যাশ\s*অন|হাতে\s*পেয়ে\s*টাকা|পণ্য\s*পেয়ে\s*টাকা|পরে\s*টাকা\s*দি|\bcod\b|cash\s*on)/i;
+const RE_DELETE = /(delete\s*my\s*data|remove\s*my\s*data|তথ্য\s*মুছ|ডেটা\s*মুছ|ডাটা\s*মুছ)/i;
 const RE_GREET_ONLY = /^(hi|hello|hlw|হাই|হ্যালো|সালাম|আসসালামু.*|assalamu.*|slm|ok|ওকে|thanks?|ধন্যবাদ|\?|\.)+[\s!.?।]*$/i;
 
 export function dhakaHour(d = new Date()): number {
@@ -160,7 +205,10 @@ async function say(ctx: Ctx, conv: any, text: string, qr?: any[]) {
   await logMessage(ctx.db, conv.id, 'out', text, r.mid);
 }
 
-async function handoff(ctx: Ctx, conv: any, reason: string, text = T.handoff) {
+const tOf = (conv: any) => (conv?.state?.lang === 'en' ? T_EN : T);
+const qrOf = (conv: any) => (conv?.state?.lang === 'en' ? QR_EN : QR);
+
+async function handoff(ctx: Ctx, conv: any, reason: string, text = tOf(conv).handoff) {
   await updateConv(ctx.db, conv.id, { status: 'human', handoff_reason: reason.slice(0, 200) });
   await say(ctx, conv, text);
   const who = conv.customer_name || 'একজন কাস্টমার';
@@ -173,10 +221,10 @@ async function handoff(ctx: Ctx, conv: any, reason: string, text = T.handoff) {
 }
 
 // ---------- অর্ডার ----------
-const REQUIRED: [keyof OrderFields, string][] = [
-  ['details', 'কী আনতে হবে'],
-  ['drop_address', 'পৌঁছানোর ঠিকানা'],
-  ['customer_phone', 'ফোন নম্বর'],
+const REQUIRED: [keyof OrderFields, string, string][] = [
+  ['details', 'কী আনতে হবে', 'what to buy'],
+  ['drop_address', 'পৌঁছানোর ঠিকানা', 'delivery address'],
+  ['customer_phone', 'ফোন নম্বর', 'phone number'],
 ];
 
 function mergeFields(old: any, fresh: OrderFields): OrderFields {
@@ -220,9 +268,9 @@ async function createOrder(ctx: Ctx, conv: any) {
   if (error) throw error;
   await updateConv(ctx.db, conv.id, {
     status: 'done', manual_order_id: order.id, fail_count: 0, cod_asked: 0, media_asked: 0,
-    state: { step: 'ordered', ordered_at: new Date().toISOString(), order_no: order.order_no },
+    state: { step: 'ordered', ordered_at: new Date().toISOString(), order_no: order.order_no, lang: conv.state?.lang || 'bn' },
   });
-  await say(ctx, conv, T.confirmed(order.order_no));
+  await say(ctx, conv, tOf(conv).confirmed(order.order_no));
   await ctx.db.rpc('notify_admins_and_moderators', {
     p_message: '📩 Messenger থেকে নতুন অর্ডার #' + order.order_no + ' (' + (f.pickup_name || f.details).slice(0, 60) + '), রাইডারদের কাছে প্রকাশ করুন',
     p_link_label: 'কথোপকথন খুলুন',
@@ -268,19 +316,28 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   if (conv.status === 'human') return;
   if (conv.bot_paused_until && new Date(conv.bot_paused_until).getTime() > Date.now()) return;
 
+  // ভাষা: কাস্টমারের লেখা দেখে (বাটনের লেখাও), আগেরটা মনে রাখা হয়
+  const lang = text ? detectLang(text, conv.state?.lang) : conv.state?.lang === 'en' ? 'en' : 'bn';
+  if (lang !== conv.state?.lang) {
+    conv = { ...conv, state: { ...(conv.state || {}), lang } };
+    await updateConv(ctx.db, conv.id, { state: conv.state });
+  }
+
   // অর্ডারের পরে আবার মেসেজ
   if (conv.status === 'done') {
     const at = conv.state?.ordered_at ? new Date(conv.state.ordered_at).getTime() : 0;
     if (Date.now() - at < AFTER_ORDER_HOURS * 3600_000) {
       if (payload === 'SF_CONFIRM') return; // দুবার চাপা
-      await handoff(ctx, conv, 'অর্ডারের পর মেসেজ', T.afterOrder(conv.state?.order_no || ''));
+      await handoff(ctx, conv, 'অর্ডারের পর মেসেজ', tOf(conv).afterOrder(conv.state?.order_no || ''));
       return;
     }
-    conv = { ...conv, status: 'bot', state: {}, fail_count: 0, cod_asked: 0, media_asked: 0 };
-    await updateConv(ctx.db, conv.id, { status: 'bot', state: {}, fail_count: 0, cod_asked: 0, media_asked: 0, manual_order_id: null });
+    conv = { ...conv, status: 'bot', state: { lang }, fail_count: 0, cod_asked: 0, media_asked: 0 };
+    await updateConv(ctx.db, conv.id, { status: 'bot', state: { lang }, fail_count: 0, cod_asked: 0, media_asked: 0, manual_order_id: null });
   }
 
   const state = conv.state || {};
+  const t = tOf(conv);
+  const qr = qrOf(conv);
 
   // বাটন
   if (payload === 'SF_CONFIRM') {
@@ -288,11 +345,11 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
     return;
   } else if (payload === 'SF_EDIT') {
     await updateConv(ctx.db, conv.id, { state: { ...state, step: 'collect' } });
-    await say(ctx, conv, T.editAsk);
+    await say(ctx, conv, t.editAsk);
     return;
   } else if (payload === 'SF_COD_OK') {
-    await say(ctx, conv, T.codOk);
-    if (state.step === 'confirm' && state.fields) await say(ctx, conv, T.summary(state.fields, isNight(st.nightFrom, st.nightTo)), QR.confirm);
+    await say(ctx, conv, t.codOk);
+    if (state.step === 'confirm' && state.fields) await say(ctx, conv, t.summary(state.fields, isNight(st.nightFrom, st.nightTo)), qr.confirm);
     return;
   } else if (payload === 'SF_COD_NEED') {
     await handoff(ctx, conv, 'COD চান');
@@ -305,25 +362,26 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
     const n = (conv.media_asked || 0) + 1;
     await updateConv(ctx.db, conv.id, { media_asked: n });
     if (n >= 2) await handoff(ctx, conv, 'ভয়েস/ছবি পাঠিয়েছেন');
-    else await say(ctx, conv, T.mediaAsk);
+    else await say(ctx, conv, t.mediaAsk);
     return;
   }
   if (!text) return;
 
+  if (RE_DELETE.test(text)) { await handoff(ctx, conv, 'তথ্য মুছতে চান'); return; }
   if (RE_HUMAN.test(text)) { await handoff(ctx, conv, 'মানুষ চেয়েছেন'); return; }
   if (RE_COMPLAINT.test(text)) { await handoff(ctx, conv, 'অভিযোগ'); return; }
   if (RE_COD.test(text)) {
     const n = (conv.cod_asked || 0) + 1;
     await updateConv(ctx.db, conv.id, { cod_asked: n });
     if (n >= 2) await handoff(ctx, conv, 'COD চান');
-    else await say(ctx, conv, T.codExplain, QR.cod);
+    else await say(ctx, conv, t.codExplain, qr.cod);
     return;
   }
 
   const texts: string[] = [...(Array.isArray(state.texts) ? state.texts : []), text.slice(0, 1000)].slice(-MAX_TEXTS);
   if (RE_GREET_ONLY.test(text) && !state.fields) {
     await updateConv(ctx.db, conv.id, { state: { ...state, texts, step: 'collect' } });
-    await say(ctx, conv, T.greet);
+    await say(ctx, conv, t.greet);
     return;
   }
 
@@ -340,7 +398,7 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   const before: any = state.fields || {};
   const fields = mergeFields(before, r.fields);
   if (fields.customer_phone) fields.customer_phone = cleanPhone(fields.customer_phone);
-  const missing = REQUIRED.filter(([k]) => !fields[k]).map(([, label]) => label);
+  const missing = REQUIRED.filter(([k]) => !fields[k]).map(([, bn, en]) => (lang === 'en' ? en : bn));
   const progressed = REQUIRED.some(([k]) => fields[k] && fields[k] !== before[k]) || fields.pickup_name !== before.pickup_name;
 
   if (missing.length === REQUIRED.length || !progressed) {
@@ -348,20 +406,20 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
     await updateConv(ctx.db, conv.id, { fail_count: n, state: { ...state, texts, fields, step: state.step || 'collect' } });
     if (n >= 3) { await handoff(ctx, conv, 'বট ৩ বার বুঝতে পারেনি'); return; }
     if (state.step === 'confirm' && !missing.length) {
-      await say(ctx, conv, T.summary(fields, isNight(st.nightFrom, st.nightTo)), QR.confirm);
+      await say(ctx, conv, t.summary(fields, isNight(st.nightFrom, st.nightTo)), qr.confirm);
       return;
     }
-    await say(ctx, conv, missing.length === REQUIRED.length ? T.notUnderstood : T.ask(missing));
+    await say(ctx, conv, missing.length === REQUIRED.length ? t.notUnderstood : t.ask(missing));
     return;
   }
 
   if (missing.length) {
     await updateConv(ctx.db, conv.id, { fail_count: 0, state: { ...state, texts, fields, step: 'collect' } });
-    await say(ctx, conv, T.ask(missing));
+    await say(ctx, conv, t.ask(missing));
     return;
   }
   await updateConv(ctx.db, conv.id, { fail_count: 0, state: { ...state, texts, fields, step: 'confirm' } });
-  await say(ctx, conv, T.summary(fields, isNight(st.nightFrom, st.nightTo)), QR.confirm);
+  await say(ctx, conv, t.summary(fields, isNight(st.nightFrom, st.nightTo)), qr.confirm);
 }
 
 // ---------- webhook সই যাচাই (X-Hub-Signature-256) ----------
