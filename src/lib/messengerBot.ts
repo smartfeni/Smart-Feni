@@ -1,0 +1,378 @@
+// path: src/lib/messengerBot.ts
+// ============================================================
+// ফেসবুক পেজের Messenger অর্ডার বট (ধাপ ১)।
+// ব্যবহার: api/messenger/webhook.ts (ইভেন্ট), api/messenger/reply.ts (কনসোল থেকে উত্তর)।
+//
+// নিয়ম:
+// - বট নিজে কিছু বানিয়ে লেখে না। সব উত্তর এই ফাইলের টেমপ্লেট (T) থেকে। AI (lib/orderExtract.ts) শুধু তথ্য বের করে।
+// - মানুষের কাছে যায় (status 'human'): "মানুষ/অ্যাডমিন/কল" লিখলে, অভিযোগে, দ্বিতীয়বার COD চাইলে,
+//   দ্বিতীয়বার ভয়েস/ছবি দিলে, পরপর ৩ বার না বুঝলে, AI কাজ না করলে। তখন কনসোলে নোটিফিকেশন যায়।
+// - পেজ থেকে কেউ নিজে উত্তর দিলে (echo) বট ওই কথোপকথনে ৬ ঘণ্টা চুপ।
+// - কনফার্ম হলে manual_orders-এ খসড়া অর্ডার (source 'messenger', status 'new'); কনসোল থেকে প্রকাশ।
+// - site_settings.messenger_bot_enabled = 'true' না হলে বট উত্তর দেয় না, শুধু মেসেজ জমা রাখে।
+// DB: messenger_conversations / messenger_messages (লেখা শুধু service role)।
+// ============================================================
+
+import { extractOrderFields, cleanPhone, type OrderFields } from './orderExtract';
+import { reportServerError } from './serverErrorReporter.js';
+
+export const GRAPH_URL = 'https://graph.facebook.com/v21.0';
+export const ROUTE = '/api/messenger/webhook';
+const AI_TIMEOUT_MS = 6000;
+const ECHO_PAUSE_HOURS = 6;
+const AFTER_ORDER_HOURS = 3;
+const MAX_TEXTS = 12;
+const MAX_JOINED = 3500;
+
+// ---------- কাস্টমারের কাছে যাওয়া লেখা (সব এখানে) ----------
+export const T = {
+  greet: 'আসসালামু আলাইকুম, Smart Feni-তে স্বাগতম! 🙏\nকী আনতে হবে আর কোথায় পৌঁছাতে হবে লিখুন। যেমন: "ট্রাংক রোডের ফার্মেসি থেকে নাপা ২ পাতা, দাউদপুর, ফোন 01XXXXXXXXX"',
+  notUnderstood: 'দুঃখিত, ঠিক বুঝতে পারিনি। 🙏 কী আনতে হবে, কোথায় পৌঁছাতে হবে আর আপনার ফোন নম্বর লিখে দিন।',
+  ask: (missing: string[]) => 'ধন্যবাদ! অর্ডারটা নিতে আর লাগবে: ' + missing.join(', ') + '। লিখে পাঠান।',
+  summary: (f: OrderFields, night: boolean) =>
+    '📝 আপনার অর্ডার:\n'
+    + (f.pickup_name ? '• কোথা থেকে: ' + f.pickup_name + '\n' : '')
+    + '• কী: ' + f.details + '\n'
+    + '• ঠিকানা: ' + f.drop_address + '\n'
+    + '• ফোন: ' + f.customer_phone + '\n'
+    + (f.is_asap ? '• সময়: যত দ্রুত সম্ভব\n' : f.delivery_date || f.delivery_time ? '• সময়: ' + [f.delivery_date, f.delivery_time].filter(Boolean).join(' ') + '\n' : '')
+    + '\nপণ্যের দাম দোকানের বিল অনুযায়ী। ডেলিভারি চার্জ রাইডার ঠিক হলে জানানো হবে।'
+    + '\nঅর্ডার নিশ্চিত করতে অগ্রিম দিতে হবে (শুধু ডেলিভারি চার্জ, আংশিক বা পুরো টাকা)।'
+    + (night ? '\n🌙 এখন রাত, রাইডার সকালে রওনা দিতে পারেন।' : '')
+    + '\n\nসব ঠিক থাকলে "কনফার্ম" চাপুন।',
+  confirmed: (no: string) => '✅ অর্ডার #' + no + ' নেওয়া হয়েছে। রাইডার ঠিক হলে চার্জ আর অগ্রিম পাঠানোর বিকাশ নম্বর জানানো হবে। ধন্যবাদ!',
+  editAsk: 'ঠিক আছে, কী বদলাতে চান লিখে পাঠান।',
+  codExplain: 'আমাদের ক্যাশ অন ডেলিভারি নেই। 🙏 রাইডার নিজের টাকায় দোকান থেকে পণ্য কিনে আনেন, শেষে অর্ডার ফেরত দিলে তাঁর ক্ষতি হয়। তাই অর্ডার নিশ্চিত করতে অগ্রিম লাগে, শুধু ডেলিভারি চার্জ দিলেও চলবে। বাকি টাকা পণ্য হাতে পেয়ে দিতে পারবেন।',
+  codOk: 'ধন্যবাদ! 😊',
+  mediaAsk: 'দুঃখিত, ভয়েস বা ছবি আমি পড়তে পারি না। 🙏 অনুগ্রহ করে অর্ডারটা লিখে পাঠান।',
+  handoff: 'ধন্যবাদ, আপনার মেসেজ আমাদের প্রতিনিধির কাছে পাঠানো হয়েছে। একজন প্রতিনিধি শীঘ্রই উত্তর দেবেন। 🙏',
+  afterOrder: (no: string) => 'আপনার অর্ডার #' + no + ' চলছে। আপনার মেসেজ প্রতিনিধির কাছে পাঠানো হয়েছে, শীঘ্রই উত্তর দেবেন। 🙏',
+};
+
+export const QR = {
+  confirm: [
+    { content_type: 'text', title: '✅ কনফার্ম', payload: 'SF_CONFIRM' },
+    { content_type: 'text', title: '✏️ বদলাতে চাই', payload: 'SF_EDIT' },
+  ],
+  cod: [
+    { content_type: 'text', title: 'ঠিক আছে, অগ্রিম দেব', payload: 'SF_COD_OK' },
+    { content_type: 'text', title: 'তবুও COD লাগবে', payload: 'SF_COD_NEED' },
+  ],
+};
+
+// ---------- লেখা চেনা (ছোট, নিশ্চিত শব্দ) ----------
+const RE_HUMAN = /(মানুষ|অ্যাডমিন|এডমিন|প্রতিনিধি|কল\s*(দিন|দেন|করেন|করুন)|ফোন\s*(দিন|দেন|করেন|করুন)|\badmin\b|\bhuman\b|\bagent\b)/i;
+const RE_COMPLAINT = /(অভিযোগ|প্রতারণা|প্রতারক|ধোকা|ধোঁকা|বাটপার|চিটার|রিফান্ড|টাকা\s*ফেরত|খারাপ\s*ব্যবহার|\bcomplain|\brefund\b|\bfraud\b|\bscam\b)/i;
+const RE_COD = /(ক্যাশ\s*অন|হাতে\s*পেয়ে\s*টাকা|পণ্য\s*পেয়ে\s*টাকা|পরে\s*টাকা\s*দি|\bcod\b|cash\s*on)/i;
+const RE_GREET_ONLY = /^(hi|hello|hlw|হাই|হ্যালো|সালাম|আসসালামু.*|assalamu.*|slm|ok|ওকে|thanks?|ধন্যবাদ|\?|\.)+[\s!.?।]*$/i;
+
+export function dhakaHour(d = new Date()): number {
+  return new Date(d.getTime() + 6 * 3600 * 1000).getUTCHours();
+}
+export function isNight(from: number, to: number, d = new Date()): boolean {
+  const h = dhakaHour(d);
+  return from > to ? h >= from || h < to : h >= from && h < to;
+}
+
+// ---------- Graph API ----------
+export async function graphSend(pageToken: string, psid: string, text: string, quickReplies?: any[], metadata = 'sfbot') {
+  try {
+    const res = await fetch(GRAPH_URL + '/me/messages?access_token=' + encodeURIComponent(pageToken), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(8000),
+      body: JSON.stringify({
+        recipient: { id: psid },
+        messaging_type: 'RESPONSE',
+        message: { text: text.slice(0, 1990), metadata, ...(quickReplies ? { quick_replies: quickReplies } : {}) },
+      }),
+    });
+    const data: any = await res.json().catch(() => null);
+    if (!res.ok) return { ok: false as const, error: String(data?.error?.message || res.status).slice(0, 200), code: data?.error?.code ?? res.status };
+    return { ok: true as const, mid: String(data?.message_id || '') || null };
+  } catch (e: any) {
+    return { ok: false as const, error: String(e?.name || 'Error'), code: 'network' };
+  }
+}
+
+async function graphName(pageToken: string, psid: string): Promise<string | null> {
+  try {
+    const res = await fetch(GRAPH_URL + '/' + encodeURIComponent(psid) + '?fields=first_name,last_name&access_token=' + encodeURIComponent(pageToken), { signal: AbortSignal.timeout(4000) });
+    if (!res.ok) return null;
+    const d: any = await res.json();
+    const n = [d?.first_name, d?.last_name].filter((x) => typeof x === 'string' && x).join(' ').trim();
+    return n ? n.slice(0, 120) : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---------- DB ----------
+export type Ctx = { db: any; pageToken: string; apiKey: string | undefined };
+
+async function getSettings(db: any) {
+  const { data } = await db.from('site_settings').select('key, value').in('key', ['messenger_bot_enabled', 'messenger_night_from', 'messenger_night_to']);
+  const m: Record<string, string> = {};
+  (data || []).forEach((r: any) => { m[r.key] = r.value; });
+  return {
+    enabled: m.messenger_bot_enabled === 'true',
+    nightFrom: parseInt(m.messenger_night_from, 10) || 21,
+    nightTo: parseInt(m.messenger_night_to, 10) || 10,
+  };
+}
+
+async function getConversation(ctx: Ctx, psid: string) {
+  const { data: found } = await ctx.db.from('messenger_conversations').select('*').eq('psid', psid).maybeSingle();
+  if (found) return found;
+  const name = ctx.pageToken ? await graphName(ctx.pageToken, psid) : null;
+  const { data, error } = await ctx.db.from('messenger_conversations').insert({ psid, customer_name: name }).select('*').single();
+  if (error) {
+    // একসাথে দুই ইভেন্ট এলে অন্যটা আগে বানিয়ে ফেলতে পারে
+    const { data: again } = await ctx.db.from('messenger_conversations').select('*').eq('psid', psid).maybeSingle();
+    if (again) return again;
+    throw error;
+  }
+  return data;
+}
+
+// true = নতুন মেসেজ; false = আগেই জমা (Meta আবার পাঠিয়েছে)
+async function logMessage(db: any, convId: string, direction: 'in' | 'out' | 'admin', text: string | null, mid: string | null, sentBy?: string | null) {
+  const { error } = await db.from('messenger_messages').insert({
+    conversation_id: convId, direction, text: text ? text.slice(0, 4000) : null, mid: mid || null, sent_by: sentBy || null,
+  });
+  if (error && error.code === '23505') return false;
+  if (error) throw error;
+  return true;
+}
+
+async function updateConv(db: any, id: string, patch: Record<string, any>) {
+  const { error } = await db.from('messenger_conversations').update(patch).eq('id', id);
+  if (error) throw error;
+}
+
+async function say(ctx: Ctx, conv: any, text: string, qr?: any[]) {
+  const r = await graphSend(ctx.pageToken, conv.psid, text, qr);
+  if (!r.ok) {
+    await reportServerError(ctx.db, { route: ROUTE, action: 'messenger_send', title: 'Messenger: মেসেজ পাঠানো যায়নি', message: r.error, code: r.code, status: 502 });
+    await logMessage(ctx.db, conv.id, 'out', '[পাঠানো যায়নি] ' + text, null);
+    return;
+  }
+  await logMessage(ctx.db, conv.id, 'out', text, r.mid);
+}
+
+async function handoff(ctx: Ctx, conv: any, reason: string, text = T.handoff) {
+  await updateConv(ctx.db, conv.id, { status: 'human', handoff_reason: reason.slice(0, 200) });
+  await say(ctx, conv, text);
+  const who = conv.customer_name || 'একজন কাস্টমার';
+  await ctx.db.rpc('notify_admins_and_moderators', {
+    p_message: '💬 Messenger: ' + who + '-এর সাথে কথা বলা দরকার (' + reason + ')',
+    p_link_label: 'কথোপকথন খুলুন',
+    p_action_url: '/console/messenger?open=' + conv.id,
+    p_priority: 'high',
+  });
+}
+
+// ---------- অর্ডার ----------
+const REQUIRED: [keyof OrderFields, string][] = [
+  ['details', 'কী আনতে হবে'],
+  ['drop_address', 'পৌঁছানোর ঠিকানা'],
+  ['customer_phone', 'ফোন নম্বর'],
+];
+
+function mergeFields(old: any, fresh: OrderFields): OrderFields {
+  const out: any = { ...(old || {}) };
+  Object.entries(fresh).forEach(([k, v]) => {
+    if (k === 'is_asap') out[k] = !!v || !!out[k];
+    else if (v != null && v !== '') out[k] = v;
+  });
+  return out;
+}
+
+function scheduledAt(f: OrderFields): { at: string; asap: boolean } {
+  if (f.delivery_date || f.delivery_time) {
+    const today = new Date(Date.now() + 6 * 3600 * 1000).toISOString().slice(0, 10);
+    const iso = (f.delivery_date || today) + 'T' + (f.delivery_time || '12:00') + ':00+06:00';
+    const d = new Date(iso);
+    if (!Number.isNaN(d.getTime()) && d.getTime() > Date.now() - 3600_000) return { at: d.toISOString(), asap: false };
+  }
+  return { at: new Date().toISOString(), asap: true };
+}
+
+async function createOrder(ctx: Ctx, conv: any) {
+  const f: OrderFields = conv.state?.fields || {};
+  if (!f.details || !f.drop_address || !f.customer_phone) return false;
+  const when = scheduledAt(f);
+  const note = ['🤖 Messenger বট', f.note].filter(Boolean).join(' · ').slice(0, 1000);
+  const { data: order, error } = await ctx.db.from('manual_orders').insert({
+    source: 'messenger',
+    customer_name: (f.customer_name || conv.customer_name || 'Messenger কাস্টমার').slice(0, 120),
+    customer_phone: f.customer_phone,
+    drop_address: f.drop_address,
+    drop_map_link: f.drop_map_link || null,
+    pickup_name: f.pickup_name || null,
+    details: f.details,
+    scheduled_at: when.at,
+    is_asap: when.asap,
+    product_price: f.product_price || 0,
+    note,
+    messenger_conversation_id: conv.id,
+  }).select('id, order_no').single();
+  if (error) throw error;
+  await updateConv(ctx.db, conv.id, {
+    status: 'done', manual_order_id: order.id, fail_count: 0, cod_asked: 0, media_asked: 0,
+    state: { step: 'ordered', ordered_at: new Date().toISOString(), order_no: order.order_no },
+  });
+  await say(ctx, conv, T.confirmed(order.order_no));
+  await ctx.db.rpc('notify_admins_and_moderators', {
+    p_message: '📩 Messenger থেকে নতুন অর্ডার #' + order.order_no + ' (' + (f.pickup_name || f.details).slice(0, 60) + '), রাইডারদের কাছে প্রকাশ করুন',
+    p_link_label: 'কথোপকথন খুলুন',
+    p_action_url: '/console/messenger?open=' + conv.id,
+    p_priority: 'high',
+  });
+  return true;
+}
+
+// ---------- মূল: একটা messaging ইভেন্ট ----------
+export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
+  const msg = ev?.message;
+  // পেজ থেকে যাওয়া মেসেজের কপি (echo): বট/কনসোলের নিজেরটা বাদ, পরিচালক নিজে লিখলে বট থামবে
+  if (msg?.is_echo) {
+    const psid = String(ev?.recipient?.id || '');
+    if (!psid || msg.metadata === 'sfbot' || msg.metadata === 'sfadmin') return;
+    const conv = await getConversation(ctx, psid);
+    const fresh = await logMessage(ctx.db, conv.id, 'admin', typeof msg.text === 'string' ? msg.text : '[ছবি/ফাইল]', msg.mid || null);
+    if (fresh) {
+      await updateConv(ctx.db, conv.id, {
+        bot_paused_until: new Date(Date.now() + ECHO_PAUSE_HOURS * 3600_000).toISOString(),
+        last_message_at: new Date().toISOString(),
+      });
+    }
+    return;
+  }
+
+  const psid = String(ev?.sender?.id || '');
+  if (!psid) return;
+  const payload: string | null = msg?.quick_reply?.payload || ev?.postback?.payload || null;
+  const text: string = typeof msg?.text === 'string' ? msg.text.trim() : typeof ev?.postback?.title === 'string' ? ev.postback.title : '';
+  const atts: any[] = Array.isArray(msg?.attachments) ? msg.attachments : [];
+  if (!msg && !ev?.postback) return; // read/delivery ইত্যাদি
+
+  let conv = await getConversation(ctx, psid);
+  const logText = text || (atts.length ? '[' + atts.map((a) => a?.type || 'file').join(', ') + ']' : '');
+  const fresh = await logMessage(ctx.db, conv.id, 'in', logText, msg?.mid || null);
+  if (!fresh) return;
+  await updateConv(ctx.db, conv.id, { last_message_at: new Date().toISOString() });
+
+  const st = await getSettings(ctx.db);
+  if (!st.enabled || !ctx.pageToken) return;
+  if (conv.status === 'human') return;
+  if (conv.bot_paused_until && new Date(conv.bot_paused_until).getTime() > Date.now()) return;
+
+  // অর্ডারের পরে আবার মেসেজ
+  if (conv.status === 'done') {
+    const at = conv.state?.ordered_at ? new Date(conv.state.ordered_at).getTime() : 0;
+    if (Date.now() - at < AFTER_ORDER_HOURS * 3600_000) {
+      if (payload === 'SF_CONFIRM') return; // দুবার চাপা
+      await handoff(ctx, conv, 'অর্ডারের পর মেসেজ', T.afterOrder(conv.state?.order_no || ''));
+      return;
+    }
+    conv = { ...conv, status: 'bot', state: {}, fail_count: 0, cod_asked: 0, media_asked: 0 };
+    await updateConv(ctx.db, conv.id, { status: 'bot', state: {}, fail_count: 0, cod_asked: 0, media_asked: 0, manual_order_id: null });
+  }
+
+  const state = conv.state || {};
+
+  // বাটন
+  if (payload === 'SF_CONFIRM') {
+    if (state.step === 'confirm') await createOrder(ctx, conv);
+    return;
+  } else if (payload === 'SF_EDIT') {
+    await updateConv(ctx.db, conv.id, { state: { ...state, step: 'collect' } });
+    await say(ctx, conv, T.editAsk);
+    return;
+  } else if (payload === 'SF_COD_OK') {
+    await say(ctx, conv, T.codOk);
+    if (state.step === 'confirm' && state.fields) await say(ctx, conv, T.summary(state.fields, isNight(st.nightFrom, st.nightTo)), QR.confirm);
+    return;
+  } else if (payload === 'SF_COD_NEED') {
+    await handoff(ctx, conv, 'COD চান');
+    return;
+  }
+
+  // ভয়েস/ছবি/ফাইল (লেখা ছাড়া)
+  if (!text && atts.length) {
+    if (atts.every((a) => a?.payload?.sticker_id)) return; // লাইক/স্টিকার
+    const n = (conv.media_asked || 0) + 1;
+    await updateConv(ctx.db, conv.id, { media_asked: n });
+    if (n >= 2) await handoff(ctx, conv, 'ভয়েস/ছবি পাঠিয়েছেন');
+    else await say(ctx, conv, T.mediaAsk);
+    return;
+  }
+  if (!text) return;
+
+  if (RE_HUMAN.test(text)) { await handoff(ctx, conv, 'মানুষ চেয়েছেন'); return; }
+  if (RE_COMPLAINT.test(text)) { await handoff(ctx, conv, 'অভিযোগ'); return; }
+  if (RE_COD.test(text)) {
+    const n = (conv.cod_asked || 0) + 1;
+    await updateConv(ctx.db, conv.id, { cod_asked: n });
+    if (n >= 2) await handoff(ctx, conv, 'COD চান');
+    else await say(ctx, conv, T.codExplain, QR.cod);
+    return;
+  }
+
+  const texts: string[] = [...(Array.isArray(state.texts) ? state.texts : []), text.slice(0, 1000)].slice(-MAX_TEXTS);
+  if (RE_GREET_ONLY.test(text) && !state.fields) {
+    await updateConv(ctx.db, conv.id, { state: { ...state, texts, step: 'collect' } });
+    await say(ctx, conv, T.greet);
+    return;
+  }
+
+  if (!ctx.apiKey) { await handoff(ctx, conv, 'AI চালু নেই'); return; }
+  let joined = texts.join('\n');
+  if (joined.length > MAX_JOINED) joined = joined.slice(-MAX_JOINED);
+  const r = await extractOrderFields(joined, ctx.apiKey, AI_TIMEOUT_MS);
+  if (!r.ok) {
+    await reportServerError(ctx.db, { route: ROUTE, action: 'messenger_' + r.action, title: 'Messenger বট: ' + r.title, message: r.message, code: r.code });
+    await updateConv(ctx.db, conv.id, { state: { ...state, texts } });
+    await handoff(ctx, conv, 'বট এখন বুঝতে পারছে না');
+    return;
+  }
+  const before: any = state.fields || {};
+  const fields = mergeFields(before, r.fields);
+  if (fields.customer_phone) fields.customer_phone = cleanPhone(fields.customer_phone);
+  const missing = REQUIRED.filter(([k]) => !fields[k]).map(([, label]) => label);
+  const progressed = REQUIRED.some(([k]) => fields[k] && fields[k] !== before[k]) || fields.pickup_name !== before.pickup_name;
+
+  if (missing.length === REQUIRED.length || !progressed) {
+    const n = (conv.fail_count || 0) + 1;
+    await updateConv(ctx.db, conv.id, { fail_count: n, state: { ...state, texts, fields, step: state.step || 'collect' } });
+    if (n >= 3) { await handoff(ctx, conv, 'বট ৩ বার বুঝতে পারেনি'); return; }
+    if (state.step === 'confirm' && !missing.length) {
+      await say(ctx, conv, T.summary(fields, isNight(st.nightFrom, st.nightTo)), QR.confirm);
+      return;
+    }
+    await say(ctx, conv, missing.length === REQUIRED.length ? T.notUnderstood : T.ask(missing));
+    return;
+  }
+
+  if (missing.length) {
+    await updateConv(ctx.db, conv.id, { fail_count: 0, state: { ...state, texts, fields, step: 'collect' } });
+    await say(ctx, conv, T.ask(missing));
+    return;
+  }
+  await updateConv(ctx.db, conv.id, { fail_count: 0, state: { ...state, texts, fields, step: 'confirm' } });
+  await say(ctx, conv, T.summary(fields, isNight(st.nightFrom, st.nightTo)), QR.confirm);
+}
+
+// ---------- webhook সই যাচাই (X-Hub-Signature-256) ----------
+export async function validSignature(rawBody: string, header: string | null, appSecret: string): Promise<boolean> {
+  if (!header || !header.startsWith('sha256=') || !appSecret) return false;
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(appSecret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(rawBody)));
+  const hex = [...sig].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const given = header.slice(7).toLowerCase();
+  if (given.length !== hex.length) return false;
+  let diff = 0;
+  for (let i = 0; i < hex.length; i++) diff |= hex.charCodeAt(i) ^ given.charCodeAt(i);
+  return diff === 0;
+}

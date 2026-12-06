@@ -1,0 +1,294 @@
+---
+// ============================================================
+// /console/messenger — ফেসবুক পেজের Messenger কথোপকথন (বট + মানুষ)
+// ট্যাব: "মানুষ লাগবে" (status human) | "সব"। খোঁজা: নাম, ফোন, অর্ডার নম্বর, শেষ মেসেজ।
+// কথোপকথন খুললে মেসেজ (messenger_messages), নিচে উত্তর লেখার ঘর আর বট চালু/বন্ধ/শেষ বাটন।
+// পড়া: manual_orders.view (RLS)। উত্তর/অবস্থা বদল: /api/messenger/reply (manual_orders.manage)।
+// বট বন্ধ থাকলে (site_settings.messenger_bot_enabled) এখানে উপরে জানানো হয়।
+// URL: ?tab=human|all&open=<conversation id>
+// ============================================================
+export const prerender = false;
+import ConsoleShell from '../../components/console/ConsoleShell.astro';
+---
+
+<ConsoleShell title="Messenger" active="menu">
+  <div class="cs-pad cm-page ms-page">
+    <div>
+      <h1 class="cs-h cm-title">Messenger</h1>
+      <p class="cs-muted ms-sub" id="msSub">ফেসবুক পেজের মেসেজ, বট আর প্রতিনিধির কথোপকথন</p>
+    </div>
+    <div class="ms-deny" id="msDeny" hidden>এই পেজ দেখার অনুমতি নেই।</div>
+    <div class="ms-off" id="msOff" hidden>বট এখন বন্ধ আছে। মেসেজ এখানে জমা হচ্ছে, কিন্তু বট কাস্টমারকে উত্তর দিচ্ছে না।</div>
+    <div class="ms-main" id="msMain" hidden>
+      <div class="ms-tabs" id="msTabs" role="tablist" aria-label="Messenger"></div>
+      <div id="msSearch"></div>
+      <div class="ms-list" id="msList"></div>
+    </div>
+  </div>
+</ConsoleShell>
+
+<style is:global>
+  .ms-sub { margin: 2px 0 0; }
+  .ms-main { display: flex; flex-direction: column; gap: 10px; }
+  .ms-off { background: #FFF4E0; color: #8A4B00; border: 1px solid #F5D9A8; border-radius: 14px; padding: 10px 14px; font-size: 13.5px; }
+  .ms-deny { font-weight: 600; color: #1B2A4A; }
+  .ms-tabs { display: grid; grid-template-columns: 1fr 1fr; background: #EFEBE5; border-radius: 14px; padding: 4px; gap: 4px; }
+  .ms-tabs button { height: 42px; border: 0; border-radius: 11px; background: transparent; font: inherit; font-size: 14px; font-weight: 600; color: #3D4A60; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+  .ms-tabs button[aria-selected="true"] { background: #fff; color: #1B2A4A; box-shadow: 0 1px 2px rgba(27,42,74,.12); }
+  .ms-tabs i { font-style: normal; font-size: 12px; min-width: 20px; height: 20px; line-height: 20px; border-radius: 999px; background: #C2410C; color: #fff; padding: 0 6px; box-sizing: border-box; }
+  .ms-list { display: flex; flex-direction: column; gap: 10px; }
+  .ms-card { background: #fff; border: 1px solid #E7E2DA; border-radius: 16px; overflow: hidden; }
+  .ms-card.human { border-color: #F2B8A0; box-shadow: inset 3px 0 0 #C2410C; }
+  .ms-head { display: flex; gap: 10px; align-items: center; width: 100%; padding: 12px 14px; background: none; border: 0; font: inherit; color: #1B2A4A; text-align: left; cursor: pointer; }
+  .ms-ava { width: 40px; height: 40px; flex: none; border-radius: 50%; background: #EFEBE5; display: flex; align-items: center; justify-content: center; font-weight: 700; color: #5F6B7E; }
+  .ms-ht { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .ms-ht b { font-size: 15px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .ms-ht small { font-size: 12.5px; color: #5F6B7E; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ms-when { font-size: 12px; color: #5F6B7E; flex: none; }
+  .ms-badge { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 6px; background: #EEF1F5; color: #3D4A60; }
+  .ms-badge.human { background: #C2410C; color: #fff; }
+  .ms-badge.bot { background: #EAF1FF; color: #1D4ED8; }
+  .ms-badge.done { background: #E6F6EE; color: #17663F; }
+  .ms-badge.pause { background: #FFF4E0; color: #8A4B00; }
+  .ms-body { border-top: 1px solid #F0EBE4; padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .ms-info { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: #3D4A60; }
+  .ms-info a { color: #1B2A4A; font-weight: 600; }
+  .ms-thread { display: flex; flex-direction: column; gap: 6px; max-height: 420px; overflow: auto; padding: 8px; background: #FAF7F3; border-radius: 12px; }
+  .ms-msg { max-width: 82%; padding: 8px 11px; border-radius: 14px; font-size: 14px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ms-msg small { display: block; font-size: 11px; color: #5F6B7E; margin-top: 3px; }
+  .ms-msg.in { align-self: flex-start; background: #fff; border: 1px solid #E7E2DA; border-bottom-left-radius: 4px; }
+  .ms-msg.out { align-self: flex-end; background: #EAF1FF; border-bottom-right-radius: 4px; }
+  .ms-msg.admin { align-self: flex-end; background: #FFE9DE; border-bottom-right-radius: 4px; }
+  .ms-reply { display: flex; gap: 8px; align-items: flex-end; }
+  .ms-reply textarea { flex: 1; min-width: 0; min-height: 46px; max-height: 160px; resize: vertical; box-sizing: border-box; border: 1px solid #E7E2DA; border-radius: 12px; padding: 11px 12px; font: inherit; font-size: 15px; color: #1B2A4A; }
+  .ms-btn { height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid #E7E2DA; background: #fff; color: #1B2A4A; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .ms-btn.pri { background: #FF6B35; border-color: #FF6B35; color: #fff; }
+  .ms-btn:disabled { opacity: .55; }
+  .ms-act { display: flex; gap: 8px; flex-wrap: wrap; }
+  .ms-empty { padding: 26px 16px; text-align: center; background: #fff; border: 1px solid #E7E2DA; border-radius: 16px; color: #5F6B7E; }
+</style>
+
+<script>
+  import { supabase } from '../../lib/supabase.js';
+  import { onConsoleReady, canOpenAdminPath, bn, dayLabel, timeLabel, agoLabel } from '../../lib/consoleApp.js';
+  import { searchBox, matchesQ, moreButton, noMatch } from '../../lib/consoleListTools.js';
+
+  const $ = (id) => document.getElementById(id);
+  const toast = (t, type = 'success') => window.showToast?.(t, type);
+  const STATUS = { bot: 'বট চালাচ্ছে', human: 'মানুষ লাগবে', done: 'অর্ডার হয়েছে' };
+  const params = new URLSearchParams(location.search);
+  const st = { tab: params.get('tab') === 'all' ? 'all' : 'human', open: params.get('open') || null };
+  if (st.open && !params.get('tab')) st.tab = 'all';
+  let canManage = false;
+  let convs = [];
+  let lastText = {};
+  let orders = {};
+  let q = '';
+  let shownN = 40;
+
+  function el(tag, cls, text) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+  const paused = (c) => c.status === 'bot' && c.bot_paused_until && new Date(c.bot_paused_until).getTime() > Date.now();
+
+  function syncUrl() {
+    const u = new URL(location.href);
+    u.searchParams.set('tab', st.tab);
+    if (st.open) u.searchParams.set('open', st.open); else u.searchParams.delete('open');
+    history.replaceState(null, '', u.pathname + u.search);
+  }
+
+  async function api(body) {
+    const { data } = await supabase.auth.getSession();
+    const token = data?.session?.access_token;
+    if (!token) return { error: 'আবার লগইন করুন' };
+    try {
+      const res = await fetch('/api/messenger/reply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: JSON.stringify(body),
+      });
+      const out = await res.json().catch(() => ({}));
+      return res.ok ? out : { error: out.error || 'হয়নি, আবার চেষ্টা করুন' };
+    } catch {
+      return { error: 'নেটওয়ার্ক সমস্যা, আবার চেষ্টা করুন' };
+    }
+  }
+
+  function renderTabs() {
+    const box = $('msTabs');
+    box.textContent = '';
+    [['human', 'মানুষ লাগবে'], ['all', 'সব']].forEach(([k, name]) => {
+      const b = el('button');
+      b.type = 'button';
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', String(st.tab === k));
+      b.appendChild(document.createTextNode(name));
+      const n = k === 'human' ? convs.filter((c) => c.status === 'human').length : 0;
+      if (n) b.appendChild(el('i', null, bn(n)));
+      b.addEventListener('click', () => { st.tab = k; shownN = 40; syncUrl(); render(); });
+      box.appendChild(b);
+    });
+  }
+
+  async function loadThread(c, box) {
+    box.textContent = '';
+    box.appendChild(el('div', 'cs-muted', 'লোড হচ্ছে…'));
+    const { data, error } = await supabase.from('messenger_messages').select('direction, text, created_at')
+      .eq('conversation_id', c.id).order('created_at', { ascending: false }).limit(150);
+    box.textContent = '';
+    if (error) { box.appendChild(el('div', 'cs-muted', 'মেসেজ লোড করা যায়নি।')); return; }
+    const rows = (data || []).reverse();
+    if (!rows.length) box.appendChild(el('div', 'cs-muted', 'কোনো মেসেজ নেই।'));
+    rows.forEach((m) => {
+      const d = el('div', 'ms-msg ' + m.direction, m.text || '');
+      d.appendChild(el('small', null, (m.direction === 'in' ? 'কাস্টমার' : m.direction === 'out' ? 'বট' : 'প্রতিনিধি') + ' · ' + dayLabel(m.created_at) + ', ' + timeLabel(m.created_at)));
+      box.appendChild(d);
+    });
+    box.scrollTop = box.scrollHeight;
+  }
+
+  async function setStatus(c, status, btn) {
+    btn.disabled = true;
+    const r = await api({ conversation_id: c.id, action: 'status', status });
+    btn.disabled = false;
+    if (r.error) { toast(r.error, 'error'); return; }
+    toast(status === 'bot' ? 'বট আবার চালু হয়েছে' : status === 'human' ? 'বট থামানো হয়েছে, আপনি উত্তর দিন' : 'কথোপকথন শেষ করা হয়েছে');
+    load();
+  }
+
+  function body(c) {
+    const b = el('div', 'ms-body');
+    b.id = 'msb-' + c.id;
+    const info = el('div', 'ms-info');
+    if (c.handoff_reason && c.status === 'human') info.appendChild(el('span', null, 'কারণ: ' + c.handoff_reason));
+    const f = (c.state && c.state.fields) || {};
+    if (f.customer_phone) { const a = el('a', null, f.customer_phone); a.href = 'tel:' + f.customer_phone; info.appendChild(a); }
+    if (f.drop_address) info.appendChild(el('span', null, 'ঠিকানা: ' + f.drop_address));
+    const o = c.manual_order_id && orders[c.manual_order_id];
+    if (o) {
+      const a = el('a', null, 'অর্ডার #' + o.order_no + (o.status === 'new' ? ' (প্রকাশ বাকি)' : ''));
+      a.href = '/console/manual-orders';
+      info.appendChild(a);
+    }
+    if (info.childNodes.length) b.appendChild(info);
+    const thread = el('div', 'ms-thread');
+    b.appendChild(thread);
+    loadThread(c, thread);
+    if (!canManage) return b;
+
+    const form = el('form', 'ms-reply');
+    const ta = document.createElement('textarea');
+    ta.required = true;
+    ta.maxLength = 1900;
+    ta.placeholder = 'কাস্টমারকে উত্তর লিখুন';
+    ta.setAttribute('aria-label', 'কাস্টমারকে উত্তর');
+    const send = el('button', 'ms-btn pri', 'পাঠান');
+    send.type = 'submit';
+    form.append(ta, send);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const text = ta.value.trim();
+      if (!text) { toast('উত্তর লিখুন', 'error'); ta.focus(); return; }
+      send.disabled = true;
+      const r = await api({ conversation_id: c.id, action: 'send', text });
+      send.disabled = false;
+      if (r.error) { toast(r.error, 'error'); return; }
+      ta.value = '';
+      toast('পাঠানো হয়েছে');
+      loadThread(c, thread);
+    });
+    b.appendChild(form);
+
+    const act = el('div', 'ms-act');
+    const add = (label, status) => { const x = el('button', 'ms-btn', label); x.type = 'button'; x.addEventListener('click', () => setStatus(c, status, x)); act.appendChild(x); };
+    if (c.status !== 'bot' || paused(c)) add('🤖 বট আবার চালু করুন', 'bot');
+    if (c.status !== 'human') add('✋ বট থামান, আমি দেখছি', 'human');
+    if (c.status === 'human') add('✔ সমাধান হয়েছে', 'done');
+    b.appendChild(act);
+    return b;
+  }
+
+  function card(c) {
+    const box = el('section', 'ms-card' + (c.status === 'human' ? ' human' : ''));
+    const h = el('button', 'ms-head');
+    h.type = 'button';
+    h.setAttribute('aria-expanded', String(st.open === c.id));
+    h.setAttribute('aria-controls', 'msb-' + c.id);
+    h.appendChild(el('span', 'ms-ava', String(c.customer_name || 'ক').trim().charAt(0)));
+    const t = el('span', 'ms-ht');
+    const nm = el('b', null, c.customer_name || 'Messenger কাস্টমার');
+    nm.appendChild(el('span', 'ms-badge ' + c.status, STATUS[c.status] || c.status));
+    if (paused(c)) nm.appendChild(el('span', 'ms-badge pause', 'বট বিরতিতে'));
+    t.appendChild(nm);
+    t.appendChild(el('small', null, lastText[c.id] || ''));
+    h.appendChild(t);
+    h.appendChild(el('span', 'ms-when', agoLabel(c.last_message_at)));
+    box.appendChild(h);
+    let b = null;
+    if (st.open === c.id) { b = body(c); box.appendChild(b); setTimeout(() => box.scrollIntoView({ block: 'start', behavior: 'smooth' }), 50); }
+    h.addEventListener('click', () => {
+      const opening = !b || b.hidden;
+      if (!b) { b = body(c); box.appendChild(b); } else b.hidden = !opening;
+      h.setAttribute('aria-expanded', String(opening));
+      st.open = opening ? c.id : null;
+      syncUrl();
+    });
+    return box;
+  }
+
+  function render() {
+    renderTabs();
+    const box = $('msList');
+    box.textContent = '';
+    let list = st.tab === 'human' ? convs.filter((c) => c.status === 'human' || c.id === st.open) : convs;
+    list = list.filter((c) => {
+      const f = (c.state && c.state.fields) || {};
+      const o = c.manual_order_id && orders[c.manual_order_id];
+      return matchesQ(q, [c.customer_name, f.customer_phone, f.drop_address, o && o.order_no, lastText[c.id]]);
+    });
+    if (!list.length) {
+      box.appendChild(q ? noMatch() : el('div', 'ms-empty', st.tab === 'human' ? 'এখন কোনো কথোপকথনে মানুষ লাগবে না। 👍' : 'এখনো কোনো মেসেজ আসেনি।'));
+      return;
+    }
+    list.slice(0, shownN).forEach((c) => box.appendChild(card(c)));
+    if (list.length > shownN) box.appendChild(moreButton('আরো দেখুন (' + bn(list.length - shownN) + ')', () => { shownN += 40; render(); }));
+  }
+
+  async function load() {
+    if (!convs.length) $('msList').innerHTML = window.SFSkeleton ? window.SFSkeleton.html('row', 4) : '';
+    const [cv, set] = await Promise.all([
+      supabase.from('messenger_conversations').select('id, customer_name, status, state, handoff_reason, bot_paused_until, manual_order_id, last_message_at')
+        .order('last_message_at', { ascending: false }).limit(300),
+      supabase.from('site_settings').select('value').eq('key', 'messenger_bot_enabled').maybeSingle(),
+    ]);
+    if (cv.error) { $('msList').textContent = ''; $('msList').appendChild(el('div', 'ms-empty', 'লোড করা যায়নি। একটু পরে আবার চেষ্টা করুন।')); return; }
+    $('msOff').hidden = !!set.error || !!(set.data && set.data.value === 'true');
+    convs = cv.data || [];
+    const ids = convs.map((c) => c.id);
+    const oids = convs.map((c) => c.manual_order_id).filter(Boolean);
+    const [ms, os] = await Promise.all([
+      ids.length ? supabase.from('messenger_messages').select('conversation_id, text, direction, created_at').in('conversation_id', ids.slice(0, 150)).order('created_at', { ascending: false }).limit(600) : { data: [] },
+      oids.length ? supabase.from('manual_orders').select('id, order_no, status').in('id', oids) : { data: [] },
+    ]);
+    lastText = {};
+    (ms.data || []).forEach((m) => { if (!(m.conversation_id in lastText)) lastText[m.conversation_id] = (m.direction === 'in' ? '' : m.direction === 'out' ? 'বট: ' : 'আপনি: ') + (m.text || ''); });
+    orders = {};
+    (os.data || []).forEach((o) => { orders[o.id] = o; });
+    const hum = convs.filter((c) => c.status === 'human').length;
+    $('msSub').textContent = hum ? bn(hum) + 'টা কথোপকথনে মানুষ লাগবে' : 'ফেসবুক পেজের মেসেজ, বট আর প্রতিনিধির কথোপকথন';
+    render();
+  }
+
+  onConsoleReady((data) => {
+    if (!canOpenAdminPath('/admin/manual-orders', data)) { $('msDeny').hidden = false; return; }
+    canManage = !!(data.isSuper || !data.access.isStaff || data.access.can('manual_orders.manage'));
+    $('msMain').hidden = false;
+    $('msSearch').appendChild(searchBox('নাম, ফোন, ঠিকানা বা অর্ডার নম্বর', (v) => { q = v; shownN = 40; render(); }).el);
+    load();
+    setInterval(() => { if (document.visibilityState === 'visible' && !document.activeElement?.closest?.('.ms-reply')) load(); }, 30000);
+  });
+</script>
