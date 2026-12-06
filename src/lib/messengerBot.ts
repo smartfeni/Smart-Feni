@@ -96,8 +96,12 @@ export const QR_EN: typeof QR = {
 };
 // ভাষা: বাংলা অক্ষর থাকলে বাংলা; ইংরেজি অক্ষরে লেখা হলে সাধারণ ইংরেজি শব্দ অন্তত ২টা থাকলে ইংরেজি
 // (বাংলিশ যেমন "ami burger chai" বাংলাই থাকে); বাকিতে আগের ভাষা, না থাকলে বাংলা।
+// \u0987\u0982\u09B0\u09C7\u099C\u09BF \u0989\u09A4\u09CD\u09A4\u09B0 \u09B6\u09C1\u09A7\u09C1 Meta-\u09B0 \u099F\u09C7\u09B8\u09CD\u099F \u09AD\u09BF\u09A1\u09BF\u0993\u09B0 \u099C\u09A8\u09CD\u09AF \u099B\u09BF\u09B2; SF-\u098F\u09B0 \u09A8\u09BF\u09B0\u09CD\u09A6\u09C7\u09B6\u09C7 \u09AC\u09A8\u09CD\u09A7 \u2014 \u09B8\u09AC \u0989\u09A4\u09CD\u09A4\u09B0 \u09AC\u09BE\u0982\u09B2\u09BE\u09AF\u09BC\u0964
+// \u0986\u09AC\u09BE\u09B0 \u09B2\u09BE\u0997\u09B2\u09C7 true \u0995\u09B0\u09B2\u09C7\u0987 detectLang \u0986\u09B0 \u09A6\u09C1\u0987 \u09AD\u09BE\u09B7\u09BE\u09B0 \u09B8\u09CD\u09AC\u09BE\u0997\u09A4 \u099A\u09BE\u09B2\u09C1 \u09B9\u09AC\u09C7\u0964
+export const ENGLISH_REPLIES = false;
 const EN_WORDS = /\b(i|need|want|please|deliver|delivery|from|the|order|new|my|send|buy|address|phone|talk|human|hello|can|you|to|and|is|it|of|for|with|confirm|change|still|will|pay)\b/gi;
 export function detectLang(text: string, prev?: string): 'bn' | 'en' {
+  if (!ENGLISH_REPLIES) return 'bn';
   if (/[\u0980-\u09FF]/.test(text)) return 'bn';
   const hits = new Set((text.match(EN_WORDS) || []).map((w) => w.toLowerCase()));
   if (hits.size >= 2) return 'en';
@@ -317,7 +321,7 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   if (conv.bot_paused_until && new Date(conv.bot_paused_until).getTime() > Date.now()) return;
 
   // ভাষা: কাস্টমারের লেখা দেখে (বাটনের লেখাও), আগেরটা মনে রাখা হয়
-  const lang = text ? detectLang(text, conv.state?.lang) : conv.state?.lang === 'en' ? 'en' : 'bn';
+  const lang = text ? detectLang(text, conv.state?.lang) : ENGLISH_REPLIES && conv.state?.lang === 'en' ? 'en' : 'bn';
   if (lang !== conv.state?.lang) {
     conv = { ...conv, state: { ...(conv.state || {}), lang } };
     await updateConv(ctx.db, conv.id, { state: conv.state });
@@ -382,7 +386,7 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   if (RE_GREET_ONLY.test(text) && !state.fields) {
     await updateConv(ctx.db, conv.id, { state: { ...state, texts, step: 'collect' } });
     // ইংরেজি অক্ষরে শুধু "Hi" — ভাষা নিশ্চিত না, তাই দুই ভাষায় স্বাগত (পরের মেসেজে ভাষা ঠিক হয়)
-    const unsure = lang === 'bn' && !/[ঀ-৿]/.test(text);
+    const unsure = ENGLISH_REPLIES && lang === 'bn' && !/[ঀ-৿]/.test(text);
     await say(ctx, conv, unsure ? `${T.greet}\n\n${T_EN.greet}` : t.greet);
     return;
   }
