@@ -173,6 +173,17 @@ const guideSteps = [
           <p class="dfa-err" id="ovErr" style="display:none;"></p>
           <button class="dfa-add" id="ovAddBtn" type="button">+ নির্ধারিত চার্জ যোগ করুন</button>
         </div>
+
+        <!-- ===== Messenger বটের ইউনিয়ন চার্জ (messenger_union_fares; মার্কেটের ভাড়ায় প্রভাব নেই) ===== -->
+        <div class="dfa-card" id="mbCard" hidden>
+          <button class="dfa-fold" id="mbToggle" type="button" aria-expanded="false" aria-controls="mbBody">
+            <span>Messenger বটের ইউনিয়ন চার্জ</span><i class="fas fa-chevron-down" aria-hidden="true"></i>
+          </button>
+          <div id="mbBody" hidden>
+            <p class="dfa-hint">কাস্টমার ম্যাপে লোকেশন না দিয়ে শুধু লিখে ঠিকানা দিলে বট এই চার্জ ধরে। রাইডার পান এর ৯০%। শুধু Messenger বটে কাজ করে।</p>
+            <div id="mbList"></div>
+          </div>
+        </div>
       </div>
 
     </div>
@@ -229,6 +240,16 @@ const guideSteps = [
     .dfa-ov-sub { font-size: 12.5px; color: #5B6B86; }
     .dfa-ov-fare { font-weight: 700; font-size: 16px; flex: none; }
     .dfa-ov-del { width: 44px; height: 44px; border-radius: 12px; border: 0; background: #FDECEA; color: #B3261E; cursor: pointer; flex: none; font-size: 15px; }
+
+    .dfa-fold { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 44px; border: 0; background: none; padding: 0; font-size: 17px; font-weight: 700; color: #1B2A4A; cursor: pointer; text-align: left; }
+    .dfa-fold[aria-expanded='true'] i { transform: rotate(180deg); }
+    .dfa-mb-up { margin: 12px 0 2px; font-size: 13px; font-weight: 700; color: #5B6B86; }
+    .dfa-mb-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid #EEF2F8; }
+    .dfa-mb-name { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; }
+    .dfa-mb-in { width: 96px; flex: none; border: 1.5px solid #D5DCE8; border-radius: 12px; padding: 8px 10px; font-size: 15px; min-height: 44px; color: #1B2A4A; }
+    .dfa-mb-in:focus { outline: 0; border-color: #FF6B35; }
+    .dfa-mb-save { height: 44px; flex: none; border: 0; border-radius: 12px; background: #1B2A4A; color: #fff; font-weight: 700; font-size: 14px; padding: 0 12px; cursor: pointer; }
+    .dfa-mb-save:disabled { opacity: 0.45; cursor: not-allowed; }
 
     @media (max-width: 380px) { .dfa-two { grid-template-columns: 1fr; } }
   </style>
@@ -476,6 +497,77 @@ const guideSteps = [
       loadOverrides();
     });
 
+    // ===== Messenger বটের ইউনিয়ন চার্জ =====
+    $('mbToggle').addEventListener('click', () => {
+      const btn = $('mbToggle');
+      const open = btn.getAttribute('aria-expanded') !== 'true';
+      btn.setAttribute('aria-expanded', String(open));
+      $('mbBody').hidden = !open;
+      if (open && !$('mbList').childElementCount) loadMbFares();
+    });
+
+    async function loadMbFares() {
+      const list = $('mbList');
+      list.textContent = '';
+      const { data, error } = await supabase.from('messenger_union_fares').select('union_name, upazila, fare');
+      if (error || !data) {
+        const p = document.createElement('p');
+        p.className = 'dfa-muted';
+        p.textContent = 'তালিকা লোড করা যায়নি' + (error ? ': ' + error.message : '');
+        list.appendChild(p);
+        return;
+      }
+      const byName = new Map(data.map((r) => [r.union_name, r]));
+      UPAZILAS.forEach((up) => {
+        const h = document.createElement('div');
+        h.className = 'dfa-mb-up';
+        h.textContent = up.name;
+        list.appendChild(h);
+        getUnionsOfUpazilaName(up.name).forEach((name) => {
+          const row = byName.get(name);
+          if (!row) return;
+          const wrap = document.createElement('div');
+          wrap.className = 'dfa-mb-row';
+          const label = document.createElement('label');
+          label.className = 'dfa-mb-name';
+          label.textContent = name;
+          const inp = document.createElement('input');
+          inp.className = 'dfa-mb-in';
+          inp.type = 'number';
+          inp.inputMode = 'numeric';
+          inp.min = '1';
+          inp.max = '10000';
+          inp.step = '1';
+          inp.value = String(Math.round(Number(row.fare)));
+          inp.id = 'mb_' + Math.random().toString(36).slice(2, 9);
+          label.htmlFor = inp.id;
+          const save = document.createElement('button');
+          save.type = 'button';
+          save.className = 'dfa-mb-save';
+          save.textContent = 'সেভ';
+          save.disabled = true;
+          let saved = inp.value;
+          inp.addEventListener('input', () => { save.disabled = inp.value === saved; });
+          save.addEventListener('click', async () => {
+            const fare = Number(inp.value);
+            if (!Number.isFinite(fare) || fare < 1 || fare > 10000) { toast('১–১০০০০ এর মধ্যে চার্জ লিখুন', 'error'); return; }
+            save.disabled = true;
+            const { error: e } = await supabase.from('messenger_union_fares')
+              .update({ fare: Math.round(fare), updated_at: new Date().toISOString(), updated_by: (await supabase.auth.getUser()).data.user?.id || null })
+              .eq('union_name', name);
+            if (e) { toast('সেভ হয়নি: ' + e.message, 'error'); save.disabled = false; return; }
+            saved = String(Math.round(fare));
+            inp.value = saved;
+            toast(name + ': ৳' + bn(saved) + ' সেভ হয়েছে ✓', 'success');
+          });
+          wrap.appendChild(label);
+          wrap.appendChild(inp);
+          wrap.appendChild(save);
+          list.appendChild(wrap);
+        });
+      });
+    }
+
     // ===== শুরু =====
     async function init() {
       const { data, error } = await supabase
@@ -492,6 +584,7 @@ const guideSteps = [
       fillForm(data);
       $('fareForm').hidden = false;
       $('ovCard').hidden = false;
+      $('mbCard').hidden = false;
       initOvSelects();
       loadOverrides();
     }

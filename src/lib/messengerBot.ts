@@ -8,13 +8,17 @@
 // - মানুষের কাছে যায় (status 'human'): "মানুষ/অ্যাডমিন/কল" লিখলে, অভিযোগে, দ্বিতীয়বার COD চাইলে,
 //   দ্বিতীয়বার ভয়েস/ছবি দিলে, পরপর ৩ বার না বুঝলে, AI কাজ না করলে। তখন কনসোলে নোটিফিকেশন যায়।
 // - পেজ থেকে কেউ নিজে উত্তর দিলে (echo) বট ওই কথোপকথনে ৬ ঘণ্টা চুপ।
-// - কনফার্ম হলে manual_orders-এ খসড়া অর্ডার (source 'messenger', status 'new'); কনসোল থেকে প্রকাশ।
+// - চার্জ (ধাপ ২ক, lib/messengerFare.ts + DB bot_quote_fare): ম্যাপ/লোকেশন দিলে দূরত্ব অনুযায়ী, না হলে ইউনিয়ন রেট
+//   (messenger_union_fares)। ঠিকানায় ইউনিয়ন না পেলে উপজেলা → ইউনিয়ন বাটনে জিজ্ঞেস।
+// - কনফার্ম হলে manual_orders-এ অর্ডার (source 'messenger')। চার্জ ঠিক আর দোকান শহরে হলে bot_publish_manual_order
+//   দিয়ে নিজে প্রকাশ (রাইডার পান চার্জের messenger_rider_pay_pct %); না হলে খসড়া, কনসোল থেকে প্রকাশ।
 // - site_settings.messenger_bot_enabled = 'true' না হলে বট উত্তর দেয় না, শুধু মেসেজ জমা রাখে।
 // DB: messenger_conversations / messenger_messages (লেখা শুধু service role)।
 // ============================================================
 
 import { extractOrderFields, cleanPhone, type OrderFields } from './orderExtract';
 import { reportServerError } from './serverErrorReporter.js';
+import { detectArea, pickupOutsideTown, coordsFromLink, mapLink, upazilaButtons, unionButtons, upazilaIndex, parseAreaPayload, UPAZILA_NAMES } from './messengerFare';
 
 export const GRAPH_URL = 'https://graph.facebook.com/v21.0';
 export const ROUTE = '/api/messenger/webhook';
@@ -29,18 +33,24 @@ export const T = {
   greet: 'আসসালামু আলাইকুম, Smart Feni-তে স্বাগতম! 🙏\nকী আনতে হবে আর কোথায় পৌঁছাতে হবে লিখুন। যেমন: "ট্রাংক রোডের ফার্মেসি থেকে নাপা ২ পাতা, দাউদপুর, ফোন 01XXXXXXXXX"',
   notUnderstood: 'দুঃখিত, ঠিক বুঝতে পারিনি। 🙏 কী আনতে হবে, কোথায় পৌঁছাতে হবে আর আপনার ফোন নম্বর লিখে দিন।',
   ask: (missing: string[]) => 'ধন্যবাদ! অর্ডারটা নিতে আর লাগবে: ' + missing.join(', ') + '। লিখে পাঠান।',
-  summary: (f: OrderFields, night: boolean) =>
+  summary: (f: OrderFields, night: boolean, fee?: number | null) =>
     '📝 আপনার অর্ডার:\n'
     + (f.pickup_name ? '• কোথা থেকে: ' + f.pickup_name + '\n' : '')
     + '• কী: ' + f.details + '\n'
     + '• ঠিকানা: ' + f.drop_address + '\n'
     + '• ফোন: ' + f.customer_phone + '\n'
     + (f.is_asap ? '• সময়: যত দ্রুত সম্ভব\n' : f.delivery_date || f.delivery_time ? '• সময়: ' + [f.delivery_date, f.delivery_time].filter(Boolean).join(' ') + '\n' : '')
-    + '\nপণ্যের দাম দোকানের বিল অনুযায়ী। ডেলিভারি চার্জ রাইডার ঠিক হলে জানানো হবে।'
+    + (fee ? '• ডেলিভারি চার্জ: ৳' + fee + '\n' : '')
+    + '\nপণ্যের দাম দোকানের বিল অনুযায়ী।' + (fee ? '' : ' ডেলিভারি চার্জ প্রতিনিধি জানাবেন।')
     + '\nঅর্ডার নিশ্চিত করতে অগ্রিম দিতে হবে (শুধু ডেলিভারি চার্জ, আংশিক বা পুরো টাকা)।'
     + (night ? '\n🌙 এখন রাত, রাইডার সকালে রওনা দিতে পারেন।' : '')
     + '\n\nসব ঠিক থাকলে "কনফার্ম" চাপুন।',
-  confirmed: (no: string) => '✅ অর্ডার #' + no + ' নেওয়া হয়েছে। রাইডার ঠিক হলে চার্জ আর অগ্রিম পাঠানোর বিকাশ নম্বর জানানো হবে। ধন্যবাদ!',
+  confirmed: (no: string) => '✅ অর্ডার #' + no + ' নেওয়া হয়েছে। প্রতিনিধি চার্জ ঠিক করে রাইডার দেবেন, তারপর অগ্রিম পাঠানোর বিকাশ নম্বর জানানো হবে। ধন্যবাদ!',
+  published: (no: string) => '✅ অর্ডার #' + no + ' নেওয়া হয়েছে, রাইডারদের কাছে পাঠানো হয়েছে। রাইডার অর্ডার নিলে অগ্রিম পাঠানোর বিকাশ নম্বর জানানো হবে। ধন্যবাদ!',
+  askUpazila: 'চার্জ হিসাবের জন্য: আপনার ঠিকানা কোন উপজেলায়? নিচ থেকে বেছে নিন।',
+  askUnion: (up: string) => up + '-এর কোন ইউনিয়ন/পৌরসভায়? নিচ থেকে বেছে নিন।',
+  unknown: 'জানি না',
+  locationOk: '📍 লোকেশন পেয়েছি, ধন্যবাদ!',
   editAsk: 'ঠিক আছে, কী বদলাতে চান লিখে পাঠান।',
   codExplain: 'আমাদের ক্যাশ অন ডেলিভারি নেই। 🙏 রাইডার নিজের টাকায় দোকান থেকে পণ্য কিনে আনেন, শেষে অর্ডার ফেরত দিলে তাঁর ক্ষতি হয়। তাই অর্ডার নিশ্চিত করতে অগ্রিম লাগে, শুধু ডেলিভারি চার্জ দিলেও চলবে। বাকি টাকা পণ্য হাতে পেয়ে দিতে পারবেন।',
   codOk: 'ধন্যবাদ! 😊',
@@ -54,18 +64,24 @@ export const T_EN: typeof T = {
   greet: 'Hello, welcome to Smart Feni! 🙏\nTell us what to buy and where to deliver. For example: "2 strips of Napa from Life Pharmacy, deliver to Daudpur, phone 01XXXXXXXXX"',
   notUnderstood: 'Sorry, I did not understand. 🙏 Please write what to buy, where to deliver and your phone number.',
   ask: (missing: string[]) => 'Thank you! To take your order we still need: ' + missing.join(', ') + '. Please send it.',
-  summary: (f: OrderFields, night: boolean) =>
+  summary: (f: OrderFields, night: boolean, fee?: number | null) =>
     '📝 Your order:\n'
     + (f.pickup_name ? '• From: ' + f.pickup_name + '\n' : '')
     + '• Item: ' + f.details + '\n'
     + '• Address: ' + f.drop_address + '\n'
     + '• Phone: ' + f.customer_phone + '\n'
     + (f.is_asap ? '• Time: as soon as possible\n' : f.delivery_date || f.delivery_time ? '• Time: ' + [f.delivery_date, f.delivery_time].filter(Boolean).join(' ') + '\n' : '')
-    + '\nProduct price is as per the shop bill. The delivery charge will be shared once a rider is assigned.'
+    + (fee ? '• Delivery charge: ৳' + fee + '\n' : '')
+    + '\nProduct price is as per the shop bill.' + (fee ? '' : ' Our team will tell you the delivery charge.')
     + '\nAn advance payment is needed to confirm the order (just the delivery charge, part or full amount).'
     + (night ? '\n🌙 It is night now, the rider may set out in the morning.' : '')
     + '\n\nIf everything is correct, tap "Confirm".',
-  confirmed: (no: string) => '✅ Order #' + no + ' received. Once a rider is assigned we will send the delivery charge and the bKash number for the advance. Thank you!',
+  confirmed: (no: string) => '✅ Order #' + no + ' received. Our team will set the delivery charge and assign a rider, then we will send the bKash number for the advance. Thank you!',
+  published: (no: string) => '✅ Order #' + no + ' received and sent to our riders. Once a rider accepts, we will send the bKash number for the advance. Thank you!',
+  askUpazila: 'To calculate the delivery charge: which upazila is your address in?',
+  askUnion: (up: string) => 'Which union/municipality of ' + up + '?',
+  unknown: "Don't know",
+  locationOk: '📍 Location received, thank you!',
   editAsk: 'Sure, please write what you want to change.',
   codExplain: 'We do not offer cash on delivery. 🙏 Our rider buys the items from the shop with their own money, so a cancelled order is a loss for them. An advance is needed to confirm the order; the delivery charge alone is enough. You can pay the rest when you receive the items.',
   codOk: 'Thank you! 😊',
@@ -96,8 +112,8 @@ export const QR_EN: typeof QR = {
 };
 // ভাষা: বাংলা অক্ষর থাকলে বাংলা; ইংরেজি অক্ষরে লেখা হলে সাধারণ ইংরেজি শব্দ অন্তত ২টা থাকলে ইংরেজি
 // (বাংলিশ যেমন "ami burger chai" বাংলাই থাকে); বাকিতে আগের ভাষা, না থাকলে বাংলা।
-// \u0987\u0982\u09B0\u09C7\u099C\u09BF \u0989\u09A4\u09CD\u09A4\u09B0 \u09B6\u09C1\u09A7\u09C1 Meta-\u09B0 \u099F\u09C7\u09B8\u09CD\u099F \u09AD\u09BF\u09A1\u09BF\u0993\u09B0 \u099C\u09A8\u09CD\u09AF \u099B\u09BF\u09B2; SF-\u098F\u09B0 \u09A8\u09BF\u09B0\u09CD\u09A6\u09C7\u09B6\u09C7 \u09AC\u09A8\u09CD\u09A7 \u2014 \u09B8\u09AC \u0989\u09A4\u09CD\u09A4\u09B0 \u09AC\u09BE\u0982\u09B2\u09BE\u09AF\u09BC\u0964
-// \u0986\u09AC\u09BE\u09B0 \u09B2\u09BE\u0997\u09B2\u09C7 true \u0995\u09B0\u09B2\u09C7\u0987 detectLang \u0986\u09B0 \u09A6\u09C1\u0987 \u09AD\u09BE\u09B7\u09BE\u09B0 \u09B8\u09CD\u09AC\u09BE\u0997\u09A4 \u099A\u09BE\u09B2\u09C1 \u09B9\u09AC\u09C7\u0964
+// ইংরেজি উত্তর শুধু Meta-র টেস্ট ভিডিওর জন্য ছিল; SF-এর নির্দেশে বন্ধ — সব উত্তর বাংলায়।
+// আবার লাগলে true করলেই detectLang আর দুই ভাষার স্বাগত চালু হবে।
 export const ENGLISH_REPLIES = false;
 const EN_WORDS = /\b(i|need|want|please|deliver|delivery|from|the|order|new|my|send|buy|address|phone|talk|human|hello|can|you|to|and|is|it|of|for|with|confirm|change|still|will|pay)\b/gi;
 export function detectLang(text: string, prev?: string): 'bn' | 'en' {
@@ -254,18 +270,23 @@ async function createOrder(ctx: Ctx, conv: any) {
   const f: OrderFields = conv.state?.fields || {};
   if (!f.details || !f.drop_address || !f.customer_phone) return false;
   const when = scheduledAt(f);
-  const note = ['🤖 Messenger বট', f.note].filter(Boolean).join(' · ').slice(0, 1000);
+  const fee: number | null = Number(conv.state?.fee) > 0 ? Number(conv.state.fee) : null;
+  const outside = pickupOutsideTown(f.pickup_name);
+  const coords = conv.state?.coords || null;
+  const area = conv.state?.union ? 'এলাকা: ' + conv.state.union : null;
+  const note = ['🤖 Messenger বট', area, f.note].filter(Boolean).join(' · ').slice(0, 1000);
   const { data: order, error } = await ctx.db.from('manual_orders').insert({
     source: 'messenger',
     customer_name: (f.customer_name || conv.customer_name || 'Messenger কাস্টমার').slice(0, 120),
     customer_phone: f.customer_phone,
     drop_address: f.drop_address,
-    drop_map_link: f.drop_map_link || null,
+    drop_map_link: f.drop_map_link || (coords ? mapLink(coords) : null),
     pickup_name: f.pickup_name || null,
     details: f.details,
     scheduled_at: when.at,
     is_asap: when.asap,
     product_price: f.product_price || 0,
+    delivery_fee: fee || 0,
     note,
     messenger_conversation_id: conv.id,
   }).select('id, order_no').single();
@@ -274,15 +295,56 @@ async function createOrder(ctx: Ctx, conv: any) {
     status: 'done', manual_order_id: order.id, fail_count: 0, cod_asked: 0, media_asked: 0,
     state: { step: 'ordered', ordered_at: new Date().toISOString(), order_no: order.order_no, lang: conv.state?.lang || 'bn' },
   });
-  await say(ctx, conv, tOf(conv).confirmed(order.order_no));
+  // চার্জ ঠিক আর দোকান শহরে হলে নিজে প্রকাশ; না হলে খসড়া, অ্যাডমিন দেখবেন
+  let published = false;
+  if (fee && !outside) {
+    const { data: pub, error: pubErr } = await ctx.db.rpc('bot_publish_manual_order', { p_order_id: order.id, p_fee: fee });
+    published = !pubErr && !!pub?.ok;
+    if (!published) await reportServerError(ctx.db, { route: ROUTE, action: 'messenger_publish', title: 'Messenger বট: অর্ডার প্রকাশ হয়নি', message: String(pubErr?.message || pub?.reason || 'unknown').slice(0, 200), code: pubErr?.code || null });
+  }
+  await say(ctx, conv, published ? tOf(conv).published(order.order_no) : tOf(conv).confirmed(order.order_no));
+  const why = !fee ? 'চার্জ ঠিক হয়নি' : outside ? 'দোকান শহরের বাইরে' : 'নিজে প্রকাশ হয়নি';
   await ctx.db.rpc('notify_admins_and_moderators', {
-    p_message: '📩 Messenger থেকে নতুন অর্ডার #' + order.order_no + ' (' + (f.pickup_name || f.details).slice(0, 60) + '), রাইডারদের কাছে প্রকাশ করুন',
+    p_message: published
+      ? '📩 Messenger অর্ডার #' + order.order_no + ' রাইডারদের কাছে নিজে প্রকাশ হয়েছে (চার্জ ৳' + fee + ')'
+      : '📩 Messenger থেকে নতুন অর্ডার #' + order.order_no + ' (' + (f.pickup_name || f.details).slice(0, 60) + '), ' + why + ', চার্জ বসিয়ে প্রকাশ করুন',
     p_link_label: 'কথোপকথন খুলুন',
     p_action_url: '/console/messenger?open=' + conv.id,
-    p_priority: 'high',
+    p_priority: published ? 'normal' : 'high',
   });
   return true;
 }
+
+// সব তথ্য আছে: এলাকা/লোকেশন থেকে চার্জ বের করে সারাংশ; এলাকা বোঝা না গেলে বাটনে জিজ্ঞেস
+async function quoteAndSummarize(ctx: Ctx, conv: any, state: any, fields: OrderFields, night: boolean) {
+  const t = tOf(conv);
+  const coords = state.coords || coordsFromLink(fields.drop_map_link);
+  let union: string | null = state.union || null;
+  if (!coords && !union && !state.area_skip) {
+    const a = detectArea(fields.drop_address);
+    if (a.union) union = a.union;
+    else {
+      const upIdx = upazilaIndex(a.upazila);
+      if (upIdx >= 0) {
+        await updateConv(ctx.db, conv.id, { fail_count: 0, state: { ...state, fields, step: 'pick_union' } });
+        await say(ctx, conv, t.askUnion(UPAZILA_NAMES[upIdx]), unionButtons(upIdx, t.unknown));
+      } else {
+        await updateConv(ctx.db, conv.id, { fail_count: 0, state: { ...state, fields, step: 'pick_upazila' } });
+        await say(ctx, conv, t.askUpazila, upazilaButtons(t.unknown));
+      }
+      return;
+    }
+  }
+  let fee: number | null = null;
+  let basis: string | null = null;
+  const { data: q, error: qErr } = await ctx.db.rpc('bot_quote_fare', { p_lat: coords?.lat ?? null, p_lng: coords?.lng ?? null, p_union: union });
+  if (qErr) await reportServerError(ctx.db, { route: ROUTE, action: 'messenger_quote', title: 'Messenger বট: চার্জ হিসাব হয়নি', message: String(qErr.message || '').slice(0, 200), code: qErr.code || null });
+  else if (Number(q?.fare) > 0) { fee = Number(q.fare); basis = q.basis || null; }
+  await updateConv(ctx.db, conv.id, { fail_count: 0, state: { ...state, fields, union, coords: coords || null, fee, fee_basis: basis, step: 'confirm' } });
+  await say(ctx, conv, t.summary(fields, night, fee), qrOf(conv).confirm);
+}
+
+const REQUIRED_OK = (f: any) => REQUIRED.every(([k]) => !!f?.[k]);
 
 // ---------- মূল: একটা messaging ইভেন্ট ----------
 export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
@@ -353,11 +415,41 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
     return;
   } else if (payload === 'SF_COD_OK') {
     await say(ctx, conv, t.codOk);
-    if (state.step === 'confirm' && state.fields) await say(ctx, conv, t.summary(state.fields, isNight(st.nightFrom, st.nightTo)), qr.confirm);
+    if (state.step === 'confirm' && state.fields) await say(ctx, conv, t.summary(state.fields, isNight(st.nightFrom, st.nightTo), state.fee), qr.confirm);
     return;
   } else if (payload === 'SF_COD_NEED') {
     await handoff(ctx, conv, 'COD চান');
     return;
+  }
+  const areaPick = parseAreaPayload(payload);
+  if (areaPick && REQUIRED_OK(state.fields)) {
+    if (areaPick.kind === 'up') {
+      await updateConv(ctx.db, conv.id, { state: { ...state, step: 'pick_union' } });
+      await say(ctx, conv, t.askUnion(UPAZILA_NAMES[areaPick.up]), unionButtons(areaPick.up, t.unknown));
+      return;
+    }
+    const next = areaPick.kind === 'union' ? { ...state, union: areaPick.union } : { ...state, area_skip: true };
+    await quoteAndSummarize(ctx, conv, next, state.fields, isNight(st.nightFrom, st.nightTo));
+    return;
+  }
+  if (areaPick) return; // পুরনো বাটন
+
+  // Messenger-এ লোকেশন শেয়ার
+  const loc = atts.find((a) => a?.type === 'location' && a?.payload?.coordinates);
+  if (loc) {
+    const c = { lat: Number(loc.payload.coordinates.lat), lng: Number(loc.payload.coordinates.long) };
+    if (Number.isFinite(c.lat) && Number.isFinite(c.lng)) {
+      const next = { ...state, coords: c };
+      if (REQUIRED_OK(state.fields)) {
+        await say(ctx, conv, t.locationOk);
+        await quoteAndSummarize(ctx, conv, next, state.fields, isNight(st.nightFrom, st.nightTo));
+      } else {
+        await updateConv(ctx.db, conv.id, { state: next });
+        const missing = REQUIRED.filter(([k]) => !state.fields?.[k]).map(([, bn, en]) => (lang === 'en' ? en : bn));
+        await say(ctx, conv, t.locationOk + '\n' + t.ask(missing));
+      }
+      return;
+    }
   }
 
   // ভয়েস/ছবি/ফাইল (লেখা ছাড়া)
@@ -391,6 +483,18 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
     return;
   }
 
+  // এলাকা বাছার ধাপে বাটন না চেপে নাম লিখলে
+  if ((state.step === 'pick_upazila' || state.step === 'pick_union') && REQUIRED_OK(state.fields)) {
+    const a = detectArea(text);
+    if (a.union) { await quoteAndSummarize(ctx, conv, { ...state, union: a.union }, state.fields, isNight(st.nightFrom, st.nightTo)); return; }
+    const upIdx = upazilaIndex(a.upazila);
+    if (upIdx >= 0) {
+      await updateConv(ctx.db, conv.id, { state: { ...state, step: 'pick_union' } });
+      await say(ctx, conv, t.askUnion(UPAZILA_NAMES[upIdx]), unionButtons(upIdx, t.unknown));
+      return;
+    }
+  }
+
   if (!ctx.apiKey) { await handoff(ctx, conv, 'AI চালু নেই'); return; }
   let joined = texts.join('\n');
   if (joined.length > MAX_JOINED) joined = joined.slice(-MAX_JOINED);
@@ -404,6 +508,7 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   const before: any = state.fields || {};
   const fields = mergeFields(before, r.fields);
   if (fields.customer_phone) fields.customer_phone = cleanPhone(fields.customer_phone);
+  const area: any = fields.drop_address !== before.drop_address ? { union: null, area_skip: false } : {};
   const missing = REQUIRED.filter(([k]) => !fields[k]).map(([, bn, en]) => (lang === 'en' ? en : bn));
   const progressed = REQUIRED.some(([k]) => fields[k] && fields[k] !== before[k]) || fields.pickup_name !== before.pickup_name;
 
@@ -412,7 +517,11 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
     await updateConv(ctx.db, conv.id, { fail_count: n, state: { ...state, texts, fields, step: state.step || 'collect' } });
     if (n >= 3) { await handoff(ctx, conv, 'বট ৩ বার বুঝতে পারেনি'); return; }
     if (state.step === 'confirm' && !missing.length) {
-      await say(ctx, conv, t.summary(fields, isNight(st.nightFrom, st.nightTo)), qr.confirm);
+      await say(ctx, conv, t.summary(fields, isNight(st.nightFrom, st.nightTo), state.fee), qr.confirm);
+      return;
+    }
+    if (!missing.length) { // এলাকা বাছার ধাপে অন্য কিছু লিখেছেন → আবার বাটন/সারাংশ
+      await quoteAndSummarize(ctx, conv, { ...state, texts }, fields, isNight(st.nightFrom, st.nightTo));
       return;
     }
     await say(ctx, conv, missing.length === REQUIRED.length ? t.notUnderstood : t.ask(missing));
@@ -424,8 +533,7 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
     await say(ctx, conv, t.ask(missing));
     return;
   }
-  await updateConv(ctx.db, conv.id, { fail_count: 0, state: { ...state, texts, fields, step: 'confirm' } });
-  await say(ctx, conv, t.summary(fields, isNight(st.nightFrom, st.nightTo)), qr.confirm);
+  await quoteAndSummarize(ctx, conv, { ...state, ...area, texts }, fields, isNight(st.nightFrom, st.nightTo));
 }
 
 // ---------- webhook সই যাচাই (X-Hub-Signature-256) ----------
