@@ -30,6 +30,9 @@
 
 import { createClient } from '@supabase/supabase-js';
 import { findAreaAt } from '../../../data/feniAreas.js';
+import { reportServerError } from '../../../lib/serverErrorReporter.js';
+
+const ROUTE = '/api/admin/seed-osm-locations';
 
 export const prerender = false;
 
@@ -231,6 +234,7 @@ function json(body, status = 200) {
 }
 
 export async function POST({ request }) {
+  let reportDb = null;
   try {
     const startedAt = Date.now();
     const supabaseUrl = import.meta.env.PUBLIC_SUPABASE_URL;
@@ -242,6 +246,8 @@ export async function POST({ request }) {
     const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
+
+    reportDb = supabaseAdmin;
 
     const admin = await verifyAdmin(request, supabaseAdmin);
     if (!admin) {
@@ -358,6 +364,7 @@ export async function POST({ request }) {
         .slice(0, 2)
         .map((g) => `${g.group} → ${g.attempts.join(' | ')}`)
         .join(' ; ');
+      await reportServerError(reportDb, { route: ROUTE, action: 'seed_osm_all_groups_failed', title: 'লোকেশন ইম্পোর্ট: Overpass থেকে সব গ্রুপ ব্যর্থ', message: detail, status: 502 });
       return json(
         { error: 'Overpass API থেকে ডাটা আনতে ব্যর্থ। কারণ: ' + detail, failedGroups },
         502
@@ -380,6 +387,7 @@ export async function POST({ request }) {
       seconds: Math.round((Date.now() - startedAt) / 1000),
     });
   } catch (err) {
+    await reportServerError(reportDb, { route: ROUTE, action: 'seed_osm_unexpected', title: 'লোকেশন ইম্পোর্ট: অপ্রত্যাশিত ত্রুটি', message: String(err && err.message || err), status: 500 });
     return json({ error: 'অপ্রত্যাশিত ত্রুটি: ' + err.message }, 500);
   }
 }

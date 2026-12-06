@@ -15,6 +15,14 @@
 
 import { createClient } from '@supabase/supabase-js';
 import { callerCan } from '../../../lib/serverPermission.js';
+import { reportServerError } from '../../../lib/serverErrorReporter.js';
+
+const ROUTE = '/api/admin/optimize-image';
+// 5xx হলে অ্যাডমিন এরর লগে রিপোর্ট করে তারপর JSON ফেরত
+async function fail(db, action, title, message, status = 500, code) {
+  await reportServerError(db, { route: ROUTE, action, title, message, code, status });
+  return json({ error: title + (message ? ': ' + message : '') }, status);
+}
 
 export const prerender = false;
 
@@ -87,8 +95,10 @@ function getAdminClient() {
 
 // ---------- GET: এক স্তরের ফোল্ডার/ফাইল তালিকা ----------
 export async function GET({ request, url }) {
+  let reportDb = null;
   try {
     const supabaseAdmin = getAdminClient();
+    reportDb = supabaseAdmin;
     if (!supabaseAdmin) return json({ error: 'সার্ভার কনফিগারেশন ঠিক নেই' }, 500);
 
     const caller = await verifyAdmin(request, supabaseAdmin);
@@ -112,7 +122,7 @@ export async function GET({ request, url }) {
         offset,
         sortBy: { column: 'name', order: 'asc' },
       });
-      if (error) return json({ error: 'তালিকা আনা ব্যর্থ: ' + error.message }, 500);
+      if (error) return fail(reportDb, 'optimize_image_list', 'তালিকা আনা ব্যর্থ', error.message, 500, error.code);
 
       for (const item of data || []) {
         if (!item.name) continue;
@@ -130,14 +140,17 @@ export async function GET({ request, url }) {
     return json({ folders, files });
   } catch (err) {
     console.error('optimize-image GET এরর:', err);
+    await reportServerError(reportDb, { route: ROUTE, action: 'optimize_image_get_unexpected', title: 'ছবি ছোট করা (তালিকা): অপ্রত্যাশিত সমস্যা', message: String(err), status: 500 });
     return json({ error: 'অপ্রত্যাশিত সমস্যা হয়েছে' }, 500);
   }
 }
 
 // ---------- POST: ছোট করা ছবি আপলোড (আগে ব্যাকআপ) ----------
 export async function POST({ request }) {
+  let reportDb = null;
   try {
     const supabaseAdmin = getAdminClient();
+    reportDb = supabaseAdmin;
     if (!supabaseAdmin) return json({ error: 'সার্ভার কনফিগারেশন ঠিক নেই' }, 500);
 
     const caller = await verifyAdmin(request, supabaseAdmin);
@@ -172,7 +185,7 @@ export async function POST({ request }) {
       .copy(path, BACKUP_PREFIX + path);
 
     if (copyError && !/exist|duplicate|already/i.test(copyError.message || '')) {
-      return json({ error: 'ব্যাকআপ ব্যর্থ: ' + copyError.message }, 500);
+      return fail(reportDb, 'optimize_image_backup', 'ব্যাকআপ ব্যর্থ', copyError.message);
     }
 
     // ২) ছোট করা ছবি একই পাথে (লিংক বদলায় না)
@@ -184,12 +197,13 @@ export async function POST({ request }) {
     });
 
     if (uploadError) {
-      return json({ error: 'আপলোড ব্যর্থ: ' + uploadError.message }, 500);
+      return fail(reportDb, 'optimize_image_upload', 'আপলোড ব্যর্থ', uploadError.message);
     }
 
     return json({ ok: true, size: file.size });
   } catch (err) {
     console.error('optimize-image POST এরর:', err);
+    await reportServerError(reportDb, { route: ROUTE, action: 'optimize_image_post_unexpected', title: 'ছবি ছোট করা (আপলোড): অপ্রত্যাশিত সমস্যা', message: String(err), status: 500 });
     return json({ error: 'অপ্রত্যাশিত সমস্যা হয়েছে' }, 500);
   }
 }
