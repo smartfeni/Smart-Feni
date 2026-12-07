@@ -5,6 +5,8 @@
 // body: { conversation_id, action }
 //   action 'send'   + text   → কাস্টমারকে পেজ থেকে উত্তর (metadata 'sfadmin', তাই echo-তে বট থামে না)
 //   action 'status' + status → 'bot' (বট আবার চালু, বিরতি মুছে) | 'human' (বট বন্ধ) | 'done'
+//   action 'delete'          → কথোপকথন মোছা (মেসেজ/outbox CASCADE, অর্ডার থাকে, লিংক NULL);
+//                              চালু অর্ডার থাকলে 409। ফেসবুক ইনবক্সে চ্যাট থেকে যায় (API-তে মোছা যায় না)।
 // টেবিলে লেখা শুধু service role দিয়ে, তাই এই রুট।
 // env: MESSENGER_PAGE_TOKEN, PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
 // ============================================================
@@ -73,6 +75,16 @@ export const POST: APIRoute = async ({ request }) => {
       if (status === 'bot') Object.assign(patch, { bot_paused_until: null, fail_count: 0, cod_asked: 0, media_asked: 0, handoff_reason: null });
       if (status === 'done') Object.assign(patch, { state: {}, fail_count: 0, cod_asked: 0, media_asked: 0 });
       const { error } = await db.from('messenger_conversations').update(patch).eq('id', conv.id);
+      if (error) throw error;
+      return json({ ok: true });
+    }
+
+    if (body?.action === 'delete') {
+      const { data: open, error: oErr } = await db.from('manual_orders').select('id')
+        .eq('messenger_conversation_id', conv.id).not('status', 'in', '(delivered,completed,cancelled)').limit(1);
+      if (oErr) throw oErr;
+      if (open && open.length) return json({ error: 'চালু অর্ডার আছে, অর্ডার শেষ বা বাতিল হলে মুছুন' }, 409);
+      const { error } = await db.from('messenger_conversations').delete().eq('id', conv.id);
       if (error) throw error;
       return json({ ok: true });
     }
