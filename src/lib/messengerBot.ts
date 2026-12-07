@@ -28,6 +28,8 @@ export const ROUTE = '/api/messenger/webhook';
 const AI_TIMEOUT_MS = 6000;
 const ECHO_PAUSE_HOURS = 6;
 const MAX_ACTIVE_ORDERS = 3;
+// আগের মেসেজের এত ঘণ্টা পর অর্ধেক নেওয়া অর্ডারের খসড়া বাতিল (পুরনো কথা নতুন মেসেজে টানবে না)
+const STALE_DRAFT_HOURS = 6;
 // নতুন অর্ডারের তথ্য নেওয়ার ধাপ (এর বাইরে থাকলে আগে চালু অর্ডার দেখা হয়)
 const COLLECT_STEPS = ['collect', 'confirm', 'pick_upazila', 'pick_union'];
 const MAX_TEXTS = 12;
@@ -71,9 +73,6 @@ export const T = {
   menuHint: 'বাটন না দেখলে নম্বর লিখে পাঠান:',
   smalltalk: 'ধন্যবাদ! 🙏 কিছু আনাতে চাইলে লিখুন: কী আনতে হবে, কোথায় পৌঁছাতে হবে আর আপনার ফোন নম্বর।',
   partnerReply: 'ধন্যবাদ যোগাযোগের জন্য! 🙏 আমাদের একজন প্রতিনিধি শীঘ্রই আপনার সাথে যোগাযোগ করবেন।',
-  questionTail: 'অর্ডার দিতে চাইলে কী আনতে হবে লিখুন।',
-  confirmTail: 'অর্ডার ঠিক থাকলে "কনফার্ম" লিখুন।',
-  areaTail: 'চার্জ হিসাবের জন্য আগের তালিকা থেকে এলাকা বেছে নিন।',
 };
 
 // ইংরেজি (কাস্টমার শুধু ইংরেজিতে লিখলে; Meta-র রিভিউয়াররাও ইংরেজিতে লেখেন)
@@ -114,9 +113,6 @@ export const T_EN: typeof T = {
   menuHint: 'If you cannot see the buttons, reply with the number:',
   smalltalk: 'Thank you! 🙏 If you need anything delivered, write what to buy, where to deliver and your phone number.',
   partnerReply: 'Thank you for reaching out! 🙏 A representative will contact you shortly.',
-  questionTail: 'To place an order, write what you need.',
-  confirmTail: 'If the order is correct, write "Confirm".',
-  areaTail: 'Please pick your area from the previous list to calculate the charge.',
 };
 
 export const QR = {
@@ -482,20 +478,15 @@ async function lastOutText(ctx: Ctx, convId: string): Promise<string | null> {
 // mode: 'fresh' (অর্ডারের মাঝে নয়), 'mid' (তথ্য নেওয়ার মাঝে, অগ্রগতি নেই), 'active' (চালু অর্ডার আছে)
 async function handleIntent(ctx: Ctx, conv: any, state: any, r: BrainOut, mode: 'fresh' | 'mid' | 'active', missing: string[] = []): Promise<boolean> {
   const t = tOf(conv);
-  const tail = () => {
-    if (mode === 'active') return '';
-    if (mode === 'mid' && missing.length) return t.ask(missing);
-    if (mode === 'mid' && state.step === 'confirm') return t.confirmTail;
-    if (mode === 'mid' && (state.step === 'pick_upazila' || state.step === 'pick_union')) return t.areaTail;
-    return t.questionTail;
-  };
   switch (r.intent) {
     case 'question':
+      // শুধু উত্তর; অর্ডারের মাঝে থাকলে state থাকে, পরের মেসেজে তথ্য দিলে অর্ডার চলবে
       if (!r.confident || !r.answer) { await handoff(ctx, conv, 'প্রশ্ন'); return true; }
-      await say(ctx, conv, [r.answer, tail()].filter(Boolean).join('\n\n'));
+      await say(ctx, conv, r.answer);
       return true;
     case 'smalltalk': {
-      if (mode === 'mid') { await say(ctx, conv, tail()); return true; }
+      if (mode === 'mid' && missing.length) { await say(ctx, conv, t.ask(missing)); return true; }
+      if (mode === 'mid') return false;
       // একই ভদ্রতা-উত্তর পরপর দুবার নয় (কমেন্ট থেকে আসা "ইনশাআল্লাহ", "ধন্যবাদ" ইত্যাদি)
       if ((await lastOutText(ctx, conv.id)) === t.smalltalk) return true;
       await say(ctx, conv, t.smalltalk);
@@ -614,6 +605,14 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
     return;
   }
   if (areaPick) return; // পুরনো বাটন
+
+  // অনেক আগের অর্ধেক খসড়া → নতুন করে শুরু (conv.last_message_at এখানে আগের মেসেজের সময়)
+  const prevAt = conv.last_message_at ? new Date(conv.last_message_at).getTime() : 0;
+  if (COLLECT_STEPS.includes(state.step) && prevAt && Date.now() - prevAt > STALE_DRAFT_HOURS * 3600_000) {
+    state = { lang: state.lang || lang };
+    conv = { ...conv, state, fail_count: 0 };
+    await updateConv(ctx.db, conv.id, { state, fail_count: 0 });
+  }
 
   // চালু অর্ডার থাকলে (নতুন অর্ডারের তথ্য নেওয়ার মাঝে না হলে): অগ্রিম, নতুন অর্ডার নাকি চলমান অর্ডার নিয়ে কথা
   const wantsHuman = !!text && (RE_DELETE.test(text) || RE_HUMAN.test(text) || RE_COMPLAINT.test(text));
