@@ -17,7 +17,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   <div class="rfa-page">
     <div class="container">
 
-      <div id="rfaDeny" class="rfa-deny" hidden>এই পেজ শুধু সুপার অ্যাডমিনের জন্য।</div>
+      <div id="rfaDeny" class="rfa-deny" hidden>এই পেজ দেখার অনুমতি নেই।</div>
 
       <div id="adminGuardedContent" hidden>
 
@@ -189,6 +189,8 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     import { compressImage } from '../../lib/imageCompress.js';
 
     const BUCKET = 'payment-docs';
+    // অনুমতি: দেখা = referrals.view, ভেরিফাই/পেইড/রিজেক্ট/ডকুমেন্ট = referrals.manage
+    let canManage = false;
     const MAX_DOC_BYTES = 8 * 1024 * 1024;
     const REASON_LABEL = {
       no_device: 'ডিভাইস আইডি পাওয়া যায়নি',
@@ -379,7 +381,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
           e.stopPropagation();
           deleteDoc(d);
         });
-        item.appendChild(del);
+        if (canManage) item.appendChild(del);
         row.appendChild(item);
       });
 
@@ -390,7 +392,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       input.accept = 'image/*,application/pdf';
       input.addEventListener('change', () => uploadDoc(w, input));
       label.appendChild(input);
-      row.appendChild(label);
+      if (canManage) row.appendChild(label);
 
       return row;
     }
@@ -466,7 +468,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
         const verifyRow = el('div', 'rfa-box-row');
         verifyRow.style.marginTop = '8px';
         verifyRow.appendChild(el('span', `rfa-badge ${w.post_verified ? 'rfa-badge-ok' : 'rfa-badge-no'}`, w.post_verified ? '✓ পোস্ট ভেরিফাইড' : 'পোস্ট ভেরিফাই হয়নি'));
-        if (w.status === 'pending') {
+        if (w.status === 'pending' && canManage) {
           const vbtn = el('button', 'rfa-btn rfa-btn-light', w.post_verified ? 'ভেরিফাই বাতিল' : 'ভেরিফাই করুন');
           vbtn.type = 'button';
           vbtn.addEventListener('click', () => toggleVerify(w, vbtn));
@@ -485,7 +487,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
 
         card.appendChild(renderDocs(w));
 
-        if (w.status === 'pending') {
+        if (w.status === 'pending' && canManage) {
           const actions = el('div', 'rfa-actions');
           const paidBtn = el('button', 'rfa-btn rfa-btn-green');
           paidBtn.type = 'button';
@@ -796,8 +798,10 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
 
     // ---------- শুরু ----------
     onConsoleReady((ctx) => {
-      // টাকার কাজ — শুধু সুপার অ্যাডমিন (পুরনো পেজের একই নিয়ম)
-      if (!ctx.isSuper) { $('rfaDeny').hidden = false; return; }
+      // সুপার অ্যাডমিন, বা রোলে referrals.view থাকা স্টাফ (রোলহীন পুরনো মডারেটর নয়)
+      const acc = ctx.access;
+      if (!ctx.isSuper && !(acc && acc.isStaff && acc.can('referrals.view'))) { $('rfaDeny').hidden = false; return; }
+      canManage = !!ctx.isSuper || acc.can('referrals.manage');
       $('adminGuardedContent').hidden = false;
       adminId = ctx.profile?.id || null;
       const want = new URLSearchParams(location.search).get('tab');

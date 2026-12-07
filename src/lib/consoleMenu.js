@@ -22,12 +22,12 @@ export const TODO_ITEMS = [
   { name: 'দোকানের আবেদন', desc: 'কুইক ডেলিভারিতে যুক্ত হতে চাওয়া দোকান', href: '/console/shop-apps', perm: '/admin/delivery-shop-applications', keys: 'শপ', types: ['shop_app'] },
   { name: 'অগ্রিম পেমেন্ট যাচাই', desc: 'কাস্টমারের বিকাশ/নগদ অগ্রিম মিলিয়ে দেখা', href: '/console/payments', perm: '/admin/delivery-orders', keys: 'বিকাশ নগদ টাকা TrxID', types: ['payment'] },
   { name: 'রাইডার ওয়ালেটের অনুরোধ', desc: 'রাইডারের অগ্রিম, টাকা জমা ও তোলার অনুরোধ', href: '/console/wallets?tab=requests', perm: '/admin/delivery-orders', keys: 'ওয়ালেট অগ্রিম জমা তোলা', types: ['wallet'] },
-  { name: 'ক্লাব আবেদন', desc: 'নতুন ক্লাব খোলার আবেদন অনুমোদন', href: '/console/clubs', adminOnly: true, keys: 'সংগঠন', types: ['club'] },
-  { name: 'ক্লিনিক প্রতিনিধির আবেদন', desc: 'ক্লিনিকের প্রতিনিধি হতে চাওয়া আবেদন', href: '/console/clinics', adminOnly: true, keys: 'রিপ্রেজেন্টেটিভ', types: ['clinic_rep'] },
+  { name: 'ক্লাব আবেদন', desc: 'নতুন ক্লাব খোলার আবেদন অনুমোদন', href: '/console/clubs', perm: '/admin/clubs', noLegacy: true, keys: 'সংগঠন', types: ['club'] },
+  { name: 'ক্লিনিক প্রতিনিধির আবেদন', desc: 'ক্লিনিকের প্রতিনিধি হতে চাওয়া আবেদন', href: '/console/clinics', perm: '/admin/clinics', noLegacy: true, keys: 'রিপ্রেজেন্টেটিভ', types: ['clinic_rep'] },
   { name: 'ডাক্তারের সিরিয়াল রিকোয়েস্ট', desc: 'রোগীর সিরিয়াল অনুরোধ দেখা ও নিশ্চিত করা', href: '/console/doctors?tab=serials', perm: '/admin/doctors', keys: 'সিরিয়াল', types: ['serial'] },
   { name: 'ডেলিভারি ডিসপিউট', desc: 'কাস্টমার বা রাইডারের অভিযোগ মীমাংসা', href: '/console/disputes', perm: '/admin/delivery-disputes', keys: 'অভিযোগ সমস্যা', types: ['dispute'] },
   { name: 'লোকাল রাইড রিপোর্ট', desc: 'লোকাল রাইড নিয়ে আসা রিপোর্ট', href: '/console/local-rides?tab=reports', perm: '/admin/local-rides', keys: 'অভিযোগ', types: ['ride_report'] },
-  { name: 'রেফারের উইথড্র', desc: 'পয়েন্ট তুলতে চাওয়া ইউজারকে টাকা পাঠানো', href: '/console/referrals', adminOnly: true, keys: 'পয়েন্ট বিকাশ', types: ['withdraw'] },
+  { name: 'রেফারের উইথড্র', desc: 'পয়েন্ট তুলতে চাওয়া ইউজারকে টাকা পাঠানো', href: '/console/referrals', perm: '/admin/referrals', noLegacy: true, keys: 'পয়েন্ট বিকাশ', types: ['withdraw'] },
   { name: 'স্ক্রেচ কার্ড বিজয়ীর পেমেন্ট', desc: 'বিজয়ীর নম্বর যাচাই ও টাকা পাঠানো', href: '/console/scratch-cards', perm: '/admin/scratch-cards', noLegacy: true, keys: 'পুরস্কার', types: ['scratch'] },
 ];
 
@@ -100,7 +100,7 @@ export const MENU = [
       { name: 'রাইডার ওয়ালেট', desc: 'রাইডারের ব্যালেন্স ও অগ্রিম/জমা/তোলার অনুরোধ', href: '/console/wallets', perm: '/admin/delivery-orders', keys: 'ওয়ালেট ক্যাশ' },
       { name: 'অগ্রিম পেমেন্ট যাচাই', desc: 'কাস্টমারের বিকাশ/নগদ অগ্রিম: কোন নম্বরে, কে যাচাই করেছে', href: '/console/payments', perm: '/admin/delivery-orders', keys: 'TrxID বিকাশ নগদ' },
       { name: 'মার্কেটপ্লেসের হিসাব', desc: 'লাভ-লস ও চুক্তিবদ্ধ দোকানের পাওনা', href: '/console/money', perm: '/admin/delivery-orders', keys: 'পাওনা লাভ লস ক্ষতি' },
-      { name: 'রেফার ও রিওয়ার্ড', desc: 'উইথড্র পেমেন্ট, রেফারের তালিকা ও লগ', href: '/console/referrals', adminOnly: true, keys: 'রেফার পয়েন্ট' },
+      { name: 'রেফার ও রিওয়ার্ড', desc: 'উইথড্র পেমেন্ট, রেফারের তালিকা ও লগ', href: '/console/referrals', perm: '/admin/referrals', noLegacy: true, keys: 'রেফার পয়েন্ট' },
     ],
   },
   {
@@ -117,7 +117,7 @@ export const MENU = [
     icon: '<path d="M12 21s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.5-7 10-7 10z"/><path d="M12 9v5M9.5 11.5h5"/>',
     items: [
       { name: 'ডাক্তার ও চেম্বার', desc: 'ডাক্তার যোগ, চেম্বারের সময়, মার্জ, ছবি', href: '/console/doctors', perm: '/admin/doctors', keys: 'চেম্বার মার্জ' },
-      { name: 'ক্লিনিক ও প্রতিনিধি', desc: 'ক্লিনিক যোগ ও প্রতিনিধি নিয়োগ', href: '/console/clinics', adminOnly: true },
+      { name: 'ক্লিনিক ও প্রতিনিধি', desc: 'ক্লিনিক যোগ ও প্রতিনিধি নিয়োগ', href: '/console/clinics', perm: '/admin/clinics', noLegacy: true },
       { name: 'সিরিয়ালের পরিসংখ্যান', desc: 'কোন ডাক্তারে কত সিরিয়াল', href: '/console/doctors?tab=stats', perm: '/admin/doctors', keys: 'পরিসংখ্যান' },
     ],
   },
@@ -132,7 +132,7 @@ export const MENU = [
     id: 'community', name: 'কমিউনিটি', desc: 'ক্লাব ও সংগঠন',
     icon: '<circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M2.5 20c.7-3 3-4.5 5.5-4.5s4.8 1.5 5.5 4.5"/><path d="M13.5 16c.8-.3 1.6-.5 2.5-.5 2.5 0 4.8 1.5 5.5 4.5"/>',
     items: [
-      { name: 'ক্লাব', desc: 'ক্লাব তৈরি, ভেরিফাই, মালিক বদল ও ক্রম', href: '/console/clubs', adminOnly: true, keys: 'সংগঠন' },
+      { name: 'ক্লাব', desc: 'ক্লাব তৈরি, ভেরিফাই, মালিক বদল ও ক্রম', href: '/console/clubs', perm: '/admin/clubs', noLegacy: true, keys: 'সংগঠন' },
     ],
   },
   {
@@ -169,8 +169,8 @@ export const MENU = [
     items: [
       { name: 'অ্যানালিটিক্স', desc: 'উপজেলা ও ক্যাটাগরি অনুযায়ী ব্যবহার', href: '/console/analytics', perm: '/admin/analytics', keys: 'রিপোর্ট' },
       { name: 'ইউজার হেলথ', desc: 'অ্যাপ ধীর বা আটকে যাওয়ার হিসাব', href: '/console/health', adminOnly: true, keys: 'স্পিড' },
-      { name: 'এরর লগ', desc: 'অ্যাপ ও সার্ভারের সমস্যা', href: '/console/errors', adminOnly: true, keys: 'বাগ ক্র্যাশ' },
-      { name: 'ডিভাইস ও আনইনস্টল', desc: 'কতজন অ্যাপ রেখেছে বা মুছেছে', href: '/console/devices', adminOnly: true, keys: 'অ্যাপ' },
+      { name: 'এরর লগ', desc: 'অ্যাপ ও সার্ভারের সমস্যা', href: '/console/errors', perm: '/admin/errors', noLegacy: true, keys: 'বাগ ক্র্যাশ' },
+      { name: 'ডিভাইস ও আনইনস্টল', desc: 'কতজন অ্যাপ রেখেছে বা মুছেছে', href: '/console/devices', perm: '/admin/devices', noLegacy: true, keys: 'অ্যাপ' },
       { name: 'বট চ্যাট', desc: 'স্ক্রিনশট-ইম্পোর্ট বট', href: '/console/bot-chats', perm: '/admin/bot-chats', keys: 'বট' },
     ],
   },
