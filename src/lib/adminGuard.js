@@ -43,6 +43,7 @@ const AREA_BY_SEGMENT = {
   'errors': 'errors',
   'devices': 'devices',
   'manual-orders': 'manual_orders',
+  'messenger-bot': 'messenger_bot', // শুধু অনুমতির চাবি (পেজ নেই): /console/messenger-এর "বটের জ্ঞান" ট্যাব
   'scratch-cards': 'scratch_card',
   'local-drivers': 'local_ride',
   'local-ride': 'local_ride',

@@ -65,7 +65,7 @@ export const MENU = [
       { name: 'ডেলিভারি অর্ডার', desc: 'নতুন, চলমান ও শেষ হওয়া অর্ডার, খোঁজা ও বিস্তারিত', href: '/console/orders', perm: '/admin/delivery-orders', keys: 'কুইক ডেলিভারি' },
       { name: 'প্রি-অর্ডার', desc: 'দোকানে যাওয়া আগাম অর্ডার ট্র্যাক করা', href: '/console/preorders', perm: '/admin/delivery-orders', keys: 'আগাম অর্ডার দোকান' },
       { name: 'ম্যানুয়াল অর্ডার', desc: 'ফোন বা চ্যাটে আসা অর্ডার তোলা ও পাঠানো', href: '/console/manual-orders', perm: '/admin/manual-orders', keys: 'ফোন অর্ডার' },
-      { name: 'Messenger', desc: 'ফেসবুক পেজের মেসেজ: বটের অর্ডার আর যেখানে মানুষ লাগবে', href: '/console/messenger', perm: '/admin/manual-orders', keys: 'ফেসবুক মেসেজ বট চ্যাট inbox' },
+      { name: 'Messenger', desc: 'ফেসবুক পেজের মেসেজ: বটের অর্ডার আর যেখানে মানুষ লাগবে', href: '/console/messenger', perm: '/admin/manual-orders', perm2: '/admin/messenger-bot', keys: 'ফেসবুক মেসেজ বট চ্যাট inbox' },
       { name: 'লোকাল রাইড', desc: 'সিএনজি/অটো রাইড: চলমান, কনফার্ম, সম্পন্ন, বাতিল', href: '/console/local-rides', perm: '/admin/local-rides', keys: 'রাইড' },
       { name: 'লোকাল রাইড লাইভ ম্যাপ', desc: 'অনলাইন চালক, খোলা রিকোয়েস্ট ও চলমান ট্রিপ ম্যাপে', href: '/console/local-rides?tab=map', perm: '/admin/local-rides', keys: 'ম্যাপ চালক লাইভ লোকেশন' },
       { name: 'ব্লাড রিকোয়েস্ট', desc: 'রক্তের অনুরোধ ও ডোনার সাড়া', href: '/console/blood-requests', perm: '/admin/blood-requests', keys: 'রক্ত ডোনার' },
@@ -183,7 +183,8 @@ export function visibleItem(item, data, canOpenAdminPath) {
   if (item.superOnly) return data.isSuper;
   // noLegacy: পেজ শুধু সুপার অ্যাডমিন বা রোলের অনুমতিওয়ালা স্টাফ খোলে (রোলহীন পুরনো মডারেটর নয়, যেমন হিসাব/স্ক্র্যাচ কার্ড)
   if (item.noLegacy && !data.isSuper && !(data.access && data.access.isStaff)) return false;
-  return canOpenAdminPath(item.perm || item.href, data, !!item.adminOnly);
+  // perm2: বিকল্প অনুমতি (যেকোনো একটা থাকলেই দেখা যায়)
+  return canOpenAdminPath(item.perm || item.href, data, !!item.adminOnly) || (!!item.perm2 && canOpenAdminPath(item.perm2, data, !!item.adminOnly));
 }
 
 // মেনুর একটা সারি (DOM, সব লেখা textContent দিয়ে)

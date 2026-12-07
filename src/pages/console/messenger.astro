@@ -73,6 +73,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   .ms-main { display: flex; flex-direction: column; gap: 10px; }
   .ms-off { background: #FFF4E0; color: #8A4B00; border: 1px solid #F5D9A8; border-radius: 14px; padding: 10px 14px; font-size: 13.5px; }
   .ms-deny { font-weight: 600; color: #1B2A4A; }
+  .ms-tabs[hidden] { display: none; }
   .ms-tabs { display: grid; grid-template-columns: repeat(3, 1fr); background: #EFEBE5; border-radius: 14px; padding: 4px; gap: 4px; }
   .ms-tabs button { height: 42px; border: 0; border-radius: 11px; background: transparent; font: inherit; font-size: 14px; font-weight: 600; color: #3D4A60; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
   .ms-tabs button[aria-selected="true"] { background: #fff; color: #1B2A4A; box-shadow: 0 1px 2px rgba(27,42,74,.12); }
@@ -149,6 +150,8 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   const st = { tab: ['all', 'kb'].includes(params.get('tab')) ? params.get('tab') : 'human', open: params.get('open') || null };
   if (st.open && !params.get('tab')) st.tab = 'all';
   let canManage = false;
+  let canManageKb = false; // বটের জ্ঞান/মেনু লেখা: manual_orders.manage বা messenger_bot.manage
+  let kbOnly = false; // শুধু messenger_bot অনুমতি: কথোপকথন নয়, শুধু বটের জ্ঞান
   let convs = [];
   let lastText = {};
   let orders = {};
@@ -202,6 +205,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
 
   function renderTabs() {
     const box = $('msTabs');
+    box.hidden = kbOnly;
     box.textContent = '';
     [['human', 'মানুষ লাগবে'], ['all', 'সব'], ['kb', 'বটের জ্ঞান']].forEach(([k, name]) => {
       const b = el('button');
@@ -230,7 +234,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       d.appendChild(el('small', null, (m.direction === 'in' ? 'কাস্টমার' : m.direction === 'out' ? 'বট' : 'প্রতিনিধি') + ' · ' + dayLabel(m.created_at) + ', ' + timeLabel(m.created_at)));
       box.appendChild(d);
       // প্রতিনিধির উত্তর → বটকে শেখান (কাস্টমারের ঠিক আগের মেসেজগুলো প্রশ্ন হিসেবে)
-      if (canManage && m.direction === 'admin' && m.text && !/^\[/.test(m.text)) {
+      if (canManageKb && m.direction === 'admin' && m.text && !/^\[/.test(m.text)) {
         const qs = [];
         for (let j = i - 1; j >= 0 && rows[j].direction !== 'admin'; j--) {
           if (rows[j].direction === 'out') { if (qs.length) break; continue; } // মাঝের বটের মেসেজ (যেমন handoff) বাদ
@@ -372,7 +376,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   }
 
   function renderKb() {
-    $('kbAdd').hidden = !canManage || !$('kbForm').hidden;
+    $('kbAdd').hidden = !canManageKb || !$('kbForm').hidden;
     const box = $('kbList');
     box.textContent = '';
     if (faqs === null) { box.appendChild(el('div', 'cs-muted', 'লোড হচ্ছে…')); loadKb(); return; }
@@ -383,7 +387,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       const h = el('b', null, f.question);
       h.appendChild(el('span', 'ms-badge ' + (f.is_active ? 'done' : 'pause'), f.is_active ? 'চালু' : 'বন্ধ'));
       c.append(h, el('p', null, f.answer));
-      if (canManage) {
+      if (canManageKb) {
         const act = el('div', 'ms-act');
         const ed = el('button', 'ms-btn', '✏️ এডিট');
         ed.type = 'button';
@@ -414,7 +418,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   }
 
   function renderMenus() {
-    $('mnAdd').hidden = !canManage || !$('mnForm').hidden;
+    $('mnAdd').hidden = !canManageKb || !$('mnForm').hidden;
     const box = $('mnList');
     box.textContent = '';
     if (menus === null) { box.appendChild(el('div', 'cs-muted', 'লোড হচ্ছে…')); loadMenus(); return; }
@@ -429,7 +433,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       const th = el('div', 'ms-thumbs');
       (m.images || []).forEach((u) => { const d = el('div', 'ms-thumb'); const im = document.createElement('img'); im.src = u; im.alt = m.name + ' মেনু'; im.loading = 'lazy'; d.appendChild(im); th.appendChild(d); });
       c.appendChild(th);
-      if (canManage) {
+      if (canManageKb) {
         const act = el('div', 'ms-act');
         const ed = el('button', 'ms-btn', '✏️ এডিট');
         ed.type = 'button';
@@ -470,7 +474,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   }
 
   function openMenuForm(row) {
-    if (!canManage) return;
+    if (!canManageKb) return;
     mnEditing = row || null;
     $('mnTitle').textContent = row ? 'মেনু এডিট' : 'নতুন মেনু';
     $('mnName').value = row ? row.name : '';
@@ -549,7 +553,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   }
 
   function openFaqForm(row, draft) {
-    if (!canManage) return;
+    if (!canManageKb) return;
     faqEditing = row || null;
     const v = row || draft || {};
     $('kbTitle').textContent = row ? 'প্রশ্নোত্তর এডিট' : draft ? 'বটকে শেখান' : 'নতুন প্রশ্নোত্তর';
@@ -616,10 +620,13 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   }
 
   onConsoleReady((data) => {
-    if (!canOpenAdminPath('/admin/manual-orders', data)) { $('msDeny').hidden = false; return; }
+    const canConv = canOpenAdminPath('/admin/manual-orders', data);
+    if (!canConv && !canOpenAdminPath('/admin/messenger-bot', data)) { $('msDeny').hidden = false; return; }
     canManage = !!(data.isSuper || !data.access.isStaff || data.access.can('manual_orders.manage'));
+    canManageKb = canManage || !!data.access.can('messenger_bot.manage');
+    kbOnly = !canConv;
     $('msMain').hidden = false;
-    $('msSearch').appendChild(searchBox('নাম, ফোন, ঠিকানা, অর্ডার নম্বর বা প্রশ্ন', (v) => { q = v; shownN = 40; render(); }).el);
+    $('msSearch').appendChild(searchBox(kbOnly ? 'রেস্টুরেন্ট বা প্রশ্ন খুঁজুন' : 'নাম, ফোন, ঠিকানা, অর্ডার নম্বর বা প্রশ্ন', (v) => { q = v; shownN = 40; render(); }).el);
     $('kbAdd').addEventListener('click', () => openFaqForm(null));
     $('mnAdd').addEventListener('click', () => openMenuForm(null));
     $('mnCancel').addEventListener('click', closeMenuForm);
@@ -627,6 +634,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     $('mnFile').addEventListener('change', pickMenuFiles);
     $('kbCancel').addEventListener('click', closeFaqForm);
     $('kbForm').addEventListener('submit', saveFaq);
+    if (kbOnly) { st.tab = 'kb'; st.open = null; syncUrl(); $('msSub').textContent = 'বট যে প্রশ্নোত্তর আর মেনুর ছবি থেকে উত্তর দেয়'; render(); return; }
     load();
     setInterval(() => { if (document.visibilityState === 'visible' && st.tab !== 'kb' && !document.activeElement?.closest?.('.ms-reply')) load(); }, 30000);
   });
