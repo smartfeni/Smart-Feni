@@ -4,7 +4,9 @@
 // ব্যবহার: api/messenger/webhook.ts (ইভেন্ট), api/messenger/reply.ts (কনসোল থেকে উত্তর)।
 //
 // নিয়ম:
-// - বট নিজে কিছু বানিয়ে লেখে না। সব উত্তর এই ফাইলের টেমপ্লেট (T) থেকে। AI (lib/orderExtract.ts) শুধু তথ্য বের করে।
+// - অর্ডারের সব উত্তর এই ফাইলের টেমপ্লেট (T) থেকে। AI (lib/orderExtract.ts) শুধু তথ্য বের করে।
+// - অর্ডার ছাড়া অন্য মেসেজ (প্রশ্ন, দোকানদার, রাইডার হতে চান, ছোট কথা): lib/messengerBrain.ts ধরন ঠিক করে;
+//   প্রশ্নের উত্তর শুধু জানা তথ্য (সাইট, নিয়ম, ইউনিয়ন চার্জ, bot_faq) থেকে, নিশ্চিত না হলে অ্যাডমিন।
 // - মানুষের কাছে যায় (status 'human'): "মানুষ/অ্যাডমিন/কল" লিখলে, অভিযোগে, দ্বিতীয়বার COD চাইলে,
 //   দ্বিতীয়বার ভয়েস/ছবি দিলে, পরপর ৩ বার না বুঝলে, AI কাজ না করলে। তখন কনসোলে নোটিফিকেশন যায়।
 // - পেজ থেকে কেউ নিজে উত্তর দিলে (echo) বট ওই কথোপকথনে ৬ ঘণ্টা চুপ।
@@ -18,6 +20,7 @@
 
 import { extractOrderFields, cleanPhone, toAsciiDigits, type OrderFields } from './orderExtract';
 import { reportServerError } from './serverErrorReporter.js';
+import { routeMessage, buildKnowledge, type BrainOut, type HistoryItem } from './messengerBrain';
 import { detectArea, pickupOutsideTown, coordsFromLink, mapLink, upazilaButtons, unionButtons, upazilaIndex, parseAreaPayload, UPAZILA_NAMES } from './messengerFare';
 
 export const GRAPH_URL = 'https://graph.facebook.com/v21.0';
@@ -66,6 +69,11 @@ export const T = {
   whichOrder: 'কোন অর্ডারের অগ্রিম পাঠিয়েছেন? নিচ থেকে বেছে নিন।',
   newOrderAsk: 'ঠিক আছে! নতুন অর্ডারে কী আনতে হবে, কোথায় পৌঁছাতে হবে আর আপনার ফোন নম্বর লিখুন।',
   menuHint: 'বাটন না দেখলে নম্বর লিখে পাঠান:',
+  smalltalk: 'ধন্যবাদ! 🙏 কিছু আনাতে চাইলে লিখুন: কী আনতে হবে, কোথায় পৌঁছাতে হবে আর আপনার ফোন নম্বর।',
+  partnerReply: 'ধন্যবাদ যোগাযোগের জন্য! 🙏 আমাদের একজন প্রতিনিধি শীঘ্রই আপনার সাথে যোগাযোগ করবেন।',
+  questionTail: 'অর্ডার দিতে চাইলে কী আনতে হবে লিখুন।',
+  confirmTail: 'অর্ডার ঠিক থাকলে "কনফার্ম" লিখুন।',
+  areaTail: 'চার্জ হিসাবের জন্য আগের তালিকা থেকে এলাকা বেছে নিন।',
 };
 
 // ইংরেজি (কাস্টমার শুধু ইংরেজিতে লিখলে; Meta-র রিভিউয়াররাও ইংরেজিতে লেখেন)
@@ -104,6 +112,11 @@ export const T_EN: typeof T = {
   whichOrder: 'Which order did you send the advance for?',
   newOrderAsk: 'Sure! For the new order, write what to buy, where to deliver and your phone number.',
   menuHint: 'If you cannot see the buttons, reply with the number:',
+  smalltalk: 'Thank you! 🙏 If you need anything delivered, write what to buy, where to deliver and your phone number.',
+  partnerReply: 'Thank you for reaching out! 🙏 A representative will contact you shortly.',
+  questionTail: 'To place an order, write what you need.',
+  confirmTail: 'If the order is correct, write "Confirm".',
+  areaTail: 'Please pick your area from the previous list to calculate the charge.',
 };
 
 export const QR = {
@@ -225,9 +238,10 @@ async function getConversation(ctx: Ctx, psid: string) {
 }
 
 // true = নতুন মেসেজ; false = আগেই জমা (Meta আবার পাঠিয়েছে)
-async function logMessage(db: any, convId: string, direction: 'in' | 'out' | 'admin', text: string | null, mid: string | null, sentBy?: string | null) {
+async function logMessage(db: any, convId: string, direction: 'in' | 'out' | 'admin', text: string | null, mid: string | null, sentBy?: string | null, meta?: Record<string, any> | null) {
   const { error } = await db.from('messenger_messages').insert({
     conversation_id: convId, direction, text: text ? text.slice(0, 4000) : null, mid: mid || null, sent_by: sentBy || null,
+    ...(meta ? { meta } : {}),
   });
   if (error && error.code === '23505') return false;
   if (error) throw error;
@@ -438,6 +452,72 @@ export function menuPick(text: string, menu: { t: string; p: string }[]): string
 }
 
 // ---------- মূল: একটা messaging ইভেন্ট ----------
+// Meta থেকে আসা বাড়তি তথ্য (কোন মেসেজের উত্তর, পোস্ট/বিজ্ঞাপন থেকে এসেছে কিনা, ফাইলের ধরন) — পরে কমেন্টের কাজে লাগবে
+function metaOf(ev: any): Record<string, any> | null {
+  const m = ev?.message || {};
+  const meta: Record<string, any> = {};
+  if (m.reply_to?.mid) meta.reply_to = String(m.reply_to.mid).slice(0, 200);
+  const ref = ev?.referral || m.referral || ev?.postback?.referral;
+  if (ref && typeof ref === 'object') {
+    const keep: Record<string, string> = {};
+    for (const k of ['source', 'type', 'ref', 'ad_id', 'post_id', 'referer_uri']) if (ref[k] != null) keep[k] = String(ref[k]).slice(0, 300);
+    if (Object.keys(keep).length) meta.referral = keep;
+  }
+  if (Array.isArray(m.attachments) && m.attachments.length) meta.att = m.attachments.map((a: any) => String(a?.type || 'file').slice(0, 20));
+  return Object.keys(meta).length ? meta : null;
+}
+
+// শেষ কয়েকটা মেসেজ (এখনকারটা বাদ) — AI-কে প্রসঙ্গ বোঝাতে
+async function recentHistory(ctx: Ctx, convId: string): Promise<HistoryItem[]> {
+  const { data } = await ctx.db.from('messenger_messages').select('direction, text').eq('conversation_id', convId).order('created_at', { ascending: false }).limit(7);
+  return ((data || []) as HistoryItem[]).slice(1).reverse();
+}
+
+async function lastOutText(ctx: Ctx, convId: string): Promise<string | null> {
+  const { data } = await ctx.db.from('messenger_messages').select('text').eq('conversation_id', convId).eq('direction', 'out').order('created_at', { ascending: false }).limit(1);
+  return data?.[0]?.text || null;
+}
+
+// AI-র intent অনুযায়ী উত্তর। true = সামলানো হয়েছে; false = আগের নিয়মে (অর্ডারের তথ্য বের করা) চলবে।
+// mode: 'fresh' (অর্ডারের মাঝে নয়), 'mid' (তথ্য নেওয়ার মাঝে, অগ্রগতি নেই), 'active' (চালু অর্ডার আছে)
+async function handleIntent(ctx: Ctx, conv: any, state: any, r: BrainOut, mode: 'fresh' | 'mid' | 'active', missing: string[] = []): Promise<boolean> {
+  const t = tOf(conv);
+  const tail = () => {
+    if (mode === 'active') return '';
+    if (mode === 'mid' && missing.length) return t.ask(missing);
+    if (mode === 'mid' && state.step === 'confirm') return t.confirmTail;
+    if (mode === 'mid' && (state.step === 'pick_upazila' || state.step === 'pick_union')) return t.areaTail;
+    return t.questionTail;
+  };
+  switch (r.intent) {
+    case 'question':
+      if (!r.confident || !r.answer) { await handoff(ctx, conv, 'প্রশ্ন'); return true; }
+      await say(ctx, conv, [r.answer, tail()].filter(Boolean).join('\n\n'));
+      return true;
+    case 'smalltalk': {
+      if (mode === 'mid') { await say(ctx, conv, tail()); return true; }
+      // একই ভদ্রতা-উত্তর পরপর দুবার নয় (কমেন্ট থেকে আসা "ইনশাআল্লাহ", "ধন্যবাদ" ইত্যাদি)
+      if ((await lastOutText(ctx, conv.id)) === t.smalltalk) return true;
+      await say(ctx, conv, t.smalltalk);
+      return true;
+    }
+    case 'partner': await handoff(ctx, conv, 'দোকানদার যোগাযোগ', t.partnerReply); return true;
+    case 'rider': await handoff(ctx, conv, 'রাইডার হতে চান', t.partnerReply); return true;
+    case 'complaint': await handoff(ctx, conv, 'অভিযোগ'); return true;
+    default: return false;
+  }
+}
+
+async function askBrain(ctx: Ctx, conv: any, text: string): Promise<BrainOut | null> {
+  if (!ctx.apiKey) return null;
+  try {
+    const [history, knowledge] = await Promise.all([recentHistory(ctx, conv.id), buildKnowledge(ctx.db)]);
+    return await routeMessage(text, history, knowledge, ctx.apiKey, AI_TIMEOUT_MS);
+  } catch {
+    return null;
+  }
+}
+
 export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   const msg = ev?.message;
   // পেজ থেকে যাওয়া মেসেজের কপি (echo): বট/কনসোলের নিজেরটা বাদ, পরিচালক নিজে লিখলে বট থামবে
@@ -464,7 +544,7 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
 
   let conv = await getConversation(ctx, psid);
   const logText = text || (atts.length ? '[' + atts.map((a) => a?.type || 'file').join(', ') + ']' : '');
-  const fresh = await logMessage(ctx.db, conv.id, 'in', logText, msg?.mid || null);
+  const fresh = await logMessage(ctx.db, conv.id, 'in', logText, msg?.mid || null, null, metaOf(ev));
   if (!fresh) return;
   await updateConv(ctx.db, conv.id, { last_message_at: new Date().toISOString() });
 
@@ -552,6 +632,10 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
     }
     if (!collecting && list.length && !wantsHuman) {
       if (!text && atts.length && atts.every((a) => a?.payload?.sticker_id)) return; // লাইক/স্টিকার
+      if (text && !ref) {
+        const b = await askBrain(ctx, conv, text);
+        if (b && b.intent !== 'order' && b.intent !== 'unclear' && (await handleIntent(ctx, conv, state, b, 'active'))) return;
+      }
       if (state.active_asked) { await handoff(ctx, conv, 'অর্ডারের পর মেসেজ', t.afterOrder(orderNos(list))); return; }
       await updateConv(ctx.db, conv.id, { state: { ...state, active_asked: 1 } });
       const a = awaiting.length === 1 ? awaiting[0] : null;
@@ -628,6 +712,14 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   }
 
   if (!ctx.apiKey) { await handoff(ctx, conv, 'AI চালু নেই'); return; }
+  // অর্ডারের তথ্য নেওয়ার মাঝে না থাকলে আগে দেখা: এটা অর্ডার, প্রশ্ন, দোকানদার নাকি ছোট কথা
+  const midOrder = !!state.fields && COLLECT_STEPS.includes(state.step);
+  // মোবাইল নম্বর থাকলে নিশ্চিত অর্ডারের তথ্য — AI-কে জিজ্ঞেস না করেই অর্ডারের পথে
+  const hasMobile = /01[3-9]\d{8}/.test(toAsciiDigits(text).replace(/[\s-]/g, ''));
+  if (!midOrder && !hasMobile) {
+    const b = await askBrain(ctx, conv, text);
+    if (b && (await handleIntent(ctx, conv, state, b, 'fresh'))) return;
+  }
   let joined = texts.join('\n');
   if (joined.length > MAX_JOINED) joined = joined.slice(-MAX_JOINED);
   const r = await extractOrderFields(joined, ctx.apiKey, AI_TIMEOUT_MS);
@@ -645,6 +737,11 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   const progressed = REQUIRED.some(([k]) => fields[k] && fields[k] !== before[k]) || fields.pickup_name !== before.pickup_name;
 
   if (missing.length === REQUIRED.length || !progressed) {
+    // তথ্য নেওয়ার মাঝে নতুন তথ্য নেই: হয়তো প্রশ্ন ("চার্জ কত?") বা ছোট কথা — তাহলে উত্তর দিয়ে বাকি তথ্য চাওয়া, ভুল গোনা নয়
+    if (midOrder) {
+      const b = await askBrain(ctx, conv, text);
+      if (b && (await handleIntent(ctx, conv, state, b, 'mid', missing))) return;
+    }
     const n = (conv.fail_count || 0) + 1;
     await updateConv(ctx.db, conv.id, { fail_count: n, state: { ...state, texts, fields, step: state.step || 'collect' } });
     if (n >= 2) { await handoff(ctx, conv, 'বট ২ বার বুঝতে পারেনি'); return; }
