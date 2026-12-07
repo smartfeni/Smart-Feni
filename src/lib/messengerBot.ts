@@ -20,7 +20,7 @@
 
 import { extractOrderFields, cleanPhone, toAsciiDigits, type OrderFields } from './orderExtract';
 import { reportServerError } from './serverErrorReporter.js';
-import { routeMessage, buildKnowledge, type BrainOut, type HistoryItem } from './messengerBrain';
+import { routeMessage, buildKnowledge, findMenu, type BrainOut, type HistoryItem } from './messengerBrain';
 import { detectArea, pickupOutsideTown, coordsFromLink, mapLink, upazilaButtons, unionButtons, upazilaIndex, parseAreaPayload, UPAZILA_NAMES } from './messengerFare';
 
 export const GRAPH_URL = 'https://graph.facebook.com/v21.0';
@@ -73,6 +73,7 @@ export const T = {
   menuHint: 'বাটন না দেখলে নম্বর লিখে পাঠান:',
   smalltalk: 'ধন্যবাদ! 🙏 কিছু আনাতে চাইলে লিখুন: কী আনতে হবে, কোথায় পৌঁছাতে হবে আর আপনার ফোন নম্বর।',
   partnerReply: 'ধন্যবাদ যোগাযোগের জন্য! 🙏 আমাদের একজন প্রতিনিধি শীঘ্রই আপনার সাথে যোগাযোগ করবেন।',
+  menuAfter: (name: string) => 'উপরে ' + name + '-এর মেনু। মেনু থেকে কী কী নেবেন, আপনার ঠিকানা আর ফোন নম্বর লিখুন।',
 };
 
 // ইংরেজি (কাস্টমার শুধু ইংরেজিতে লিখলে; Meta-র রিভিউয়াররাও ইংরেজিতে লেখেন)
@@ -113,6 +114,7 @@ export const T_EN: typeof T = {
   menuHint: 'If you cannot see the buttons, reply with the number:',
   smalltalk: 'Thank you! 🙏 If you need anything delivered, write what to buy, where to deliver and your phone number.',
   partnerReply: 'Thank you for reaching out! 🙏 A representative will contact you shortly.',
+  menuAfter: (name: string) => 'Above is the menu of ' + name + '. Write what you want from it, your address and phone number.',
 };
 
 export const QR = {
@@ -173,6 +175,26 @@ export function isNight(from: number, to: number, d = new Date()): boolean {
 }
 
 // ---------- Graph API ----------
+// ছবি (পাবলিক https লিংক থেকে Meta নিজে নামিয়ে নেয়)
+export async function graphSendImage(pageToken: string, psid: string, url: string, metadata = 'sfbot') {
+  try {
+    const res = await fetch(GRAPH_URL + '/me/messages?access_token=' + encodeURIComponent(pageToken), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(15000),
+      body: JSON.stringify({
+        recipient: { id: psid },
+        messaging_type: 'RESPONSE',
+        message: { metadata, attachment: { type: 'image', payload: { url, is_reusable: true } } },
+      }),
+    });
+    const out: any = await res.json().catch(() => ({}));
+    return res.ok ? { ok: true as const, mid: String(out?.message_id || '') || null } : { ok: false as const, error: String(out?.error?.message || 'send failed').slice(0, 300), code: out?.error?.code };
+  } catch (e: any) {
+    return { ok: false as const, error: String(e?.name || 'Error'), code: undefined };
+  }
+}
+
 export async function graphSend(pageToken: string, psid: string, text: string, quickReplies?: any[], metadata = 'sfbot') {
   try {
     const res = await fetch(GRAPH_URL + '/me/messages?access_token=' + encodeURIComponent(pageToken), {
@@ -490,6 +512,23 @@ async function handleIntent(ctx: Ctx, conv: any, state: any, r: BrainOut, mode: 
       // একই ভদ্রতা-উত্তর পরপর দুবার নয় (কমেন্ট থেকে আসা "ইনশাআল্লাহ", "ধন্যবাদ" ইত্যাদি)
       if ((await lastOutText(ctx, conv.id)) === t.smalltalk) return true;
       await say(ctx, conv, t.smalltalk);
+      return true;
+    }
+    case 'menu': {
+      const m = await findMenu(ctx.db, r.menu);
+      if (!m) { await handoff(ctx, conv, 'মেনু চেয়েছেন'); return true; }
+      let sent = 0;
+      for (const url of m.images) {
+        const s = await graphSendImage(ctx.pageToken, conv.psid, url);
+        if (s.ok) { sent++; await logMessage(ctx.db, conv.id, 'out', '[মেনুর ছবি: ' + m.name + ']', s.mid); }
+        else await reportServerError(ctx.db, { route: ROUTE, action: 'messenger_send_image', title: 'Messenger: মেনুর ছবি পাঠানো যায়নি', message: s.error, code: s.code, status: 502 });
+      }
+      if (!sent) { await handoff(ctx, conv, 'মেনু চেয়েছেন'); return true; }
+      // খসড়ায় দোকানের নাম বসে, কাস্টমারকে আবার লিখতে হয় না (চলমান অর্ডারের মাঝে হলে আগের তথ্য থাকে)
+      const base = mode === 'mid' ? state : { lang: state.lang };
+      const next = { ...base, step: 'collect', fields: { ...(base.fields || {}), pickup_name: m.name } };
+      await updateConv(ctx.db, conv.id, { state: next, fail_count: 0 });
+      await say(ctx, { ...conv, state: next }, t.menuAfter(m.name));
       return true;
     }
     case 'partner': await handoff(ctx, conv, 'দোকানদার যোগাযোগ', t.partnerReply); return true;

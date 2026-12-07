@@ -34,6 +34,7 @@ export const ALLOWED_FOLDERS = new Set([
   'laundry',
   'doctor-directory',
   'local-ride',
+  'bot-menus', // Messenger বটের রেস্টুরেন্ট মেনুর ছবি (কনসোল → Messenger → বটের জ্ঞান)
 ]);
 
 const PATH_RE = /^[A-Za-z0-9][A-Za-z0-9._\-/]*$/;
