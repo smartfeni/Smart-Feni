@@ -647,7 +647,7 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   if (missing.length === REQUIRED.length || !progressed) {
     const n = (conv.fail_count || 0) + 1;
     await updateConv(ctx.db, conv.id, { fail_count: n, state: { ...state, texts, fields, step: state.step || 'collect' } });
-    if (n >= 3) { await handoff(ctx, conv, 'বট ৩ বার বুঝতে পারেনি'); return; }
+    if (n >= 2) { await handoff(ctx, conv, 'বট ২ বার বুঝতে পারেনি'); return; }
     if (state.step === 'confirm' && !missing.length) {
       await say(ctx, conv, t.summary(fields, isNight(st.nightFrom, st.nightTo), state.fee), qr.confirm);
       return;
