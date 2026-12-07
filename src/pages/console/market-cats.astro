@@ -17,7 +17,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       <h1 class="cs-h cm-title">শপ ক্যাটাগরি</h1>
       <p class="cs-muted mc-sub">মার্কেটের উপরের ক্যাটাগরি (খাবার, গ্রোসারি…)। বন্ধ ক্যাটাগরি কাস্টমার দেখে না।</p>
     </div>
-    <div class="mc-deny" id="mcDeny" hidden>এই পেজ শুধু সুপার অ্যাডমিন দেখতে পারেন।</div>
+    <div class="mc-deny" id="mcDeny" hidden>এই পেজ দেখার অনুমতি নেই।</div>
     <div class="mc-main" id="mcMain" hidden>
       <form class="mc-add" id="mcAdd" novalidate>
         <input class="mc-in" id="mcName" maxlength="40" placeholder="নতুন ক্যাটাগরির নাম" aria-label="নতুন ক্যাটাগরির নাম" required />
@@ -97,6 +97,9 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     toast('ক্রম সেভ হয়েছে');
   }
 
+  // অনুমতি: দেখা = delivery_shops.view, বদল = delivery_shops.manage (RLS-ও তাই)
+  let canManage = false;
+
   function render() {
     const box = $('mcList');
     box.textContent = '';
@@ -141,9 +144,10 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
         r.classList.toggle('off', !want);
       });
       r.appendChild(sw);
+      if (!canManage) r.querySelectorAll('input, select, button').forEach((x) => { x.disabled = true; });
       box.appendChild(r);
     });
-    if (!sorted) { sorted = true; makeSortable(box, { itemSelector: '.mc-row', handle: '.mc-grip', onChange: (ids) => saveOrder(ids) }); }
+    if (!sorted && canManage) { sorted = true; makeSortable(box, { itemSelector: '.mc-row', handle: '.mc-grip', onChange: (ids) => saveOrder(ids) }); }
   }
 
   async function load() {
@@ -178,7 +182,11 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   });
 
   onConsoleReady((ctx) => {
-    if (!ctx.isSuper) { $('mcDeny').hidden = false; return; }
+    // সুপার অ্যাডমিন, বা রোলে delivery_shops.view থাকা স্টাফ (রোলহীন পুরনো মডারেটর নয়)
+    const acc = ctx.access;
+    if (!ctx.isSuper && !(acc && acc.isStaff && acc.can('delivery_shops.view'))) { $('mcDeny').hidden = false; return; }
+    canManage = !!ctx.isSuper || acc.can('delivery_shops.manage');
+    if (!canManage) $('mcAdd').style.display = 'none';
     $('mcMain').hidden = false;
     iconSelect($('mcIcon'), 'other');
     load();

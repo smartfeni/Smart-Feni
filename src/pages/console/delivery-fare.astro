@@ -47,7 +47,7 @@ const guideSteps = [
 <ConsoleShell title="ডেলিভারি চার্জ" active="menu">
   <div class="dfa-page">
 
-    <div id="cxDeny" class="cx-deny" hidden>এই পেজ শুধু সুপার অ্যাডমিনের জন্য।</div>
+    <div id="cxDeny" class="cx-deny" hidden>এই পেজ দেখার অনুমতি নেই।</div>
 
     <div id="adminGuardedContent" hidden>
 
@@ -460,7 +460,7 @@ const guideSteps = [
         });
         wrap.appendChild(main);
         wrap.appendChild(fare);
-        wrap.appendChild(del);
+        if (canManage) wrap.appendChild(del);
         list.appendChild(wrap);
       });
     }
@@ -568,6 +568,10 @@ const guideSteps = [
       });
     }
 
+    // অনুমতি: দেখা = delivery_fare.view, বদল = delivery_fare.manage; ইউনিয়ন চার্জ = manual_orders.manage (RLS-ও তাই)
+    let canManage = false;
+    let canUnion = false;
+
     // ===== শুরু =====
     async function init() {
       const { data, error } = await supabase
@@ -584,14 +588,23 @@ const guideSteps = [
       fillForm(data);
       $('fareForm').hidden = false;
       $('ovCard').hidden = false;
-      $('mbCard').hidden = false;
+      $('mbCard').hidden = !canUnion;
+      if (!canManage) {
+        $('fareForm').querySelectorAll('input, select, textarea, button').forEach((x) => { x.disabled = true; });
+        $('saveBtn').hidden = true;
+        $('ovAddBtn').hidden = true;
+        $('ovCard').querySelectorAll('input, select, textarea').forEach((x) => { x.disabled = true; });
+      }
       initOvSelects();
       loadOverrides();
     }
 
     onConsoleReady((ctx) => {
-      // শুধু সুপার অ্যাডমিন (RLS-ও একই)
-      if (!ctx.isSuper) { $('cxDeny').hidden = false; return; }
+      // সুপার অ্যাডমিন, বা রোলে delivery_fare.view থাকা স্টাফ (রোলহীন পুরনো মডারেটর নয়)
+      const acc = ctx.access;
+      if (!ctx.isSuper && !(acc && acc.isStaff && acc.can('delivery_fare.view'))) { $('cxDeny').hidden = false; return; }
+      canManage = !!ctx.isSuper || acc.can('delivery_fare.manage');
+      canUnion = !!ctx.isSuper || acc.can('manual_orders.manage');
       $('adminGuardedContent').hidden = false;
       init();
     });

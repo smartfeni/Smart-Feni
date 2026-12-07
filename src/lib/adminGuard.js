@@ -50,6 +50,13 @@ const AREA_BY_SEGMENT = {
   'local-rides': 'local_ride', // /admin/local-rides ও /console/local-rides (আগে ম্যাপে ছিল না, তাই রোলের স্টাফ ঢুকতে পারত না)
   'hisab': 'hisab',
   'kajer-hero': 'kajer_hero', // /console/kajer-hero (কাজের হিরো আবেদন ও তালিকা)
+  // আগে শুধু সুপার অ্যাডমিন; এখন রোলের অনুমতিতে (ডিসেম্বর ২০২৬)
+  'delivery-fare': 'delivery_fare',
+  'seed-locations': 'delivery_fare',
+  'shop-commission': 'market_config',
+  'market-cats': 'delivery_shops',
+  'tutorials': 'tutorials',
+  'health': 'health',
 };
 
 // '/admin/doctors?x=1' বা '/admin/doctors/abc' → 'doctors'; অজানা পেজ → null

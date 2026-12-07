@@ -77,8 +77,8 @@ export const MENU = [
     items: [
       { name: 'দোকান', desc: 'খোঁজা, চালু/লুকানো, জনপ্রিয়, কমিশন, মালিক-স্টাফ, মেনু, দোকানের ক্রম', href: '/console/shops', perm: '/admin/delivery-shops', keys: 'রেস্টুরেন্ট আইটেম মেনু দোকান ও মেনু' },
       { name: 'নতুন দোকান যোগ', desc: 'নাম, ছবি, লোকেশন, ক্যাটাগরি, সময়', href: '/console/shop-edit', perm: '/admin/delivery-shops', keys: 'আইটেম দাম ছবি মেনু' },
-      { name: 'শপ ক্যাটাগরি', desc: 'মার্কেটের ক্যাটাগরি (খাবার, মুদি…): যোগ, নাম, আইকন, ক্রম, চালু/বন্ধ', href: '/console/market-cats', adminOnly: true },
-      { name: 'দোকানপ্রতি কমিশন', desc: 'কোন দোকান থেকে কত % কমিশন', href: '/console/shop-commission', adminOnly: true, keys: 'কমিশন' },
+      { name: 'শপ ক্যাটাগরি', desc: 'মার্কেটের ক্যাটাগরি (খাবার, মুদি…): যোগ, নাম, আইকন, ক্রম, চালু/বন্ধ', href: '/console/market-cats', perm: '/admin/market-cats', noLegacy: true },
+      { name: 'দোকানপ্রতি কমিশন', desc: 'কোন দোকান থেকে কত % কমিশন', href: '/console/shop-commission', perm: '/admin/shop-commission', noLegacy: true, keys: 'কমিশন' },
       { name: 'কুইক ডেলিভারির হিসাব', desc: 'অর্ডার, বাতিলের হার ও কারণ, গড় সময় (৭/৩০ দিন)', href: '/console/qd-stats', perm: '/admin/delivery-orders', keys: 'রিপোর্ট বাতিল মেট্রিক হিসাব পরিসংখ্যান' },
     ],
   },
@@ -109,7 +109,7 @@ export const MENU = [
     items: [
       { name: 'লিস্টিং', desc: 'সব লিস্টিং খোঁজা, এডিট, এডিট রিভিউ ও রিপোর্ট', href: '/console/listings', perm: '/admin/listings', keys: 'পোস্ট বাসা টিউশন' },
       { name: 'জরুরি নম্বর', desc: 'পুলিশ, ফায়ার, হাসপাতালের নম্বর', href: '/console/emergency', perm: '/admin/emergency-contacts', keys: 'ইমার্জেন্সি' },
-      { name: 'টিউটোরিয়াল ও ইনফো', desc: 'ইনফো বাটনের লেখা ও ভিডিও', href: '/console/tutorials', adminOnly: true, keys: 'ভিডিও' },
+      { name: 'টিউটোরিয়াল ও ইনফো', desc: 'ইনফো বাটনের লেখা ও ভিডিও', href: '/console/tutorials', perm: '/admin/tutorials', noLegacy: true, keys: 'ভিডিও' },
     ],
   },
   {
@@ -157,10 +157,10 @@ export const MENU = [
     icon: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
     items: [
       { name: 'সার্ভিস, অর্ডার ও টাকার নিয়ম', desc: 'কোন সার্ভিস চালু, অটো-পাবলিশ টাইমার, রাইডারের এলাকা, কমিশন, বিকাশ/নগদ নম্বর, অগ্রিম কে নেবে', href: '/console/settings', perm: '/admin/delivery-orders', keys: 'চালু বন্ধ সুইচ টাইমার উপজেলা কমিশন বিকাশ নগদ অগ্রিম' },
-      { name: 'ডেলিভারি চার্জ', desc: 'দূরত্ব অনুযায়ী চার্জ ও নির্দিষ্ট জায়গার চার্জ', href: '/console/delivery-fare', adminOnly: true, keys: 'ভাড়া চার্জ' },
+      { name: 'ডেলিভারি চার্জ', desc: 'দূরত্ব অনুযায়ী চার্জ ও নির্দিষ্ট জায়গার চার্জ', href: '/console/delivery-fare', perm: '/admin/delivery-fare', noLegacy: true, keys: 'ভাড়া চার্জ' },
       { name: 'হোমপেজ ও ক্যাটাগরি', desc: 'হোমপেজের সেকশনের ক্রম, ক্যাটাগরির সিরিয়াল', href: '/console/categories', perm: '/admin/categories', keys: 'সিরিয়াল' },
       { name: 'ছবি', desc: 'ফিচার্ড ছবি, হেডার, ক্যাটাগরির ছবি, লোগো, ছবি ছোট করা', href: '/console/images', perm: '/admin/images', keys: 'লোগো ব্যানার' },
-      { name: 'লোকেশন ইম্পোর্ট', desc: 'ম্যাপ থেকে জায়গার নাম যোগ (ডেলিভারির সাজেশন)', href: '/console/seed-locations', adminOnly: true, keys: 'OSM ম্যাপ' },
+      { name: 'লোকেশন ইম্পোর্ট', desc: 'ম্যাপ থেকে জায়গার নাম যোগ (ডেলিভারির সাজেশন)', href: '/console/seed-locations', perm: '/admin/seed-locations', noLegacy: true, keys: 'OSM ম্যাপ' },
     ],
   },
   {
@@ -168,7 +168,7 @@ export const MENU = [
     icon: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
     items: [
       { name: 'অ্যানালিটিক্স', desc: 'উপজেলা ও ক্যাটাগরি অনুযায়ী ব্যবহার', href: '/console/analytics', perm: '/admin/analytics', keys: 'রিপোর্ট' },
-      { name: 'ইউজার হেলথ', desc: 'অ্যাপ ধীর বা আটকে যাওয়ার হিসাব', href: '/console/health', adminOnly: true, keys: 'স্পিড' },
+      { name: 'ইউজার হেলথ', desc: 'অ্যাপ ধীর বা আটকে যাওয়ার হিসাব', href: '/console/health', perm: '/admin/health', noLegacy: true, keys: 'স্পিড' },
       { name: 'এরর লগ', desc: 'অ্যাপ ও সার্ভারের সমস্যা', href: '/console/errors', perm: '/admin/errors', noLegacy: true, keys: 'বাগ ক্র্যাশ' },
       { name: 'ডিভাইস ও আনইনস্টল', desc: 'কতজন অ্যাপ রেখেছে বা মুছেছে', href: '/console/devices', perm: '/admin/devices', noLegacy: true, keys: 'অ্যাপ' },
       { name: 'বট চ্যাট', desc: 'স্ক্রিনশট-ইম্পোর্ট বট', href: '/console/bot-chats', perm: '/admin/bot-chats', keys: 'বট' },

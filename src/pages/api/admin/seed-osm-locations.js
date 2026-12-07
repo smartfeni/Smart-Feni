@@ -31,6 +31,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { findAreaAt } from '../../../data/feniAreas.js';
 import { reportServerError } from '../../../lib/serverErrorReporter.js';
+import { callerCan } from '../../../lib/serverPermission.js';
 
 const ROUTE = '/api/admin/seed-osm-locations';
 
@@ -158,11 +159,12 @@ async function verifyAdmin(request, supabaseAdmin) {
 
   const { data: profile } = await supabaseAdmin
     .from('profiles')
-    .select('role')
+    .select('role, is_blocked')
     .eq('id', callerData.user.id)
     .single();
 
-  if (!profile || profile.role !== 'admin') return null;
+  // সুপার অ্যাডমিন বা রোলে delivery_fare.manage থাকা স্টাফ (callerCan-এ সুপার অ্যাডমিন সবসময় true)
+  if (!profile || profile.is_blocked || !(await callerCan(supabaseAdmin, callerData.user.id, 'delivery_fare.manage'))) return null;
   return callerData.user;
 }
 
