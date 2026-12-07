@@ -498,7 +498,7 @@ async function lastOutText(ctx: Ctx, convId: string): Promise<string | null> {
 
 // AI-র intent অনুযায়ী উত্তর। true = সামলানো হয়েছে; false = আগের নিয়মে (অর্ডারের তথ্য বের করা) চলবে।
 // mode: 'fresh' (অর্ডারের মাঝে নয়), 'mid' (তথ্য নেওয়ার মাঝে, অগ্রগতি নেই), 'active' (চালু অর্ডার আছে)
-async function handleIntent(ctx: Ctx, conv: any, state: any, r: BrainOut, mode: 'fresh' | 'mid' | 'active', missing: string[] = []): Promise<boolean> {
+async function handleIntent(ctx: Ctx, conv: any, state: any, r: BrainOut, mode: 'fresh' | 'mid' | 'active', missing: string[] = [], text = ''): Promise<boolean> {
   const t = tOf(conv);
   switch (r.intent) {
     case 'question':
@@ -515,7 +515,7 @@ async function handleIntent(ctx: Ctx, conv: any, state: any, r: BrainOut, mode: 
       return true;
     }
     case 'menu': {
-      const m = await findMenu(ctx.db, r.menu);
+      const m = await findMenu(ctx.db, r.menu, text);
       if (!m) { await handoff(ctx, conv, 'মেনু চেয়েছেন'); return true; }
       let sent = 0;
       for (const url of m.images) {
@@ -672,7 +672,7 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
       if (!text && atts.length && atts.every((a) => a?.payload?.sticker_id)) return; // লাইক/স্টিকার
       if (text && !ref) {
         const b = await askBrain(ctx, conv, text);
-        if (b && b.intent !== 'order' && b.intent !== 'unclear' && (await handleIntent(ctx, conv, state, b, 'active'))) return;
+        if (b && b.intent !== 'order' && b.intent !== 'unclear' && (await handleIntent(ctx, conv, state, b, 'active', [], text))) return;
       }
       if (state.active_asked) { await handoff(ctx, conv, 'অর্ডারের পর মেসেজ', t.afterOrder(orderNos(list))); return; }
       await updateConv(ctx.db, conv.id, { state: { ...state, active_asked: 1 } });
@@ -756,7 +756,7 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   const hasMobile = /01[3-9]\d{8}/.test(toAsciiDigits(text).replace(/[\s-]/g, ''));
   if (!midOrder && !hasMobile) {
     const b = await askBrain(ctx, conv, text);
-    if (b && (await handleIntent(ctx, conv, state, b, 'fresh'))) return;
+    if (b && (await handleIntent(ctx, conv, state, b, 'fresh', [], text))) return;
   }
   let joined = texts.join('\n');
   if (joined.length > MAX_JOINED) joined = joined.slice(-MAX_JOINED);
@@ -778,7 +778,7 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
     // তথ্য নেওয়ার মাঝে নতুন তথ্য নেই: হয়তো প্রশ্ন ("চার্জ কত?") বা ছোট কথা — তাহলে উত্তর দিয়ে বাকি তথ্য চাওয়া, ভুল গোনা নয়
     if (midOrder) {
       const b = await askBrain(ctx, conv, text);
-      if (b && (await handleIntent(ctx, conv, state, b, 'mid', missing))) return;
+      if (b && (await handleIntent(ctx, conv, state, b, 'mid', missing, text))) return;
     }
     const n = (conv.fail_count || 0) + 1;
     await updateConv(ctx.db, conv.id, { fail_count: n, state: { ...state, texts, fields, step: state.step || 'collect' } });

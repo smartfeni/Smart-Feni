@@ -147,14 +147,62 @@ ${faq || '(এখনো নেই)'}
   return text;
 }
 
-// নাম/ডাকনাম মিলিয়ে মেনু (buildKnowledge-এর ক্যাশ থেকে)
-const normName = (s: string) => s.toLowerCase().replace(/[\s.\-'’]+/g, '');
-export async function findMenu(db: any, name: string | null | undefined): Promise<BotMenu | null> {
-  if (!name) return null;
+// নাম/ডাকনাম মিলিয়ে মেনু (buildKnowledge-এর ক্যাশ থেকে)। ধাপে ধাপে:
+// ১) হুবহু  ২) একটা আরেকটার ভেতরে ("কেএফসি ফেনী" ⊃ "কেএফসি")  ৩) ১–২ অক্ষরের বানান ভুল
+// ৪) AI নাম না দিলে কাস্টমারের মেসেজে কোনো নাম/ডাকনাম আছে কিনা। না মিললে null (→ অ্যাডমিন)।
+const normName = (s: string) => s.toLowerCase().normalize('NFC').replace(/[\s.\-'’"‘“”()]+/g, '').replace(/[ঁ্‌‍]/g, '');
+function editDistance(a: string, b: string): number {
+  const A = Array.from(a);
+  const B = Array.from(b);
+  let prev = Array.from({ length: B.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= A.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= B.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (A[i - 1] === B[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[B.length];
+}
+const menuNames = (m: BotMenu) => [m.name, ...m.aliases.split(/[,،;\n]/)].map((x) => normName(x)).filter((x) => Array.from(x).length >= 2);
+const len = (s: string) => Array.from(s).length;
+
+export function matchMenu(menus: BotMenu[], name: string | null | undefined, text?: string | null): BotMenu | null {
+  const want = name ? normName(name) : '';
+  if (want) {
+    const exact = menus.find((m) => menuNames(m).includes(want));
+    if (exact) return exact;
+    let best: { m: BotMenu; score: number } | null = null;
+    for (const m of menus) {
+      for (const n of menuNames(m)) {
+        if (len(n) >= 3 && len(want) >= 3 && (want.includes(n) || n.includes(want))) {
+          if (!best || len(n) > best.score) best = { m, score: len(n) };
+        }
+      }
+    }
+    if (best) return best.m;
+    let near: { m: BotMenu; d: number } | null = null;
+    for (const m of menus) {
+      for (const n of menuNames(m)) {
+        const d = editDistance(want, n);
+        const L = Math.min(len(n), len(want));
+        const ok = L >= 4 && d <= (L <= 5 ? 1 : 2); // খুব ছোট নামে বানান-ছাড় নয় ("KF" ≠ KFC)
+        if (ok && (!near || d < near.d)) near = { m, d };
+      }
+    }
+    if (near) return near.m;
+  }
+  const t = text ? normName(text) : '';
+  if (t) {
+    let best: { m: BotMenu; score: number } | null = null;
+    for (const m of menus) for (const n of menuNames(m)) if (len(n) >= 3 && t.includes(n) && (!best || len(n) > best.score)) best = { m, score: len(n) };
+    if (best) return best.m;
+  }
+  return null;
+}
+
+export async function findMenu(db: any, name: string | null | undefined, text?: string | null): Promise<BotMenu | null> {
+  if (!name && !text) return null;
   await buildKnowledge(db);
-  const want = normName(name);
-  if (!want) return null;
-  return (cache?.menus || []).find((m) => [m.name, ...m.aliases.split(/[,،\n]/)].some((x) => x.trim() && normName(x) === want)) || null;
+  return matchMenu(cache?.menus || [], name, text);
 }
 
 // ---------- প্রম্পট ----------
