@@ -694,7 +694,14 @@ const PRO_CHANNELS_FLAG = 'sf_pro_channels_v1';
 const PRO_SOUND_CHANNEL = { id: 'sf_pro_orders_v2', name: '🔔 নতুন অর্ডার ও রিকোয়েস্ট', description: 'শপের নতুন অর্ডার ও হিরো রিকোয়েস্ট (জরুরি রিংটোন)', importance: 5, visibility: 1, vibration: true, sound: 'order_alert.mp3' };
 const PRO_SOUND_FLAG = 'sf_pro_sound_channel_v2';
 
-import { isProApp, proPath, scopedAppPath } from './proApp.js';
+// Smart Feni Admin-এর জরুরি চ্যানেল: শব্দ android/app/src/main/res/raw/admin_alert.mp3 (Admin APK বিল্ডে workflow বসায়)।
+// কোন নোটিফিকেশন এখানে যায়: send.ts-এর ADMIN_ALERT_TEXT_RE (= src/lib/adminAlert.js)।
+// ⚠️ শব্দ বদলাতে: admin-assets/admin_alert.mp3 + public/admin-alert.mp3 বদলে নতুন আইডি (_v2), send.ts-এর
+// ADMIN_ALERT_CHANNEL ও এখানে ADMIN_SOUND_FLAG বাড়ান, নতুন APK বিল্ড করুন।
+const ADMIN_SOUND_CHANNEL = { id: 'sf_admin_alert_v1', name: '🔔 জরুরি অ্যাডমিন সতর্কতা', description: 'নতুন অর্ডার, ডিসপিউট, Messenger, অগ্রিম যাচাই ইত্যাদি যেখানে সাথে সাথে কাজ দরকার', importance: 5, visibility: 1, vibration: true, sound: 'admin_alert.mp3' };
+const ADMIN_SOUND_FLAG = 'sf_admin_sound_channel_v1';
+
+import { isProApp, isAdminApp, proPath, scopedAppPath } from './proApp.js';
 
 // একই নোটিফিকেশনের ট্যাপ বারবার প্রসেস না করার জন্য (শেষ ৭ দিনের হ্যান্ডেল হওয়া আইডি মনে রাখে)
 const TAP_SEEN_KEY = 'sf_notif_tap_seen_v1';
@@ -877,6 +884,20 @@ async function initNotificationHandlers() {
       }
     } catch (err) {
       // ফেইল করলে অর্ডার নোটিফিকেশন সাধারণ চ্যানেলে আসবে — ভাঙবে না
+    }
+
+    // ২.৭) Admin অ্যাপের জরুরি চ্যানেল (শব্দসহ) — শুধু শব্দ-সহ APK-তে (versionName শেষে -snd)
+    try {
+      if ((await isAdminApp()) && localStorage.getItem(ADMIN_SOUND_FLAG) !== 'done') {
+        const { App } = await import('@capacitor/app');
+        const info = await App.getInfo();
+        if (/-snd$/.test(String((info && info.version) || ''))) {
+          await createChannelOnce(PushNotifications, ADMIN_SOUND_CHANNEL);
+          localStorage.setItem(ADMIN_SOUND_FLAG, 'done');
+        }
+      }
+    } catch (err) {
+      // ফেইল করলে জরুরি নোটিফিকেশন সাধারণ চ্যানেলে আসবে — ভাঙবে না
     }
 
     // ৩) অ্যাডমিন চ্যানেল — শুধু অ্যাডমিন/মডারেটর যখন অ্যাডমিন পেজ খোলে

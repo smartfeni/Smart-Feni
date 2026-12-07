@@ -74,6 +74,10 @@ function isAdminNotification(actionUrl) {
 // src/lib/proInbox.js-এর PRO_ALERT_TEXT_RE (অ্যাপ খোলা অবস্থার রিংটোন) একসাথে ঠিক করুন।
 const PRO_ALERT_CHANNEL = 'sf_pro_orders_v2';
 const PRO_ALERT_TEXT_RE = /(নতুন অর্ডার এসেছে|নতুন (?:ডেলিভারি|রাইড) রিকোয়েস্ট|নতুন অফলাইন অর্ডার|নতুন সিরিয়াল রিকোয়েস্ট|নতুন বুকিং রিকোয়েস্ট|আপনার অফার দিন|আপনার প্রস্তাব নিশ্চিত করেছে)/;
+// Admin অ্যাপে "সাথে সাথে কাজ দরকার" এমন নোটিফিকেশন -> sf_admin_alert_v1 (শব্দ admin_alert.mp3); বাকি আগের মতো।
+// ⚠️ src/lib/adminAlert.js-এর ADMIN_ALERT_TEXT_RE (কনসোল খোলা অবস্থার শব্দ)-এর সাথে হুবহু এক রাখুন।
+const ADMIN_ALERT_CHANNEL = 'sf_admin_alert_v1';
+const ADMIN_ALERT_TEXT_RE = /(নতুন ডেলিভারি রিকোয়েস্ট #|ডিসপিউট খোলা হয়েছে|নতুন ডিসপিউট রিপোর্ট|Messenger: .*কথা বলা দরকার|Messenger থেকে নতুন অর্ডার|অগ্রিম পেমেন্ট, যাচাই বাকি|অগ্রিম "মেলেনি"|বদলে ৳\S* চেয়েছেন|ছাড়তে চান|💬 অর্ডার #(?:SFD|FB)-)/;
 const PRO_CHANNEL_BY_CATEGORY = {
   message: 'sf_pro_message_v1',
 };
@@ -89,10 +93,10 @@ const PRIORITY_CONFIG = {
 };
 const BRAND_COLOR = '#FF6B35';
 
-function buildAndroidConfig({ category, priority, related_entity_id, isPro = false, alertText = '' }) {
+function buildAndroidConfig({ category, priority, related_entity_id, isPro = false, isAdmin = false, alertText = '' }) {
   const cfg = PRIORITY_CONFIG[priority] || PRIORITY_CONFIG.normal;
   const notification = {
-    channelId: isPro
+    channelId: (isAdmin && ADMIN_ALERT_TEXT_RE.test(alertText)) ? ADMIN_ALERT_CHANNEL : isPro
       ? ((priority === 'urgent' || PRO_ALERT_TEXT_RE.test(alertText)) ? PRO_ALERT_CHANNEL : (PRO_CHANNEL_BY_CATEGORY[category] || PRO_DEFAULT_CHANNEL))
       : (CHANNEL_BY_CATEGORY[category] || DEFAULT_CHANNEL),
     color: BRAND_COLOR,
@@ -311,7 +315,7 @@ export async function POST({ request }) {
                 related_entity_id: related_entity_id ? String(related_entity_id) : '',
                 action_url: action_url || '',
               },
-              android: buildAndroidConfig({ category, priority, related_entity_id, isPro: sub.app_id === 'pro', alertText: (title || '') + ' ' + (body || '') }),
+              android: buildAndroidConfig({ category, priority, related_entity_id, isPro: sub.app_id === 'pro', isAdmin: sub.app_id === 'admin', alertText: (title || '') + ' ' + (body || '') }),
             });
             sentCount++;
           } catch (err) {

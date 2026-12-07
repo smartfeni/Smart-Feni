@@ -11,6 +11,7 @@
 // ============================================================
 import { supabase } from './supabase.js';
 import { loadAccess, adminAreaOfPath } from './adminGuard.js';
+import { isAdminAlertNotif, playAdminAlert, primeAdminAlert } from './adminAlert.js';
 
 const BN = '০১২৩৪৫৬৭৮৯';
 export const bn = (v) => String(v).replace(/\d/g, (d) => BN[d]);
@@ -118,6 +119,29 @@ export async function initConsole() {
   markNotifFromUrl().finally(refreshInboxBadge);
   focusFromUrl();
   setInterval(() => { if (document.visibilityState === 'visible') refreshInboxBadge(); }, 60000);
+  subscribeAdminAlerts(profile.id);
+}
+
+// নতুন অ্যাডমিন নোটিফিকেশন এলে সাথে সাথে বেলের ব্যাজ, আর জরুরি হলে শব্দ + ব্যানার (adminAlert.js)।
+// realtime না চললে উপরের ৬০ সেকেন্ডের রিফ্রেশ তো আছেই।
+function subscribeAdminAlerts(userId) {
+  if (!userId) return;
+  try {
+    primeAdminAlert();
+    supabase
+      .channel('console_inbox_' + userId + '_' + Math.random().toString(36).slice(2, 8))
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'user_notifications', filter: 'user_id=eq.' + userId },
+        (payload) => {
+          const row = payload && payload.new;
+          if (!row || !/^\/(admin|console)(?:[/?#]|$)/.test(String(row.action_url || ''))) return;
+          refreshInboxBadge();
+          if (isAdminAlertNotif(row)) playAdminAlert(row);
+        }
+      )
+      .subscribe();
+  } catch (_) { /* উপেক্ষা */ }
 }
 
 // করণীয় তালিকা থেকে আসা ?focus=<id>: তালিকা লোড হলে [data-focus-id="<id>"] কার্ডে স্ক্রল করে কিছুক্ষণ হাইলাইট।
