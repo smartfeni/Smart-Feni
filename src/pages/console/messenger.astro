@@ -5,7 +5,10 @@
 // কথোপকথন খুললে মেসেজ (messenger_messages), নিচে উত্তর লেখার ঘর আর বট চালু/বন্ধ/শেষ বাটন।
 // পড়া: manual_orders.view (RLS)। উত্তর/অবস্থা বদল: /api/messenger/reply (manual_orders.manage)।
 // বট বন্ধ থাকলে (site_settings.messenger_bot_enabled) এখানে উপরে জানানো হয়।
-// URL: ?tab=human|all&open=<conversation id>
+// ট্যাব "বটের জ্ঞান": bot_faq-এ প্রশ্নোত্তর যোগ/এডিট/বন্ধ (RLS: পড়া view, লেখা manual_orders.manage)।
+//   বট (lib/messengerBrain.ts) এগুলো থেকে উত্তর দেয়, ১০ মিনিটের ক্যাশ। প্রতিনিধির উত্তরের নিচে "বটকে শেখান"
+//   চাপলে কাস্টমারের আগের প্রশ্ন + সেই উত্তর দিয়ে ফর্ম খোলে।
+// URL: ?tab=human|all|kb&open=<conversation id>
 // ============================================================
 export const prerender = false;
 import ConsoleShell from '../../components/console/ConsoleShell.astro';
@@ -23,6 +26,22 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       <div class="ms-tabs" id="msTabs" role="tablist" aria-label="Messenger"></div>
       <div id="msSearch"></div>
       <div class="ms-list" id="msList"></div>
+      <div class="ms-kb" id="msKb" hidden>
+        <p class="ms-kb-note">বট এই প্রশ্নোত্তর দেখে কাস্টমারকে উত্তর দেয়। যা এখানে বা সাইটের তথ্যে নেই, সে প্রশ্ন বট আপনার কাছে পাঠায়। বদল ১০ মিনিটের মধ্যে বটে পৌঁছায়।</p>
+        <button type="button" class="ms-btn pri" id="kbAdd">➕ নতুন প্রশ্নোত্তর</button>
+        <form class="ms-kb-form" id="kbForm" hidden novalidate>
+          <b id="kbTitle">নতুন প্রশ্নোত্তর</b>
+          <label class="form-label" for="kbQ">কাস্টমারের প্রশ্ন<span class="required-mark">*</span></label>
+          <textarea id="kbQ" required minlength="2" maxlength="500" rows="2" placeholder="যেমন: আপনারা কি সোনাগাজীতে ডেলিভারি দেন?"></textarea>
+          <label class="form-label" for="kbA">বটের উত্তর<span class="required-mark">*</span></label>
+          <textarea id="kbA" required minlength="2" maxlength="1500" rows="4" placeholder="ছোট ও পরিষ্কার উত্তর লিখুন"></textarea>
+          <div class="ms-act">
+            <button type="submit" class="ms-btn pri" id="kbSave">সেভ করুন</button>
+            <button type="button" class="ms-btn" id="kbCancel">বাতিল</button>
+          </div>
+        </form>
+        <div class="ms-list" id="kbList"></div>
+      </div>
     </div>
   </div>
 </ConsoleShell>
@@ -32,7 +51,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   .ms-main { display: flex; flex-direction: column; gap: 10px; }
   .ms-off { background: #FFF4E0; color: #8A4B00; border: 1px solid #F5D9A8; border-radius: 14px; padding: 10px 14px; font-size: 13.5px; }
   .ms-deny { font-weight: 600; color: #1B2A4A; }
-  .ms-tabs { display: grid; grid-template-columns: 1fr 1fr; background: #EFEBE5; border-radius: 14px; padding: 4px; gap: 4px; }
+  .ms-tabs { display: grid; grid-template-columns: repeat(3, 1fr); background: #EFEBE5; border-radius: 14px; padding: 4px; gap: 4px; }
   .ms-tabs button { height: 42px; border: 0; border-radius: 11px; background: transparent; font: inherit; font-size: 14px; font-weight: 600; color: #3D4A60; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
   .ms-tabs button[aria-selected="true"] { background: #fff; color: #1B2A4A; box-shadow: 0 1px 2px rgba(27,42,74,.12); }
   .ms-tabs i { font-style: normal; font-size: 12px; min-width: 20px; height: 20px; line-height: 20px; border-radius: 999px; background: #C2410C; color: #fff; padding: 0 6px; box-sizing: border-box; }
@@ -69,6 +88,18 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   .ms-btn.pri { background: #FF6B35; border-color: #FF6B35; color: #fff; }
   .ms-btn:disabled { opacity: .55; }
   .ms-act { display: flex; gap: 8px; flex-wrap: wrap; }
+  .ms-teach { align-self: flex-end; border: 0; background: none; color: #C2410C; font: inherit; font-size: 12.5px; font-weight: 700; padding: 2px 4px 6px; cursor: pointer; }
+  .ms-kb { display: flex; flex-direction: column; gap: 10px; }
+  .ms-kb > .ms-btn { align-self: flex-start; }
+  .ms-kb-note { margin: 0; font-size: 13px; color: #3D4A60; background: #fff; border: 1px solid #E7E2DA; border-radius: 14px; padding: 10px 14px; }
+  .ms-kb-form { display: flex; flex-direction: column; gap: 6px; background: #fff; border: 1.5px solid #FFD2BF; border-radius: 16px; padding: 14px; }
+  .ms-kb-form textarea { width: 100%; box-sizing: border-box; border: 1px solid #E7E2DA; border-radius: 12px; padding: 10px 12px; font: inherit; font-size: 15px; color: #1B2A4A; resize: vertical; }
+  .ms-kb-form .ms-act { margin-top: 6px; }
+  .ms-faq { background: #fff; border: 1px solid #E7E2DA; border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+  .ms-faq.off { opacity: .6; }
+  .ms-faq b { font-size: 14.5px; color: #1B2A4A; display: flex; gap: 6px; align-items: flex-start; flex-wrap: wrap; }
+  .ms-faq p { margin: 0; font-size: 14px; color: #3D4A60; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .ms-faq .ms-act .ms-btn { height: 38px; font-size: 13px; }
   .ms-empty { padding: 26px 16px; text-align: center; background: #fff; border: 1px solid #E7E2DA; border-radius: 16px; color: #5F6B7E; }
 </style>
 
@@ -81,7 +112,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   const toast = (t, type = 'success') => window.showToast?.(t, type);
   const STATUS = { bot: 'বট চালাচ্ছে', human: 'মানুষ লাগবে', done: 'অর্ডার হয়েছে' };
   const params = new URLSearchParams(location.search);
-  const st = { tab: params.get('tab') === 'all' ? 'all' : 'human', open: params.get('open') || null };
+  const st = { tab: ['all', 'kb'].includes(params.get('tab')) ? params.get('tab') : 'human', open: params.get('open') || null };
   if (st.open && !params.get('tab')) st.tab = 'all';
   let canManage = false;
   let convs = [];
@@ -96,6 +127,8 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   }
   let q = '';
   let shownN = 40;
+  let faqs = null;
+  let faqEditing = null;
 
   function el(tag, cls, text) {
     const n = document.createElement(tag);
@@ -132,7 +165,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   function renderTabs() {
     const box = $('msTabs');
     box.textContent = '';
-    [['human', 'মানুষ লাগবে'], ['all', 'সব']].forEach(([k, name]) => {
+    [['human', 'মানুষ লাগবে'], ['all', 'সব'], ['kb', 'বটের জ্ঞান']].forEach(([k, name]) => {
       const b = el('button');
       b.type = 'button';
       b.setAttribute('role', 'tab');
@@ -154,10 +187,23 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     if (error) { box.appendChild(el('div', 'cs-muted', 'মেসেজ লোড করা যায়নি।')); return; }
     const rows = (data || []).reverse();
     if (!rows.length) box.appendChild(el('div', 'cs-muted', 'কোনো মেসেজ নেই।'));
-    rows.forEach((m) => {
+    rows.forEach((m, i) => {
       const d = el('div', 'ms-msg ' + m.direction, m.text || '');
       d.appendChild(el('small', null, (m.direction === 'in' ? 'কাস্টমার' : m.direction === 'out' ? 'বট' : 'প্রতিনিধি') + ' · ' + dayLabel(m.created_at) + ', ' + timeLabel(m.created_at)));
       box.appendChild(d);
+      // প্রতিনিধির উত্তর → বটকে শেখান (কাস্টমারের ঠিক আগের মেসেজগুলো প্রশ্ন হিসেবে)
+      if (canManage && m.direction === 'admin' && m.text && !/^\[/.test(m.text)) {
+        const qs = [];
+        for (let j = i - 1; j >= 0 && rows[j].direction !== 'admin'; j--) {
+          if (rows[j].direction === 'out') { if (qs.length) break; continue; } // মাঝের বটের মেসেজ (যেমন handoff) বাদ
+          if (rows[j].text && !/^\[/.test(rows[j].text)) qs.unshift(rows[j].text);
+        }
+        if (!qs.length) return;
+        const t = el('button', 'ms-teach', '🎓 বটকে শেখান');
+        t.type = 'button';
+        t.addEventListener('click', () => openFaqForm(null, { question: qs.join('\n').slice(0, 500), answer: m.text.slice(0, 1500) }));
+        box.appendChild(t);
+      }
     });
     box.scrollTop = box.scrollHeight;
   }
@@ -259,6 +305,10 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
 
   function render() {
     renderTabs();
+    const kb = st.tab === 'kb';
+    $('msKb').hidden = !kb;
+    $('msList').hidden = kb;
+    if (kb) { renderKb(); return; }
     const box = $('msList');
     box.textContent = '';
     let list = st.tab === 'human' ? convs.filter((c) => c.status === 'human' || c.id === st.open) : convs;
@@ -273,6 +323,90 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     }
     list.slice(0, shownN).forEach((c) => box.appendChild(card(c)));
     if (list.length > shownN) box.appendChild(moreButton('আরো দেখুন (' + bn(list.length - shownN) + ')', () => { shownN += 40; render(); }));
+  }
+
+  // ---------- বটের জ্ঞান (bot_faq) ----------
+  async function loadKb() {
+    const { data, error } = await supabase.from('bot_faq').select('id, question, answer, is_active, updated_at').order('updated_at', { ascending: false }).limit(500);
+    faqs = error ? [] : data || [];
+    if (error) toast('প্রশ্নোত্তর লোড করা যায়নি', 'error');
+    if (st.tab === 'kb') renderKb();
+  }
+
+  function renderKb() {
+    $('kbAdd').hidden = !canManage || !$('kbForm').hidden;
+    const box = $('kbList');
+    box.textContent = '';
+    if (faqs === null) { box.appendChild(el('div', 'cs-muted', 'লোড হচ্ছে…')); loadKb(); return; }
+    const list = faqs.filter((f) => matchesQ(q, [f.question, f.answer]));
+    if (!list.length) { box.appendChild(q ? noMatch() : el('div', 'ms-empty', 'এখনো কোনো প্রশ্নোত্তর নেই। প্রতিনিধির উত্তরের নিচে "বটকে শেখান" চাপলেও এখানে যোগ হয়।')); return; }
+    list.forEach((f) => {
+      const c = el('section', 'ms-faq' + (f.is_active ? '' : ' off'));
+      const h = el('b', null, f.question);
+      h.appendChild(el('span', 'ms-badge ' + (f.is_active ? 'done' : 'pause'), f.is_active ? 'চালু' : 'বন্ধ'));
+      c.append(h, el('p', null, f.answer));
+      if (canManage) {
+        const act = el('div', 'ms-act');
+        const ed = el('button', 'ms-btn', '✏️ এডিট');
+        ed.type = 'button';
+        ed.addEventListener('click', () => openFaqForm(f));
+        const tg = el('button', 'ms-btn', f.is_active ? 'বন্ধ করুন' : 'চালু করুন');
+        tg.type = 'button';
+        tg.addEventListener('click', async () => {
+          tg.disabled = true;
+          const { error } = await supabase.from('bot_faq').update({ is_active: !f.is_active, updated_at: new Date().toISOString() }).eq('id', f.id);
+          tg.disabled = false;
+          if (error) { toast('হয়নি, আবার চেষ্টা করুন', 'error'); return; }
+          toast(f.is_active ? 'বন্ধ করা হয়েছে' : 'চালু করা হয়েছে');
+          loadKb();
+        });
+        act.append(ed, tg);
+        c.appendChild(act);
+      }
+      box.appendChild(c);
+    });
+  }
+
+  function openFaqForm(row, draft) {
+    if (!canManage) return;
+    faqEditing = row || null;
+    const v = row || draft || {};
+    $('kbTitle').textContent = row ? 'প্রশ্নোত্তর এডিট' : draft ? 'বটকে শেখান' : 'নতুন প্রশ্নোত্তর';
+    $('kbQ').value = v.question || '';
+    $('kbA').value = v.answer || '';
+    $('kbForm').hidden = false;
+    if (st.tab !== 'kb') { st.tab = 'kb'; syncUrl(); render(); } else renderKb();
+    $('kbForm').scrollIntoView({ block: 'start', behavior: 'smooth' });
+    $(row || !draft ? 'kbQ' : 'kbA').focus({ preventScroll: true });
+  }
+
+  function closeFaqForm() {
+    faqEditing = null;
+    $('kbForm').hidden = true;
+    $('kbForm').querySelectorAll('.field-invalid').forEach((x) => x.classList.remove('field-invalid'));
+    $('kbForm').querySelectorAll('.field-error-msg').forEach((x) => x.classList.remove('show'));
+    renderKb();
+  }
+
+  async function saveFaq(e) {
+    e.preventDefault();
+    if (window.SFValidateForm && !window.SFValidateForm($('kbForm'))) { toast('প্রশ্ন আর উত্তর দুটোই লিখুন (অন্তত ২ অক্ষর)', 'error'); return; }
+    const question = $('kbQ').value.trim();
+    const answer = $('kbA').value.trim();
+    if (question.length < 2 || answer.length < 2) { toast('প্রশ্ন আর উত্তর দুটোই লিখুন (অন্তত ২ অক্ষর)', 'error'); return; }
+    $('kbSave').disabled = true;
+    let error;
+    if (faqEditing) {
+      ({ error } = await supabase.from('bot_faq').update({ question, answer, updated_at: new Date().toISOString() }).eq('id', faqEditing.id));
+    } else {
+      const { data: u } = await supabase.auth.getUser();
+      ({ error } = await supabase.from('bot_faq').insert({ question, answer, created_by: u?.user?.id || null }));
+    }
+    $('kbSave').disabled = false;
+    if (error) { toast('সেভ হয়নি, আবার চেষ্টা করুন', 'error'); return; }
+    toast('সেভ হয়েছে, ১০ মিনিটের মধ্যে বট জেনে যাবে');
+    closeFaqForm();
+    loadKb();
   }
 
   async function load() {
@@ -304,8 +438,11 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     if (!canOpenAdminPath('/admin/manual-orders', data)) { $('msDeny').hidden = false; return; }
     canManage = !!(data.isSuper || !data.access.isStaff || data.access.can('manual_orders.manage'));
     $('msMain').hidden = false;
-    $('msSearch').appendChild(searchBox('নাম, ফোন, ঠিকানা বা অর্ডার নম্বর', (v) => { q = v; shownN = 40; render(); }).el);
+    $('msSearch').appendChild(searchBox('নাম, ফোন, ঠিকানা, অর্ডার নম্বর বা প্রশ্ন', (v) => { q = v; shownN = 40; render(); }).el);
+    $('kbAdd').addEventListener('click', () => openFaqForm(null));
+    $('kbCancel').addEventListener('click', closeFaqForm);
+    $('kbForm').addEventListener('submit', saveFaq);
     load();
-    setInterval(() => { if (document.visibilityState === 'visible' && !document.activeElement?.closest?.('.ms-reply')) load(); }, 30000);
+    setInterval(() => { if (document.visibilityState === 'visible' && st.tab !== 'kb' && !document.activeElement?.closest?.('.ms-reply')) load(); }, 30000);
   });
 </script>
