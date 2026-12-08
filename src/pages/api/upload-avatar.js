@@ -16,6 +16,8 @@
 import { createClient } from '@supabase/supabase-js';
 import { reportServerError } from '../../lib/serverErrorReporter.js';
 import { r2Configured, r2Put, r2PublicUrl } from '../../lib/r2.js';
+// আসল বাইট দেখে ছবি যাচাই + সাইজ সীমা (upload-image.js-এর একই নিয়ম)
+import { MAX_UPLOAD_BYTES, sniffImageType } from '../../lib/uploadGuard.js';
 
 export const prerender = false;
 
@@ -67,15 +69,24 @@ export async function POST({ request }) {
       return json({ error: 'ফাইল পাওয়া যায়নি' }, 400);
     }
 
-    const fileExt = (file.name || 'jpg').split('.').pop();
-    const filePath = `avatars/${userId}-${Date.now()}.${fileExt}`;
+    if (typeof file.size === 'number' && file.size > MAX_UPLOAD_BYTES) {
+      return json({ error: 'ছবি ৪MB-এর বেশি, ছোট করে দিন' }, 413);
+    }
     const arrayBuffer = await file.arrayBuffer();
+    if (arrayBuffer.byteLength > MAX_UPLOAD_BYTES) {
+      return json({ error: 'ছবি ৪MB-এর বেশি, ছোট করে দিন' }, 413);
+    }
+    // ফাইলের নাম/টাইপ নয়, আসল বাইট দেখে: jpeg/png/webp/gif ছাড়া কিছু নয়; এক্সটেনশনও সেখান থেকে
+    const sniffed = sniffImageType(new Uint8Array(arrayBuffer, 0, Math.min(16, arrayBuffer.byteLength)));
+    if (!sniffed) {
+      return json({ error: 'শুধু JPG, PNG, WEBP বা GIF ছবি আপলোড করা যায়' }, 415);
+    }
+    const filePath = `avatars/${userId}-${Date.now()}.${sniffed.ext}`;
 
     // R2 (Cloudflare): নতুন প্রোফাইল ছবি এখানে যায় (egress ফ্রি); ব্যর্থ হলে নিচে Supabase-এ ফলব্যাক
     if (r2Configured()) {
       try {
-        const ct = /^image\/(jpeg|png|webp|gif)$/.test(String(file.type || '')) ? file.type : 'image/jpeg';
-        const r2 = await r2Put(filePath, new Uint8Array(arrayBuffer), ct);
+        const r2 = await r2Put(filePath, new Uint8Array(arrayBuffer), sniffed.type);
         if (r2.ok || r2.dup) {
           return json({ url: r2PublicUrl(filePath) }, 200);
         }
@@ -89,7 +100,7 @@ export async function POST({ request }) {
       .from('listing-images')
       .upload(filePath, arrayBuffer, {
         upsert: true,
-        contentType: file.type || 'image/jpeg',
+        contentType: sniffed.type,
         // প্রতিটা আপলোডের পাথ ইউনিক (userId + timestamp), তাই ১ বছরের ক্যাশ নিরাপদ।
         // আগে ডিফল্ট ১ ঘণ্টা ছিল — ফলে অ্যাপ/ব্রাউজার ঘণ্টায় ঘণ্টায় ছবি আবার নামাতো।
         cacheControl: '31536000',
