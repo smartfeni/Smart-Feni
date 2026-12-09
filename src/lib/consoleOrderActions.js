@@ -80,7 +80,8 @@ function ensureSheet() {
 }
 
 // opts: { title, line, build(bodyEl), okText, danger, submit(bodyEl) → {error}|undefined }
-function openSheet(opts) {
+// লোকাল রাইড কনসোলও (consoleLocalRide.js) এই শিট ব্যবহার করে — স্টাইল .oa-* দুই পেজেই is:global
+export function openSheet(opts) {
   const s = ensureSheet();
   s.title.textContent = opts.title;
   s.line.textContent = opts.line || '';
@@ -99,7 +100,7 @@ function openSheet(opts) {
   if (first) setTimeout(() => first.focus(), 60);
 }
 
-function field(parent, label, input, required) {
+export function field(parent, label, input, required) {
   const id = 'oa-' + Math.random().toString(36).slice(2, 8);
   const wrap = el('div', 'oa-field');
   const l = el('label', null, label);
@@ -118,7 +119,7 @@ function field(parent, label, input, required) {
   return input;
 }
 
-function textArea(max, value = '') {
+export function textArea(max, value = '') {
   const t = el('textarea', 'oa-input');
   t.rows = 3;
   t.maxLength = max;

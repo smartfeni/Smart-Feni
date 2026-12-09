@@ -77,7 +77,7 @@ const PRO_ALERT_TEXT_RE = /(নতুন অর্ডার এসেছে|ন�
 // Admin অ্যাপে "সাথে সাথে কাজ দরকার" এমন নোটিফিকেশন -> sf_admin_alert_v1 (শব্দ admin_alert.mp3); বাকি আগের মতো।
 // ⚠️ src/lib/adminAlert.js-এর ADMIN_ALERT_TEXT_RE (কনসোল খোলা অবস্থার শব্দ)-এর সাথে হুবহু এক রাখুন।
 const ADMIN_ALERT_CHANNEL = 'sf_admin_alert_v1';
-const ADMIN_ALERT_TEXT_RE = /(নতুন ডেলিভারি রিকোয়েস্ট #|ডিসপিউট খোলা হয়েছে|নতুন ডিসপিউট রিপোর্ট|Messenger: .*কথা বলা দরকার|Messenger থেকে নতুন অর্ডার|অগ্রিম পেমেন্ট, যাচাই বাকি|অগ্রিম "মেলেনি"|বদলে ৳\S* চেয়েছেন|ছাড়তে চান|💬 অর্ডার #(?:SFD|FB)-)/;
+const ADMIN_ALERT_TEXT_RE = /(নতুন ডেলিভারি রিকোয়েস্ট #|ডিসপিউট খোলা হয়েছে|নতুন ডিসপিউট রিপোর্ট|Messenger: .*কথা বলা দরকার|Messenger থেকে নতুন অর্ডার|অগ্রিম পেমেন্ট, যাচাই বাকি|অগ্রিম "মেলেনি"|বদলে ৳\S* চেয়েছেন|ছাড়তে চান|💬 অর্ডার #(?:SFD|FB)-|কোনো ড্রাইভার পাননি|ট্রিপ ছেড়েছেন)/;
 const PRO_CHANNEL_BY_CATEGORY = {
   message: 'sf_pro_message_v1',
 };
