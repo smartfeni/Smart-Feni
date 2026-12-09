@@ -9,6 +9,7 @@
 //   রিকোয়েস্ট — ফিড (RPC local_ride_driver_feed): সব | এরিয়া ১ | ২ | ৩ সাব-ট্যাব, শুধু নিজের গাড়ির ধরন।
 //                "৳X-এ রাজি" (একসেপ্ট, প্রথম জন পায়) বা "অন্য দাম" (একবারই অফার, প্রত্যাহার যায়)।
 //   ট্রিপ     — কনফার্ম ট্রিপ (RPC local_ride_driver_trips): যাত্রীর নাম/ফোন, নেভিগেট, "ট্রিপ শেষ"।
+//               যাত্রা শুরুর আগে কারণ লিখে "ট্রিপ ছেড়ে দিন" (RPC local_ride_driver_release → রাইড আবার মার্কেটে)।
 //   এরিয়া    — union ধরনে সর্বোচ্চ ৩ ইউনিয়ন; upazila ধরনে (প্রাইভেট কার/মাইক্রো/পিকআপ) এক বা একাধিক উপজেলা, সীমা নেই;
 //               যখন খুশি বদল (RPC local_ride_driver_set_areas)।
 //   রিপোর্ট   — ট্রিপ কার্ডে "সমস্যা হয়েছে? রিপোর্ট করুন" (RPC local_ride_report_create)।
@@ -209,13 +210,17 @@ import Skeleton from '../../components/ui/Skeleton.astro';
       REASON_INVALID: 'কারণ ঠিক নেই, আবার বেছে নিন',
       UPAZILA_REQUIRED: 'কমপক্ষে ১টা উপজেলা বেছে নিন',
       UPAZILA_INVALID: 'উপজেলা ঠিক নেই',
+      ALREADY_STARTED: 'যাত্রা শুরু হয়ে গেছে, এখন আর ছাড়া যাবে না',
+      REASON_REQUIRED: 'কারণ লিখুন',
+      NOT_ALLOWED: 'এই ট্রিপ এখন আর আপনার নামে নেই',
+      FORBIDDEN: 'এই ট্রিপ আপনার নয়',
     };
     function errText(error) {
       const m = String((error && error.message) || '');
       const k = Object.keys(ERR).find((key) => m.includes(key));
       return k ? ERR[k] : 'কাজটা করা যায়নি, আবার চেষ্টা করুন';
     }
-    const EXPECTED = /NOT_REPORTABLE|REPORT_WINDOW_CLOSED|ALREADY_REPORTED|DAILY_LIMIT|REASON_INVALID|UPAZILA_|NOT_APPROVED|DRIVER_OFFLINE|REQUEST_NOT_|SELF_|VEHICLE_MISMATCH|AREA_|OFFER_EXISTS|PRICE_INVALID|CANNOT_COMPLETE|TOO_MANY_AREAS|AUTH_REQUIRED/;
+    const EXPECTED = /NOT_REPORTABLE|REPORT_WINDOW_CLOSED|ALREADY_REPORTED|DAILY_LIMIT|REASON_INVALID|UPAZILA_|NOT_APPROVED|DRIVER_OFFLINE|REQUEST_NOT_|SELF_|VEHICLE_MISMATCH|AREA_|OFFER_EXISTS|PRICE_INVALID|CANNOT_COMPLETE|TOO_MANY_AREAS|AUTH_REQUIRED|ALREADY_STARTED|REASON_REQUIRED|NOT_ALLOWED|FORBIDDEN/;
 
     async function act(btn, fn, okMsg, after) {
       if (busy) return;
@@ -409,6 +414,58 @@ import Skeleton from '../../components/ui/Skeleton.astro';
       });
     }
 
+    // যাত্রা শুরুর আগে ট্রিপ ছাড়া (বটম শিট) — কারণ (string) ফেরত দেয়, বাদ দিলে null
+    function askRelease() {
+      return new Promise((resolve) => {
+        const wrap = document.createElement('div');
+        wrap.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(27,42,74,.55);display:flex;align-items:flex-end;justify-content:center;';
+        const sheet = document.createElement('form');
+        sheet.noValidate = true;
+        sheet.style.cssText = 'background:#fff;width:100%;max-width:480px;max-height:90vh;overflow:auto;border-radius:20px 20px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px));box-shadow:0 -6px 24px rgba(0,0,0,.18);';
+        const title = el('div', null, 'ট্রিপ ছেড়ে দেবেন?');
+        title.style.cssText = 'font-size:16px;font-weight:700;color:#1B2A4A;margin-bottom:6px;';
+        const hint = el('p', null, 'রাইডটা আবার অন্য ড্রাইভারদের কাছে যাবে। যাত্রী ও অ্যাডমিন কারণসহ জানবেন। বারবার ছাড়লে অ্যাডমিন ব্যবস্থা নিতে পারেন।');
+        hint.style.cssText = 'margin:0 0 10px;font-size:13px;color:#64748b;line-height:1.5;';
+        const lb = el('label', null, 'কারণ');
+        lb.htmlFor = 'plReleaseWhy';
+        lb.style.cssText = 'display:block;font-size:14px;font-weight:700;color:#1B2A4A;margin-bottom:6px;';
+        lb.appendChild(el('span', 'required-mark', ' *'));
+        const chips = el('div');
+        chips.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;';
+        const ta = document.createElement('textarea');
+        ta.id = 'plReleaseWhy'; ta.required = true; ta.maxLength = 300; ta.rows = 2;
+        ta.placeholder = 'কেন যেতে পারছেন না';
+        ta.style.cssText = 'width:100%;box-sizing:border-box;border:1.5px solid #D5DCE8;border-radius:12px;padding:10px 12px;font-size:14.5px;font-family:inherit;color:#1B2A4A;resize:vertical;';
+        ['গাড়ি নষ্ট হয়েছে', 'যাত্রী ফোন ধরছেন না', 'পিকআপ অনেক দূরে', 'জরুরি কাজ পড়েছে'].forEach((t) => {
+          const c = el('button', null, t); c.type = 'button';
+          c.style.cssText = 'min-height:36px;padding:0 12px;border:1.5px solid #e2e8f0;border-radius:20px;background:#fff;color:#1B2A4A;font-size:13px;font-family:inherit;cursor:pointer;';
+          c.addEventListener('click', () => { ta.value = t; });
+          chips.appendChild(c);
+        });
+        const er = el('div', 'field-error-msg', 'কারণ লিখুন');
+        er.dataset.errorFor = 'plReleaseWhy';
+        const done = (val) => { wrap.remove(); resolve(val); };
+        const submit = el('button', null, 'ট্রিপ ছেড়ে দিন');
+        submit.type = 'submit';
+        submit.style.cssText = 'display:block;width:100%;padding:13px 14px;margin-top:10px;border:none;border-radius:12px;background:#B3261E;color:#fff;font-size:15px;font-weight:600;font-family:inherit;cursor:pointer;';
+        const cancel = el('button', null, 'না, ট্রিপ রাখুন');
+        cancel.type = 'button';
+        cancel.style.cssText = 'display:block;width:100%;padding:12px 14px;margin-top:4px;border:none;background:transparent;color:#6C7A93;font-size:14.5px;font-weight:700;font-family:inherit;cursor:pointer;';
+        cancel.addEventListener('click', () => done(null));
+        sheet.addEventListener('submit', (ev) => {
+          ev.preventDefault();
+          if (window.SFValidateForm && !window.SFValidateForm(sheet)) return;
+          const why = ta.value.trim();
+          if (why.length < 3) { if (window.showToast) window.showToast('কারণ একটু বিস্তারিত লিখুন', 'warning'); return; }
+          done(why);
+        });
+        sheet.append(title, hint, lb, chips, ta, er, submit, cancel);
+        wrap.appendChild(sheet);
+        wrap.addEventListener('click', (ev) => { if (ev.target === wrap) done(null); });
+        document.body.appendChild(wrap);
+      });
+    }
+
     // ===== ট্রিপ =====
     function tripCard(t) {
       const done = t.status === 'completed';
@@ -471,6 +528,18 @@ import Skeleton from '../../components/ui/Skeleton.astro';
           acts.appendChild(fin);
         }
         card.appendChild(acts);
+        // যাত্রা শুরুর আগে ট্রিপ ছাড়া → রাইড নিজে থেকে মার্কেটে ফেরত (local_ride_driver_release)
+        if (!t.started_at) {
+          const rl = el('button', 'pl-btn pl-line', 'যেতে পারছি না? ট্রিপ ছেড়ে দিন');
+          rl.type = 'button';
+          rl.style.cssText = 'width:100%;margin-top:10px;';
+          rl.addEventListener('click', async () => {
+            const why = await askRelease();
+            if (!why) return;
+            act(rl, () => supabase.rpc('local_ride_driver_release', { p_request_id: t.id, p_reason: why }), 'ট্রিপ ছেড়ে দেওয়া হয়েছে, রাইড আবার অন্যদের কাছে গেছে');
+          });
+          card.appendChild(rl);
+        }
       }
       // রিপোর্ট: কনফার্ম ট্রিপে, বা সম্পন্ন হওয়ার ২৪ ঘণ্টার মধ্যে
       const cMs = t.completed_at ? new Date(t.completed_at).getTime() : 0;

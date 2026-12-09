@@ -3,9 +3,10 @@
 // পেজ: /ride/trip?id=<request> — লোকাল রাইডের লাইভ স্ক্রিন (ধাপ ২, নভে ২০২৬; ডিজাইন: ক্যানভাস "অফার আসছে")
 // অবস্থা অনুযায়ী নিচের শিট বদলায় (৫ সেকেন্ড পর পর RPC local_ride_trip; পেজে ফিরলে সাথে সাথে):
 //   open      → খোঁজা হচ্ছে: রাডার, বাকি সময়, অফার কার্ড (রেটিং/ট্রিপ সংখ্যা), গ্রহণ/বাদ,
-//               "ভাড়া +১০ বাড়ান" (local_ride_raise_fare), "রাইড বাতিল" (local_ride_cancel)
+//               "ভাড়া +১০ বাড়ান" (local_ride_raise_fare), "রাইড বাতিল" (local_ride_cancel_with_reason)
 //   confirmed → ড্রাইভার কার্ড, কল/হোয়াটসঅ্যাপ, ট্রিপ শেয়ার, ধাপ (কনফার্ম → পৌঁছেছেন → যাত্রা চলছে → শেষ)।
-//               কনফার্মের পর বাতিল নেই (SF); সমস্যা হলে রিপোর্ট (local_ride_report_create)
+//               যাত্রা শুরুর আগে কারণ লিখে বাতিল (local_ride_cancel_with_reason; চালক ও অ্যাডমিন জানেন);
+//               সমস্যা হলে রিপোর্ট (local_ride_report_create)
 //   completed → ভাড়া, ১–৫ স্টার রেটিং + মন্তব্য (local_ride_rate, ৭ দিনের মধ্যে একবার), রিপোর্ট (২৪ ঘণ্টা)
 //   expired/cancelled → আবার রিকোয়েস্টের বোতাম
 // "বাদ" শুধু এই ফোনে লুকায় (সার্ভারে কিছু হয় না)। ইউজার/ডিবির লেখা সব textContent।
@@ -145,7 +146,9 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
       REQUEST_NOT_AVAILABLE: 'রিকোয়েস্টটা আর চালু নেই',
       OFFER_NOT_ACTIVE: 'অফারটা আর নেই, চালক তুলে নিয়েছেন',
       DRIVER_NOT_AVAILABLE: 'এই চালক এখন পাওয়া যাচ্ছে না',
-      CANNOT_CANCEL: 'চালক কনফার্ম করে ফেলেছেন, এখন আর বাতিল করা যাবে না',
+      CANNOT_CANCEL: 'এই রাইড এখন আর বাতিল করা যাবে না',
+      ALREADY_STARTED: 'যাত্রা শুরু হয়ে গেছে, এখন আর বাতিল করা যাবে না',
+      REASON_REQUIRED: 'বাতিলের কারণ লিখুন',
       ALREADY_RATED: 'আগেই রেটিং দিয়েছেন',
       RATING_WINDOW_CLOSED: 'রেটিং দেওয়ার সময় শেষ',
       ALREADY_REPORTED: 'এই রাইডে আপনার একটা রিপোর্ট আগেই আছে',
@@ -359,6 +362,11 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
       b2.appendChild(share);
       b2.appendChild(reportButton());
       body.appendChild(b2);
+      if (!trip.started_at) {
+        const cx = mk('button', 'rt-btn muted', 'রাইড বাতিল'); cx.type = 'button';
+        cx.addEventListener('click', () => cancelConfirmed(cx));
+        body.appendChild(cx);
+      }
     }
 
     function renderCompleted(body) {
@@ -457,7 +465,7 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
       });
     }
     async function acceptOffer(o, btn) {
-      const ok = await confirmBox('অফার গ্রহণ করবেন?', (o.driver_name || 'চালক') + ' · ' + tk(o.price) + '। গ্রহণের পর আর বাতিল করা যাবে না।', 'গ্রহণ করুন', 'green');
+      const ok = await confirmBox('অফার গ্রহণ করবেন?', (o.driver_name || 'চালক') + ' · ' + tk(o.price) + '। গ্রহণের পর বাতিল করতে হলে কারণ লিখতে হবে, চালককে জানানো হবে।', 'গ্রহণ করুন', 'green');
       if (!ok) return;
       act(btn, () => supabase.rpc('local_ride_customer_accept_offer', { p_offer_id: o.id }), 'রাইড কনফার্ম হয়েছে ✓');
     }
@@ -465,7 +473,37 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
     async function cancelRide(btn) {
       const ok = await confirmBox('রাইড বাতিল করবেন?', 'বাতিল করলে চালকদের কাছে আর দেখাবে না।', 'বাতিল করুন', 'navy');
       if (!ok) return;
-      act(btn, () => supabase.rpc('local_ride_cancel', { p_request_id: id }), 'রাইড বাতিল হয়েছে');
+      act(btn, () => supabase.rpc('local_ride_cancel_with_reason', { p_request_id: id, p_reason: null }), 'রাইড বাতিল হয়েছে');
+    }
+    // কনফার্মের পর (যাত্রা শুরুর আগে) বাতিল: কারণ বাধ্যতামূলক, চালক কারণসহ নোটিফিকেশন পান
+    function cancelConfirmed(btn) {
+      $('rtModalT').textContent = 'রাইড বাতিল করবেন?';
+      const b = $('rtModalBody'); b.textContent = '';
+      b.appendChild(mk('p', 'rt-note', 'চালক আপনার কাছে আসছেন। বাতিল করলে চালক কারণসহ জানবেন। বারবার বাতিল করলে অ্যাডমিন দেখবেন।'));
+      const f = mk('form'); f.noValidate = true;
+      f.style.cssText = 'display:flex;flex-direction:column;gap:6px;';
+      const lb = mk('label', null, 'বাতিলের কারণ'); lb.htmlFor = 'rtCancelWhy';
+      lb.style.cssText = 'font-size:14px;font-weight:700;color:#1B2A4A;';
+      lb.appendChild(mk('span', 'required-mark', ' *'));
+      const ta = mk('textarea', 'rt-ta'); ta.id = 'rtCancelWhy'; ta.rows = 2; ta.maxLength = 300; ta.required = true;
+      ta.placeholder = 'যেমন: পরিকল্পনা বদলেছে';
+      const er = mk('div', 'field-error-msg', 'কারণ লিখুন'); er.dataset.errorFor = 'rtCancelWhy';
+      f.append(lb, ta, er);
+      b.appendChild(f);
+      const row = mk('div', 'rt-2');
+      const no = mk('button', 'rt-btn muted', 'না'); no.type = 'button';
+      const ok = mk('button', 'rt-btn navy', 'বাতিল করুন'); ok.type = 'button';
+      no.addEventListener('click', () => { $('rtModal').hidden = true; });
+      ok.addEventListener('click', async () => {
+        if (window.SFValidateForm && !window.SFValidateForm(f)) return;
+        const why = ta.value.trim();
+        if (why.length < 3) { toast('কারণ একটু বিস্তারিত লিখুন', 'warning'); return; }
+        const done = await act(ok, () => supabase.rpc('local_ride_cancel_with_reason', { p_request_id: id, p_reason: why }), 'রাইড বাতিল হয়েছে');
+        if (done) $('rtModal').hidden = true;
+      });
+      row.append(no, ok); b.appendChild(row);
+      $('rtModal').hidden = false;
+      setTimeout(() => ta.focus(), 60);
     }
     function rate(btn) {
       if (!pickedStars) { toast('স্টার বেছে নিন', 'warning'); return; }
