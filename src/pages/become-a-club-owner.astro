@@ -79,6 +79,22 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
         <input type="tel" inputmode="tel" autocomplete="tel" class="form-input" id="phoneInput" placeholder="01xxxxxxxxx" required />
         <div class="field-error-msg" data-error-for="phoneInput"><i class="fas fa-circle-exclamation"></i><span>ফোন নম্বর লিখুন</span></div>
 
+        <label class="form-label">ক্লাবের লোগো ও কভার ছবি<span class="required-mark">*</span></label>
+        <p class="img-hint">এপ্রুভ হলেই এগুলো দিয়ে ক্লাব পেজ সবার জন্য চালু হয়ে যাবে।</p>
+        <div class="img-pick-row">
+          <button type="button" class="img-pick logo-pick" id="logoPick" aria-label="লোগো বাছুন">
+            <img id="logoPreview" alt="" hidden />
+            <span class="img-pick-empty"><i class="fas fa-shield-halved"></i><b>লোগো</b><small>চারকোনা ছবি</small></span>
+          </button>
+          <button type="button" class="img-pick cover-pick" id="coverPick" aria-label="কভার ছবি বাছুন">
+            <img id="coverPreview" alt="" hidden />
+            <span class="img-pick-empty"><i class="fas fa-image"></i><b>কভার ছবি</b><small>চওড়া ছবি (যেমন ক্লাবের গ্রুপ ছবি)</small></span>
+          </button>
+        </div>
+        <input type="file" id="logoFile" accept="image/*" hidden />
+        <input type="file" id="coverFile" accept="image/*" hidden />
+        <div class="field-error-msg" id="imgError" style="display:none"><i class="fas fa-circle-exclamation"></i><span>লোগো ও কভার ছবি দুটোই দিন</span></div>
+
         <label class="form-label">ক্লাব সম্পর্কে সংক্ষেপে বলুন (ঐচ্ছিক)</label>
         <textarea class="form-textarea" id="messageInput" placeholder="যেমন: কবে প্রতিষ্ঠিত, কী কাজ করে, সদস্য সংখ্যা" rows="3"></textarea>
 
@@ -116,10 +132,23 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     .form-input:focus, .form-textarea:focus { outline: none; border-color: #FF6B35; background: #fff; }
     .submit-btn { width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; background: #FF6B35; color: #fff; border: none; padding: 14px; border-radius: 14px; font-weight: 700; font-size: 0.92rem; cursor: pointer; margin-top: 22px; }
     .submit-btn:disabled { opacity: 0.65; cursor: not-allowed; }
+    .img-hint { font-size: 0.78rem; color: #5A6E85; margin: -2px 0 8px; }
+    .img-pick-row { display: grid; grid-template-columns: 110px 1fr; gap: 12px; }
+    .img-pick { position: relative; height: 110px; border-radius: 16px; border: 2px dashed #CBD3E1; background: #FBFCFE; overflow: hidden; cursor: pointer; padding: 0; font-family: inherit; }
+    .img-pick.has-img { border-style: solid; border-color: #2E9B3A; }
+    .img-pick.err { border-color: #D14343; }
+    .img-pick img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .img-pick-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: #5A6E85; padding: 6px; text-align: center; }
+    .img-pick-empty i { font-size: 1.3rem; color: #FF6B35; margin-bottom: 2px; }
+    .img-pick-empty b { font-size: 0.82rem; color: #1B2A4A; }
+    .img-pick-empty small { font-size: 0.7rem; line-height: 1.3; }
+    .img-pick.has-img .img-pick-empty { display: none; }
   </style>
 
   <script>
     import { supabase } from '../lib/supabase.js';
+    import { compressImage } from '../lib/imageCompress.js';
+    import { uploadWithRetry } from '../lib/uploadWithRetry.js';
 
     const loadingState = document.getElementById('loadingState');
     const loginRequired = document.getElementById('loginRequired');
@@ -139,6 +168,57 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     const messageInput = document.getElementById('messageInput');
     const submitBtn = document.getElementById('submitBtn');
     const submitBtnText = document.getElementById('submitBtnText');
+    const imgError = document.getElementById('imgError');
+
+    // লোগো/কভার: বাছাই করলে প্রিভিউ, জমার সময় কমপ্রেস করে আপলোড
+    const picked = { logo: null, cover: null };
+    function wirePick(kind) {
+      const btn = document.getElementById(kind + 'Pick');
+      const input = document.getElementById(kind + 'File');
+      const prev = document.getElementById(kind + 'Preview');
+      btn.addEventListener('click', () => input.click());
+      input.addEventListener('change', () => {
+        const f = input.files && input.files[0];
+        if (!f) return;
+        if (!/^image\//.test(f.type || '') && !/\.(heic|heif)$/i.test(f.name || '')) {
+          showMsg('শুধু ছবি দিন');
+          return;
+        }
+        picked[kind] = f;
+        prev.src = URL.createObjectURL(f);
+        prev.hidden = false;
+        btn.classList.add('has-img');
+        btn.classList.remove('err');
+        if (picked.logo && picked.cover) imgError.style.display = 'none';
+      });
+    }
+    wirePick('logo');
+    wirePick('cover');
+
+    async function uploadPicked(kind, session) {
+      const file = picked[kind];
+      const small = kind === 'logo'
+        ? await compressImage(file, { maxDimension: 512, mimeType: file.type === 'image/png' ? 'image/png' : 'image/jpeg', quality: 0.72, skipIfSmallerThan: 100 * 1024 })
+        : await compressImage(file, { maxDimension: 1024, quality: 0.72, skipIfSmallerThan: 100 * 1024 });
+      const nameExt = small.name && small.name.includes('.') ? small.name.split('.').pop().toLowerCase() : '';
+      const ext = nameExt || (small.type === 'image/png' ? 'png' : 'jpg');
+      const path = 'clubs/req-' + session.user.id.slice(0, 8) + '-' + kind + '-' + Date.now() + '.' + ext;
+      const res = await uploadWithRetry('/api/upload-image', {
+        getAuthHeader: async (force) => {
+          let tok = session.access_token;
+          if (force) { const { data } = await supabase.auth.refreshSession(); tok = data?.session?.access_token || tok; }
+          return { Authorization: 'Bearer ' + tok };
+        },
+        makeFormData: () => { const fd = new FormData(); fd.append('file', small); fd.append('path', path); return fd; },
+        onProgress: (p) => { submitBtnText.textContent = (kind === 'logo' ? 'লোগো ' : 'কভার ') + String(p).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]) + '%'; },
+      });
+      if (!res || !(res.status >= 200 && res.status < 300) || !res.data || !res.data.url) {
+        const why = (res && res.data && res.data.error) || (res ? 'সার্ভার এরর (' + res.status + ')' : 'নেট খুব ধীর বা বন্ধ');
+        window.SFReportError && window.SFReportError({ kind: 'api_fail', action: 'club_request_image_upload', title: 'ক্লাব আবেদনের ছবি আপলোড ব্যর্থ', message: kind + ': ' + why });
+        throw new Error((kind === 'logo' ? 'লোগো' : 'কভার ছবি') + ' আপলোড হয়নি: ' + why);
+      }
+      return res.data.url;
+    }
 
     function showMsg(text, type = 'error') {
       formMessage.textContent = text;
@@ -213,8 +293,15 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       const phone = phoneInput.value.trim();
       const message = messageInput.value.trim();
 
-      if (!window.SFValidateForm(requestForm) || !clubName || !phone || !upajila) {
-        showMsg('ক্লাবের নাম, উপজেলা ও ফোন নম্বর দিন');
+      const formOk = window.SFValidateForm(requestForm);
+      const imgsOk = !!(picked.logo && picked.cover);
+      if (!imgsOk) {
+        imgError.style.display = 'flex';
+        if (!picked.logo) document.getElementById('logoPick').classList.add('err');
+        if (!picked.cover) document.getElementById('coverPick').classList.add('err');
+      }
+      if (!formOk || !clubName || !phone || !upajila || !imgsOk) {
+        showMsg(imgsOk ? 'ক্লাবের নাম, উপজেলা ও ফোন নম্বর দিন' : 'ক্লাবের লোগো ও কভার ছবি দুটোই দিন');
         return;
       }
 
@@ -229,12 +316,26 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
         return;
       }
 
+      let logoUrl, coverUrl;
+      try {
+        logoUrl = await uploadPicked('logo', session);
+        coverUrl = await uploadPicked('cover', session);
+      } catch (e) {
+        showMsg(e.message || 'ছবি আপলোড হয়নি, আবার চেষ্টা করুন');
+        submitBtnText.textContent = 'আবেদন জমা দিন';
+        submitBtn.disabled = false;
+        return;
+      }
+      submitBtnText.textContent = 'জমা হচ্ছে...';
+
       const { error } = await supabase.from('club_requests').insert({
         user_id: session.user.id,
         club_name: clubName,
         phone,
         upajila,
         message: message || null,
+        logo_image: logoUrl,
+        cover_image: coverUrl,
         status: 'pending',
       });
 
@@ -253,6 +354,8 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       upajilaInput.disabled = true;
       phoneInput.disabled = true;
       messageInput.disabled = true;
+      document.getElementById('logoPick').disabled = true;
+      document.getElementById('coverPick').disabled = true;
     });
 
     init();

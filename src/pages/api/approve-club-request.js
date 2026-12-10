@@ -14,6 +14,10 @@
 //
 // একাধিক ক্লাব: profiles.is_club_owner সবসময় true হয়, কিন্তু profiles.club_id
 // শুধু তখনই বসে যখন ইউজারের আগে কোনো club_id নেই (দ্বিতীয় ক্লাবে আগেরটা অক্ষত)।
+//
+// লোগো/কভার (ডিসে ২০২৬): আবেদনের সময় দুটোই বাধ্যতামূলক। Approve-এ সেগুলো clubs-এ
+// কপি হয় এবং দুটো থাকলে is_published=true — তাই এপ্রুভ হলেই ক্লাব পেজ পাবলিক।
+// পুরনো (ছবি ছাড়া) আবেদনে আগের মতো অপাবলিশড থাকে, ওউনার পরে ছবি দিয়ে পাবলিশ করে।
 // ============================================================
 
 import { createClient } from '@supabase/supabase-js';
@@ -162,6 +166,10 @@ export async function POST({ request }) {
         slug: finalSlug,
         phone: req.phone,
         upajila: req.upajila || null,
+        logo_image: req.logo_image || null,
+        cover_image: req.cover_image || null,
+        // আবেদনে লোগো ও কভার দুটোই থাকলে Approve-এর সাথেই পেজ পাবলিশ
+        is_published: !!(req.logo_image && req.cover_image),
         is_active: true,
         is_verified: false,
       })
