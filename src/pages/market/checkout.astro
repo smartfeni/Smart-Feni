@@ -195,6 +195,7 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
     let phoneEdit = false; // প্রোফাইলের নম্বর থাকলেও এই অর্ডারের জন্য অন্য নম্বর
     const oncePhone = () => (profPhone && !phoneEdit ? '' : phone); // সার্ভারে যাবে কিনা
     let fareApprox = false; // চার্জ হিসাব ব্যর্থ → সার্ভারের ফলব্যাক চার্জ (আনুমানিক)
+    let farePromo = ''; // অফার চলছে (যেমন বিজয় দিবস ৳১৬) → লেবেল
     let unavailable = new Set(); // স্টকে নেই/মেনুতে নেই এমন কার্ট-আইটেম
     let oldCart = false; // ২৪ ঘণ্টার বেশি পুরনো কার্ট
 
@@ -359,12 +360,13 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
       if (getCart().lines.length) render(); // "হিসাব হচ্ছে…" দেখাতে
       // হিসাব না হলে পিন থাকলে সার্ভারও একই ৳৬০ ধরে (create-request.js MARKET_FALLBACK_FARE), তাই "আনুমানিক"
       fareApprox = false;
+      farePromo = '';
       try {
         const { data, error } = await supabase.rpc('calc_delivery_fare', {
           p_pickup_lat: Number(shop.lat), p_pickup_lng: Number(shop.lng),
           p_drop_lat: d.lat, p_drop_lng: d.lng, p_drop_union: d.union || null, p_category: 'delivery',
         });
-        if (!error && data && Number(data.fare) > 0) { fare = Math.round(Number(data.fare)); needCust = false; }
+        if (!error && data && Number(data.fare) > 0) { fare = Math.round(Number(data.fare)); needCust = false; if (data.promo === true) farePromo = data.promo_label || 'অফার'; }
         else if (d.lat !== null && d.lat !== undefined) { fare = 60; fareApprox = true; needCust = false; }
         else { needCust = true; fare = custOk() ? Number(custFare) : null; }
       } catch (e) {
@@ -559,10 +561,10 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
       const bc = card('বিলের হিসাব');
       const bill = mk('div', 'qc-bill');
       const r1 = mk('div'); r1.appendChild(mk('span', '', 'আইটেমের দাম')); r1.appendChild(mk('b', '', tk(sub))); bill.appendChild(r1);
-      const r2 = mk('div'); r2.appendChild(mk('span', '', needCust && !isPre() ? 'ডেলিভারি চার্জ (আপনার প্রস্তাব)' : fareApprox && !isPre() ? 'ডেলিভারি চার্জ (আনুমানিক)' : 'ডেলিভারি চার্জ')); r2.appendChild(mk('b', '', isPre() ? 'দোকান জানাবে' : fareLoading ? 'হিসাব হচ্ছে…' : fare !== null ? tk(fare) : '—')); bill.appendChild(r2);
+      const r2 = mk('div'); r2.appendChild(mk('span', '', farePromo && !isPre() ? 'ডেলিভারি চার্জ (' + farePromo + ')' : needCust && !isPre() ? 'ডেলিভারি চার্জ (আপনার প্রস্তাব)' : fareApprox && !isPre() ? 'ডেলিভারি চার্জ (আনুমানিক)' : 'ডেলিভারি চার্জ')); r2.appendChild(mk('b', '', isPre() ? 'দোকান জানাবে' : fareLoading ? 'হিসাব হচ্ছে…' : fare !== null ? tk(fare) : '—')); bill.appendChild(r2);
       const total = sub + (isPre() ? 0 : fare || 0);
       const r3 = mk('div', 'tot'); r3.appendChild(mk('span', '', isPre() ? 'পণ্যের মোট' : 'সর্বমোট')); r3.appendChild(mk('span', '', tk(total))); bill.appendChild(r3);
-      bill.appendChild(mk('div', 'muted', isPre() ? 'ডেলিভারি চার্জ দোকান কনফার্মের সময় জানাবে।' : 'দাম দোকানের মেনু অনুযায়ী। চার্জ দূরত্ব থেকে হিসাব করা প্রস্তাব; রাইডার অন্য দাম অফার করতে পারেন, আপনি মেনে নিলে তবেই চূড়ান্ত।'));
+      bill.appendChild(mk('div', 'muted', isPre() ? 'ডেলিভারি চার্জ দোকান কনফার্মের সময় জানাবে।' : farePromo ? farePromo + ': আজ ডেলিভারি চার্জ ফিক্সড ' + tk(fare) + '। পণ্যের দাম দোকানের মেনু অনুযায়ী।' : 'দাম দোকানের মেনু অনুযায়ী। চার্জ দূরত্ব থেকে হিসাব করা প্রস্তাব; রাইডার অন্য দাম অফার করতে পারেন, আপনি মেনে নিলে তবেই চূড়ান্ত।'));
       bc.appendChild(bill);
       body.appendChild(bc);
 
@@ -606,7 +608,7 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
         rows.push(['ডেলিভারি চার্জ', 'দোকান জানাবে'], ['পণ্যের মোট', tk(sub), 'tot']);
         note = 'এখন টাকা লাগবে না। দোকান আপনাকে কল করে দিন ও পেমেন্ট কনফার্ম করবে।';
       } else {
-        rows.push([needCust ? 'ডেলিভারি চার্জ (আপনার প্রস্তাব)' : fareApprox ? 'ডেলিভারি চার্জ (আনুমানিক)' : 'ডেলিভারি চার্জ', tk(fare)], ['সর্বমোট', tk(sub + (fare || 0)), 'tot']);
+        rows.push([farePromo ? 'ডেলিভারি চার্জ (' + farePromo + ')' : needCust ? 'ডেলিভারি চার্জ (আপনার প্রস্তাব)' : fareApprox ? 'ডেলিভারি চার্জ (আনুমানিক)' : 'ডেলিভারি চার্জ', tk(fare)], ['সর্বমোট', tk(sub + (fare || 0)), 'tot']);
         note = (await codEligible())
           ? 'এখন টাকা লাগবে না। রাইডার কনফার্ম করলে জানিয়ে দেব। পণ্য হাতে পেয়ে পুরো টাকা দিন।'
           : 'এখন টাকা লাগবে না। রাইডার কনফার্ম করলে জানিয়ে দেব, তখন ডেলিভারি চার্জ বা পুরো টাকা অগ্রিম দেবেন (বিকাশ/নগদ)। রাইডার আপনাকে কল করতে পারেন।';

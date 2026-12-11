@@ -180,6 +180,9 @@ async function prepareMarketOrder(client, user, body) {
 
   let fare = null;
   if (fareRes && !fareRes.error && fareRes.data && Number(fareRes.data.fare) > 0) fare = Math.round(Number(fareRes.data.fare));
+  // বিজয় দিবস অফার ইত্যাদি: calc_delivery_fare নিজেই ঠিক করে অফার চলছে ও এই কাস্টমার পাবে কিনা
+  const promo = fareRes && !fareRes.error && fareRes.data && fareRes.data.promo === true
+    ? { code: String(fareRes.data.promo_code || 'promo'), label: fareRes.data.promo_label || 'অফার' } : null;
   let customerFare = false;
   if (fare === null) {
     // পিন আছে অথচ হিসাব হয়নি (নেটওয়ার্ক) → পুরনো ফলব্যাক; পিন নেই → কাস্টমারের প্রস্তাব বাধ্যতামূলক
@@ -212,6 +215,7 @@ async function prepareMarketOrder(client, user, body) {
     description,
     fare,
     customerFare,
+    promo,
     oneTimePhone: cp.oneTime, customerName: cp.name,
   };
 }
@@ -298,6 +302,7 @@ async function prepareMarketAny(client, user, b) {
   if (!pickupAddress) pickupAddress = 'রাইডার কাছের দোকান থেকে কিনবেন';
 
   let fare = null;
+  let promo = null;
   try {
     const { data: fr, error: fe } = await client.rpc('calc_delivery_fare', {
       p_pickup_lat: pickupLat, p_pickup_lng: pickupLng,
@@ -306,6 +311,7 @@ async function prepareMarketAny(client, user, b) {
       p_category: 'delivery',
     });
     if (!fe && fr && Number(fr.fare) > 0) fare = Math.round(Number(fr.fare));
+    if (!fe && fr && fr.promo === true) promo = { code: String(fr.promo_code || 'promo'), label: fr.promo_label || 'অফার' };
   } catch (_) { /* নিচে কাস্টমারের প্রস্তাব */ }
   let customerFare = false;
   if (fare === null) {
@@ -336,6 +342,7 @@ async function prepareMarketAny(client, user, b) {
     description,
     fare,
     customerFare,
+    promo,
     oneTimePhone: cp.oneTime, customerName: cp.name,
   };
 }
@@ -527,6 +534,12 @@ export async function POST({ request }) {
       extraColumns.publish_status = 'pending';
       // টেস্ট শপ বা স্টাফের (অ্যাডমিন টেস্ট) অর্ডার কখনো নিজে পাবলিশ হয় না — অ্যাডমিন হাতে পাবলিশ/অ্যাসাইন করবে
       if (market.isTest || market.isStaff) extraColumns.auto_publish_at = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
+      // অফারের অর্ডার (যেমন বিজয় দিবস ৳১৬): ফ্রিল্যান্সার রাইডারদের কাছে নিজে পাবলিশ হয় না,
+      // অ্যাডমিন নিজস্ব রাইডার অ্যাসাইন করবেন (দরকারে অফলাইনে ফ্রিল্যান্সার)
+      if (market.promo) {
+        extraColumns.promo_code = market.promo.code;
+        extraColumns.auto_publish_at = new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString();
+      }
     }
 
     const price = Number(askingPrice);
@@ -637,7 +650,7 @@ export async function POST({ request }) {
       );
     }
 
-    if (!onlineRiderCount && !(market && (market.isTest || market.isStaff))) {
+    if (!onlineRiderCount && !(market && (market.isTest || market.isStaff || market.promo))) {
       const noRiderMessage =
         finalVehicleType !== 'any'
           ? `${whereLabel} এই বাহনের কোনো রাইডার এই মুহূর্তে সক্রিয় নেই। "যেকোনো" বেছে নিন, অথবা কিছুক্ষণ পর চেষ্টা করুন।`

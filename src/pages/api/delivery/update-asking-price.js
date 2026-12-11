@@ -55,7 +55,7 @@ export async function POST({ request }) {
     // RLS নিজেই নিশ্চিত করবে এটা এই কাস্টমারের নিজের রিকোয়েস্ট কিনা
     const { data: reqRow, error: reqError } = await client
       .from('delivery_requests')
-      .select('id, status, customer_asking_price, customer_profile_id')
+      .select('id, status, customer_asking_price, customer_profile_id, promo_code')
       .eq('id', requestId)
       .maybeSingle();
 
@@ -88,6 +88,14 @@ export async function POST({ request }) {
     if (reqRow.status !== 'open') {
       return new Response(
         JSON.stringify({ error: 'এই রিকোয়েস্ট আর খোলা নাই' }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // অফারের অর্ডারে চার্জ ফিক্সড (যেমন বিজয় দিবস ৳১৬) — বদলানো যায় না
+    if (reqRow.promo_code) {
+      return new Response(
+        JSON.stringify({ error: 'অফারের অর্ডারে ডেলিভারি চার্জ বদলানো যায় না', code: 'PROMO_FIXED' }),
         { status: 400, headers: { 'Content-Type': 'application/json' } }
       );
     }

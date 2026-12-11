@@ -147,6 +147,35 @@ const guideSteps = [
           <button class="dfa-cta" id="saveBtn" type="button">সেভ করুন</button>
         </form>
 
+        <!-- ===== বিশেষ অফার (যেমন বিজয় দিবস ৳১৬): নির্দিষ্ট দিনে কুইক ডেলিভারি চার্জ ফিক্সড ===== -->
+        <div class="dfa-card" id="promoCard" hidden>
+          <div class="dfa-h">বিশেষ অফার (ফিক্সড চার্জ)</div>
+          <div class="dfa-swrow">
+            <span>অফার চালু<small>নির্দিষ্ট দিনে কুইক ডেলিভারির চার্জ ফিক্সড; অর্ডার নিজে পাবলিশ হয় না, অ্যাডমিন রাইডার অ্যাসাইন করবেন</small></span>
+            <button type="button" class="dfa-sw" id="swPromo" role="switch" aria-checked="false" aria-label="অফার চালু"><i></i></button>
+          </div>
+          <div class="dfa-two">
+            <div>
+              <label class="dfa-lbl" for="pLabel">অফারের নাম<span class="required-mark">*</span></label>
+              <input class="dfa-in" id="pLabel" type="text" maxlength="40" required />
+            </div>
+            <div>
+              <label class="dfa-lbl" for="pFare">চার্জ (৳)<span class="required-mark">*</span></label>
+              <input class="dfa-in" id="pFare" type="number" inputmode="decimal" min="1" max="1000" step="1" required />
+            </div>
+            <div>
+              <label class="dfa-lbl" for="pDate">তারিখ (বাংলাদেশ সময়, সারাদিন)<span class="required-mark">*</span></label>
+              <input class="dfa-in" id="pDate" type="date" required />
+            </div>
+            <div>
+              <label class="dfa-lbl" for="pLimit">জনপ্রতি অর্ডার<span class="required-mark">*</span></label>
+              <input class="dfa-in" id="pLimit" type="number" inputmode="numeric" min="1" max="20" step="1" required />
+            </div>
+          </div>
+          <p class="dfa-muted" id="promoState"></p>
+          <button class="dfa-cta" id="promoSave" type="button">অফার সেভ করুন</button>
+        </div>
+
         <!-- ===== এলাকাভিত্তিক নির্ধারিত চার্জ ===== -->
         <div class="dfa-card" id="ovCard" hidden>
           <div class="dfa-h">ইউনিয়নের নির্ধারিত চার্জ</div>
@@ -572,6 +601,49 @@ const guideSteps = [
     let canManage = false;
     let canUnion = false;
 
+    // ===== বিশেষ অফার =====
+    const swPromo = $('swPromo');
+    swPromo.addEventListener('click', () => setSwitch(swPromo, !getSwitch(swPromo)));
+    const dhakaDate = (iso) => (iso ? new Date(new Date(iso).getTime() + 6 * 3600000).toISOString().slice(0, 10) : '');
+    function paintPromoState(d) {
+      const st = $('promoState');
+      if (!d.promo_enabled || !d.promo_starts_at) { st.textContent = 'অফার বন্ধ আছে।'; return; }
+      const now = Date.now(), a = new Date(d.promo_starts_at).getTime(), b = new Date(d.promo_ends_at).getTime();
+      st.textContent = now < a ? 'অফার নির্ধারিত: ' + bn(dhakaDate(d.promo_starts_at)) + ' (এখনো শুরু হয়নি)'
+        : now <= b ? 'অফার এখন চলছে: চার্জ ৳' + bn(d.promo_fare) : 'অফারের সময় শেষ।';
+    }
+    function fillPromo(d) {
+      setSwitch(swPromo, !!d.promo_enabled);
+      $('pLabel').value = d.promo_label || 'বিজয় দিবস অফার';
+      $('pFare').value = String(d.promo_fare != null ? d.promo_fare : 16);
+      $('pDate').value = dhakaDate(d.promo_starts_at);
+      $('pLimit').value = String(d.promo_daily_limit || 1);
+      paintPromoState(d);
+      $('promoCard').hidden = false;
+    }
+    $('promoSave').addEventListener('click', async () => {
+      const label = $('pLabel').value.trim();
+      const fare = Number($('pFare').value);
+      const date = $('pDate').value;
+      const limit = parseInt($('pLimit').value, 10);
+      const on = getSwitch(swPromo);
+      if (!label || !(fare > 0 && fare <= 1000) || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !(limit >= 1 && limit <= 20)) {
+        toast('অফারের সব ঘর ঠিকমতো পূরণ করুন', 'error');
+        return;
+      }
+      const payload = {
+        promo_enabled: on, promo_label: label, promo_fare: Math.round(fare), promo_daily_limit: limit,
+        promo_starts_at: date + 'T00:00:00+06:00', promo_ends_at: date + 'T23:59:59+06:00',
+      };
+      const btn = $('promoSave');
+      btn.disabled = true;
+      const { data, error } = await supabase.from('delivery_fare_settings').update(payload).eq('category', CATEGORY).select('*').maybeSingle();
+      btn.disabled = false;
+      if (error || !data) { toast('সেভ হয়নি: ' + ((error && error.message) || 'অনুমতি নেই'), 'error'); return; }
+      fillPromo(data);
+      toast('অফার সেভ হয়েছে', 'success');
+    });
+
     // ===== শুরু =====
     async function init() {
       const { data, error } = await supabase
@@ -586,6 +658,7 @@ const guideSteps = [
       }
       msg.hidden = true;
       fillForm(data);
+      fillPromo(data);
       $('fareForm').hidden = false;
       $('ovCard').hidden = false;
       $('mbCard').hidden = !canUnion;
@@ -593,6 +666,7 @@ const guideSteps = [
         $('fareForm').querySelectorAll('input, select, textarea, button').forEach((x) => { x.disabled = true; });
         $('saveBtn').hidden = true;
         $('ovAddBtn').hidden = true;
+        $('promoCard').querySelectorAll('input, button').forEach((x) => { x.disabled = true; });
         $('ovCard').querySelectorAll('input, select, textarea').forEach((x) => { x.disabled = true; });
       }
       initOvSelects();
