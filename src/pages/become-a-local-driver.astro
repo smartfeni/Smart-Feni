@@ -433,9 +433,23 @@ const guideSteps = [
       return 'jpg';
     }
 
+    // ডিসে ২০২৬: মোবাইল নেট মাঝপথে কাটলে ("Failed to fetch") আরও ২ বার চেষ্টা (২ ও ৪ সেকেন্ড পর)।
+    // আগের চেষ্টায় ফাইল আসলে উঠে গিয়ে থাকলে "already exists" = সফল ধরা হয়।
     async function uploadTo(bucket, path, file) {
-      const { error } = await supabase.storage.from(bucket).upload(path, file, { contentType: file.type || 'image/jpeg', upsert: false });
-      if (error) throw new Error('UPLOAD:' + error.message);
+      let lastMsg = '';
+      for (let i = 0; i < 3; i++) {
+        if (i > 0) await new Promise((r) => setTimeout(r, i * 2000));
+        try {
+          const { error } = await supabase.storage.from(bucket).upload(path, file, { contentType: file.type || 'image/jpeg', upsert: false });
+          if (!error) return;
+          lastMsg = error.message || String(error);
+          if (i > 0 && /already exists|Duplicate/i.test(lastMsg)) return;
+          if (!/fetch|network|timeout|timed out|load failed|aborted|5\d\d/i.test(lastMsg)) break; // নেটের সমস্যা নয় → আর চেষ্টা নয়
+        } catch (e) {
+          lastMsg = String((e && e.message) || e);
+        }
+      }
+      throw new Error('UPLOAD:' + lastMsg);
     }
 
     // ===== সাবমিট =====
@@ -492,7 +506,7 @@ const guideSteps = [
       } catch (err) {
         const msg = String((err && err.message) || err);
         if (msg.indexOf('UPLOAD:') === 0) {
-          toast('ছবি আপলোড হয়নি, আবার চেষ্টা করুন');
+          toast(/fetch|network|timeout|load failed/i.test(msg) ? 'নেট দুর্বল, ছবি আপলোড হয়নি। আবার সাবমিট চাপুন' : 'ছবি আপলোড হয়নি, আবার চেষ্টা করুন');
           if (window.SFReportError) window.SFReportError({ kind: 'api_fail', action: 'local_ride_driver_photo_upload', title: 'লোকাল রাইড ড্রাইভারের ছবি আপলোড ব্যর্থ', message: msg });
         } else {
           toast('সমস্যা হয়েছে, আবার চেষ্টা করুন');

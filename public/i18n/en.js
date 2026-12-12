@@ -4796,4 +4796,5 @@ window.SF_I18N_EN = {
 "না, ট্রিপ রাখুন": "No, keep the trip",
 "যেতে পারছি না? ট্রিপ ছেড়ে দিন": "Can't go? Leave the trip",
 "ট্রিপ ছেড়ে দেওয়া হয়েছে, রাইড আবার অন্যদের কাছে গেছে": "You left the trip, the ride has gone back to other drivers",
+"নেট দুর্বল, ছবি আপলোড হয়নি। আবার সাবমিট চাপুন": "Weak connection, photo upload failed. Please tap submit again",
 };
