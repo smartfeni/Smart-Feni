@@ -14,7 +14,8 @@
 //   আগের    — সম্পন্ন/বাতিল/রিজেক্ট
 // "রেট ও প্রোফাইল এডিট" (ডিসে ২০২৬): ঘণ্টা/দিনের রেট, ন্যূনতম চার্জ, নিজের কথা → RPC kh_update_my_profile
 //   (সার্ভারে auth.uid() + approved; লিস্টিংয়ের দামও সিঙ্ক)। কাজের ছবি (সর্বোচ্চ ৪) → rider-photos/uid/kh-work-* আপলোড
-//   + RPC kh_set_my_work_photos (পুরো তালিকা বদলায়)। নাম/ছবি/NID/স্কিল এখানে বদলায় না। ?open=profile দিয়ে সরাসরি খোলে।
+//   + RPC kh_set_my_work_photos (পুরো তালিকা বদলায়)। সেভের পর সরানো ছবির ফাইল স্টোরেজ থেকে মোছে
+//   (policy kh_work_photo_owner_delete_unused: শুধু নিজের, kh-work-*, আর কোথাও ব্যবহৃত নয়)। মোছা ব্যর্থ হলেও সেভ ঠিক থাকে। নাম/ছবি/NID/স্কিল এখানে বদলায় না। ?open=profile দিয়ে সরাসরি খোলে।
 // ডাটা: RPC kh_my_bookings('worker')। রিফ্রেশ প্রতি ১২ সেকেন্ড। ?tab=, ?open=<id>, ?chat=<id> সাপোর্ট।
 // ইউজারের লেখা textContent দিয়ে।
 // ============================================================
@@ -550,11 +551,13 @@ import Skeleton from '../../components/ui/Skeleton.astro';
     // কাজের ছবি: { path } = আগের (সার্ভারে আছে), { file, url } = নতুন বাছাই
     let works = [];
     let worksDirty = false;
+    let savedPaths = [];
     const workUrl = (p) => supabase.storage.from('rider-photos').getPublicUrl(p).data.publicUrl;
     async function loadWorks() {
       if (!me) return;
       const { data } = await supabase.from('kh_worker_docs').select('storage_path, created_at').eq('worker_id', me.id).eq('kind', 'work_photo').order('created_at');
       works = (data || []).map((d) => ({ path: d.storage_path }));
+      savedPaths = works.map((w) => w.path);
       worksDirty = false;
       renderWorks();
     }
@@ -635,6 +638,11 @@ import Skeleton from '../../components/ui/Skeleton.astro';
       if (error) throw error;
       works.forEach((w) => { if (w.url) URL.revokeObjectURL(w.url); delete w.file; delete w.url; });
       worksDirty = false;
+      const gone = savedPaths.filter((p) => p && !paths.includes(p) && p.startsWith(uid + '/') && /\/kh-work-/.test(p));
+      savedPaths = paths.slice();
+      if (gone.length) {
+        try { await supabase.storage.from('rider-photos').remove(gone); } catch (_) { /* মোছা না হলেও সেভ ঠিক আছে */ }
+      }
     }
     function bioCount() { $('pkeCount').textContent = bn(($('pkeBio').value || '').length) + '/৫০০'; }
     function openEdit() {
