@@ -12,6 +12,8 @@
 //                 অফার (ঘণ্টা/দিন/পুরো কাজ, দাম, নোট) → kh_submit_offer, তুলে নেওয়া → kh_withdraw_offer।
 //                 কাস্টমারের নাম/নম্বর/ঠিকানা দেখা যায় না; অফার গ্রহণ হলে বুকিং চলমান ট্যাবে আসে।
 //   আগের    — সম্পন্ন/বাতিল/রিজেক্ট
+// "রেট ও প্রোফাইল এডিট" (ডিসে ২০২৬): ঘণ্টা/দিনের রেট, ন্যূনতম চার্জ, নিজের কথা → RPC kh_update_my_profile
+//   (সার্ভারে auth.uid() + approved; লিস্টিংয়ের দামও সিঙ্ক)। নাম/ছবি/NID/স্কিল এখানে বদলায় না। ?open=profile দিয়ে সরাসরি খোলে।
 // ডাটা: RPC kh_my_bookings('worker')। রিফ্রেশ প্রতি ১২ সেকেন্ড। ?tab=, ?open=<id>, ?chat=<id> সাপোর্ট।
 // ইউজারের লেখা textContent দিয়ে।
 // ============================================================
@@ -43,6 +45,7 @@ import Skeleton from '../../components/ui/Skeleton.astro';
             <span class="pk-track"><span class="pk-knob"></span></span>
           </button>
         </div>
+        <button type="button" class="pk-edit" id="pkEditBtn"><i class="fas fa-pen" aria-hidden="true"></i> রেট ও প্রোফাইল এডিট <span id="pkRateNow"></span></button>
         <p class="pk-off" id="pkOffNote" hidden>কার্ড বন্ধ: ইউজাররা আপনাকে দেখবে না, নতুন বুকিংও আসবে না। চলমান কাজগুলো আগের মতোই চলবে।</p>
         <div class="pk-tabs" role="tablist">
           <button type="button" role="tab" data-tab="bookings">বুকিং <i id="pkNBook"></i></button>
@@ -53,6 +56,24 @@ import Skeleton from '../../components/ui/Skeleton.astro';
       </div>
       <div id="pkList" class="pk-list"></div>
     </div>
+
+    <div class="pke-bg" id="pkeBg" hidden></div>
+    <form class="pke" id="pkeForm" hidden novalidate aria-labelledby="pkeTitle">
+      <div class="pke-grip"></div>
+      <div class="pke-head">
+        <h2 id="pkeTitle">রেট ও প্রোফাইল এডিট</h2>
+        <button type="button" class="pke-x" id="pkeClose" aria-label="বন্ধ করুন">✕</button>
+      </div>
+      <p class="pke-note">ঘণ্টা বা দিনের রেট, অন্তত একটা দিন। বদল সাথে সাথে আপনার কার্ডে দেখা যাবে।</p>
+      <div class="pke-row">
+        <label class="pke-f"><span>প্রতি ঘণ্টা (৳)</span><input id="pkeHour" class="pk-in" type="number" inputmode="numeric" min="1" max="100000" placeholder="যেমন ৩০০"></label>
+        <label class="pke-f"><span>প্রতি দিন (৳)</span><input id="pkeDay" class="pk-in" type="number" inputmode="numeric" min="1" max="500000" placeholder="যেমন ১৫০০"></label>
+      </div>
+      <label class="pke-f"><span>ন্যূনতম চার্জ (৳)</span><input id="pkeMin" class="pk-in" type="number" inputmode="numeric" min="0" max="100000" placeholder="না দিলে খালি রাখুন"></label>
+      <label class="pke-f"><span>নিজের কথা</span><textarea id="pkeBio" class="pk-in pke-bio" maxlength="500" rows="4" placeholder="কী কী কাজ করেন, অভিজ্ঞতা"></textarea><small class="pke-count" id="pkeCount" data-no-i18n></small></label>
+      <p class="pke-hint">নাম, ছবি বা স্কিল বদলাতে Smart Feni-র সাথে যোগাযোগ করুন।</p>
+      <button type="submit" class="pk-btn pke-save" id="pkeSave">সেভ করুন</button>
+    </form>
   </div>
 
   <style is:global>
@@ -73,6 +94,22 @@ import Skeleton from '../../components/ui/Skeleton.astro';
     .pk-track { width: 44px; height: 26px; border-radius: 13px; background: #16A34A; display: flex; align-items: center; justify-content: flex-end; padding: 3px; box-sizing: border-box; transition: background .15s; }
     .pk-switch[aria-checked="false"] .pk-track { background: #64748B; justify-content: flex-start; }
     .pk-knob { width: 20px; height: 20px; border-radius: 10px; background: #fff; display: block; }
+    .pk-edit { max-width: 600px; width: 100%; margin: 0 auto; box-sizing: border-box; min-height: 42px; border: 1px solid rgba(255,255,255,.18); border-radius: 12px; background: rgba(255,255,255,.06); color: #fff; font: inherit; font-size: 13.5px; font-weight: 600; display: flex; align-items: center; gap: 8px; padding: 0 12px; cursor: pointer; text-align: left; }
+    .pk-edit i { color: #FFB089; font-size: 12px; }
+    .pk-edit span { margin-left: auto; color: #C9D1E0; font-weight: 500; font-size: 12.5px; }
+    .pke-bg { position: fixed; inset: 0; background: rgba(27,42,74,.5); z-index: 1200; }
+    .pke { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1201; max-width: 600px; margin: 0 auto; max-height: 92vh; overflow-y: auto; background: #fff; border-radius: 24px 24px 0 0; padding: 10px 18px calc(18px + env(safe-area-inset-bottom)); box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; font-family: 'Hind Siliguri', system-ui, sans-serif; color: #1B2A4A; }
+    .pke[hidden], .pke-bg[hidden] { display: none; }
+    .pke-grip { width: 40px; height: 4px; border-radius: 2px; background: #D5DCE8; margin: 0 auto; }
+    .pke-head { display: flex; align-items: center; justify-content: space-between; }
+    .pke-head h2 { margin: 0; font-size: 18px; }
+    .pke-x { width: 40px; height: 40px; border: 0; border-radius: 12px; background: #F2F4F8; color: #1B2A4A; font-size: 16px; cursor: pointer; }
+    .pke-note, .pke-hint { margin: 0; font-size: 13px; color: #5B6478; line-height: 1.5; }
+    .pke-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .pke-f { display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; font-weight: 600; }
+    .pke-bio { min-height: 100px; padding: 10px 12px; resize: vertical; line-height: 1.5; }
+    .pke-count { align-self: flex-end; font-size: 12px; color: #6B7488; font-weight: 500; }
+    .pke-save { justify-content: center; width: 100%; min-height: 52px; font-size: 16px; }
     .pk-off { max-width: 600px; width: 100%; margin: 0 auto; box-sizing: border-box; background: rgba(255,107,53,.18); color: #FFD7C4; border-radius: 10px; padding: 8px 10px; font-size: 12.5px; line-height: 1.5; }
     .pk-tabs { max-width: 600px; width: 100%; margin: 0 auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; background: rgba(255,255,255,.08); border-radius: 12px; padding: 4px; box-sizing: border-box; }
     .pk-tabs button { min-height: 40px; border: 0; border-radius: 9px; background: transparent; color: #fff; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 0 2px; }
@@ -447,7 +484,7 @@ import Skeleton from '../../components/ui/Skeleton.astro';
     async function init() {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) { location.replace(proLoginUrl('/pro/kajer-hero')); return; }
-      const { data: w } = await supabase.from('kh_workers').select('id, status, card_on, jobs_done, review_count, avg_rating, rejection_reason').eq('profile_id', session.user.id).maybeSingle();
+      const { data: w } = await supabase.from('kh_workers').select('id, status, card_on, jobs_done, review_count, avg_rating, rejection_reason, rate_hour, rate_day, min_charge, bio').eq('profile_id', session.user.id).maybeSingle();
       $('pkLoading').hidden = true;
       // কাজের হিরো না হলে এখানে ঢোকার কথাই নয় (Pro-র রোল তালিকায় আসে না) → Pro হোমে
       if (!w || (w.status !== 'approved' && w.status !== 'suspended' && w.status !== 'pending')) { leaveRolePage(); return; }
@@ -461,7 +498,9 @@ import Skeleton from '../../components/ui/Skeleton.astro';
       rememberRole('kajer_hero');
       me = w;
       paintCard();
+      paintRate();
       $('pkMain').hidden = false;
+      if (params.get('open') === 'profile') openEdit();
       await Promise.all([load(), loadFeed()]);
       const ch = params.get('chat');
       if (ch) { const b = rows.find((x) => x.id === ch); if (b) { tab = 'active'; render(); openChat(b.id, b.customer_name || 'কাস্টমার'); } }
@@ -481,6 +520,61 @@ import Skeleton from '../../components/ui/Skeleton.astro';
       render();
       toast(next ? 'কার্ড চালু: ইউজাররা আপনাকে দেখতে ও বুক করতে পারবেন' : 'কার্ড বন্ধ: নতুন বুকিং আসবে না', 'success');
     });
+    // ===== রেট ও প্রোফাইল এডিট =====
+    function paintRate() {
+      if (!me) return;
+      const parts = [];
+      if (me.rate_hour) parts.push('৳' + bn(me.rate_hour) + '/ঘণ্টা');
+      if (me.rate_day) parts.push('৳' + bn(me.rate_day) + '/দিন');
+      $('pkRateNow').textContent = parts.join(' · ');
+    }
+    function numOrNull(id) {
+      const v = String($(id).value || '').trim();
+      if (!v) return null;
+      const n = Math.round(Number(v));
+      return Number.isFinite(n) ? n : NaN;
+    }
+    function bioCount() { $('pkeCount').textContent = bn(($('pkeBio').value || '').length) + '/৫০০'; }
+    function openEdit() {
+      if (!me) return;
+      $('pkeHour').value = me.rate_hour ? String(me.rate_hour) : '';
+      $('pkeDay').value = me.rate_day ? String(me.rate_day) : '';
+      $('pkeMin').value = me.min_charge != null ? String(me.min_charge) : '';
+      $('pkeBio').value = me.bio || '';
+      bioCount();
+      $('pkeBg').hidden = false;
+      $('pkeForm').hidden = false;
+      document.body.style.overflow = 'hidden';
+    }
+    function closeEdit() {
+      $('pkeBg').hidden = true;
+      $('pkeForm').hidden = true;
+      document.body.style.overflow = '';
+    }
+    $('pkEditBtn').addEventListener('click', openEdit);
+    $('pkeClose').addEventListener('click', closeEdit);
+    $('pkeBg').addEventListener('click', closeEdit);
+    $('pkeBio').addEventListener('input', bioCount);
+    $('pkeForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const h = numOrNull('pkeHour'), d = numOrNull('pkeDay'), mc = numOrNull('pkeMin');
+      if (Number.isNaN(h) || Number.isNaN(d) || Number.isNaN(mc)) { toast('শুধু সংখ্যা লিখুন'); return; }
+      if (h == null && d == null) { toast('ঘণ্টা বা দিনের রেট দিন'); $('pkeHour').focus(); return; }
+      if ((h != null && (h < 1 || h > 100000)) || (d != null && (d < 1 || d > 500000)) || (mc != null && (mc < 0 || mc > 100000))) { toast('রেট ঠিকভাবে দিন'); return; }
+      const bio = ($('pkeBio').value || '').trim();
+      const btn = $('pkeSave');
+      btn.disabled = true;
+      btn.textContent = 'সেভ হচ্ছে...';
+      const { error } = await supabase.rpc('kh_update_my_profile', { p_rate_hour: h, p_rate_day: d, p_min_charge: mc, p_bio: bio || null });
+      btn.disabled = false;
+      btn.textContent = 'সেভ করুন';
+      if (error) { toast(errText(error)); return; }
+      me.rate_hour = h; me.rate_day = d; me.min_charge = mc; me.bio = bio || null;
+      paintRate();
+      closeEdit();
+      toast('প্রোফাইল আপডেট হয়েছে ✓', 'success');
+    });
+
     document.querySelectorAll('.pk-tabs button').forEach((x) => x.addEventListener('click', () => { tab = x.dataset.tab; render(); }));
     init();
   </script>
