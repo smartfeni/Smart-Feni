@@ -273,7 +273,19 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
         const w = mk('div', 'rt-wait');
         w.appendChild(svgI(['M12 7v5l3 2', 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z']));
         w.lastChild.setAttribute('style', 'fill:none;stroke:#FF6B35;stroke-width:1.6;stroke-linecap:round');
-        w.appendChild(mk('span', null, 'চালকরা দেখছেন। অফার এলে এখানে দেখাবে, সাধারণত ১–২ মিনিট লাগে।'));
+        // কতজন চালক জানলেন (local_ride_trip: drivers_online / drivers_total) — সত্যি প্রত্যাশা, যাতে তাড়াতাড়ি বাতিল না হয়
+        const on = Number(trip.drivers_online), all = Number(trip.drivers_total);
+        if (trip.drivers_total != null && all === 0) {
+          w.appendChild(mk('b', null, 'এই এলাকায় এই গাড়ির কোনো চালক এখনো যুক্ত হননি'));
+          w.appendChild(mk('span', null, 'অন্য গাড়ির ধরন বেছে আবার চেষ্টা করুন।'));
+        } else if (trip.drivers_online != null && on === 0) {
+          w.appendChild(mk('b', null, 'এখন কোনো চালক অনলাইনে নেই'));
+          w.appendChild(mk('span', null, 'এলাকার ' + bn(all) + ' জন চালককে জানানো হয়েছে। অনলাইনে এসে অফার দিতে কয়েক মিনিট লাগতে পারে।'));
+        } else if (trip.drivers_online != null) {
+          w.appendChild(mk('b', null, bn(on) + ' জন চালক এখন অনলাইনে দেখছেন'));
+          if (all > on) w.appendChild(mk('span', null, 'আরো ' + bn(all - on) + ' জন চালককে নোটিফিকেশন পাঠানো হয়েছে।'));
+        }
+        w.appendChild(mk('span', null, 'অফার এলে এখানে দেখাবে আর নোটিফিকেশনও পাবেন। রিকোয়েস্ট ৩০ মিনিট চালু থাকে।'));
         w.appendChild(mk('span', null, 'বেশি দেরি হলে ভাড়া একটু বাড়িয়ে দেখুন।'));
         body.appendChild(w);
       }
@@ -449,13 +461,13 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
       } catch (_) { toast('নেটওয়ার্ক সমস্যা, আবার চেষ্টা করুন'); return false; }
       finally { busy = false; if (btn) btn.disabled = false; }
     }
-    function confirmBox(title, text, okLabel, okCls) {
+    function confirmBox(title, text, okLabel, okCls, noLabel) {
       return new Promise((resolve) => {
         $('rtModalT').textContent = title;
         const b = $('rtModalBody'); b.textContent = '';
         if (text) b.appendChild(mk('p', 'rt-note', text));
         const row = mk('div', 'rt-2');
-        const no = mk('button', 'rt-btn muted', 'না'); no.type = 'button';
+        const no = mk('button', 'rt-btn muted', noLabel || 'না'); no.type = 'button';
         const ok = mk('button', 'rt-btn ' + (okCls || 'orange'), okLabel); ok.type = 'button';
         const close = (v) => { $('rtModal').hidden = true; resolve(v); };
         no.addEventListener('click', () => close(false));
@@ -471,7 +483,14 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
     }
     function raiseFare(btn) { act(btn, () => supabase.rpc('local_ride_raise_fare', { p_request_id: id, p_amount: 10 }), 'ভাড়া ৳১০ বাড়ানো হয়েছে'); }
     async function cancelRide(btn) {
-      const ok = await confirmBox('রাইড বাতিল করবেন?', 'বাতিল করলে চালকদের কাছে আর দেখাবে না।', 'বাতিল করুন', 'navy');
+      // অফার না আসা অবস্থায় হাতে সময় থাকলে একটু অপেক্ষা করতে উৎসাহ (বেশিরভাগ বাতিল ১ মিনিটের মধ্যে হচ্ছিল)
+      const skew = trip.server_now && trip.__fetchedAt ? new Date(trip.server_now).getTime() - trip.__fetchedAt : 0;
+      const left = trip.expires_at ? Math.floor((new Date(trip.expires_at).getTime() - (Date.now() + skew)) / 60000) : 0;
+      const noOffer = !(trip.offers || []).length;
+      const txt = noOffer && left >= 5
+        ? 'রিকোয়েস্ট আরো ' + bn(left) + ' মিনিট চালু থাকবে। চালকদের অনলাইনে এসে অফার দিতে একটু সময় লাগে। তবু বাতিল করবেন?'
+        : 'বাতিল করলে চালকদের কাছে আর দেখাবে না।';
+      const ok = await confirmBox('রাইড বাতিল করবেন?', txt, 'বাতিল করুন', 'navy', noOffer && left >= 5 ? 'অপেক্ষা করি' : 'না');
       if (!ok) return;
       act(btn, () => supabase.rpc('local_ride_cancel_with_reason', { p_request_id: id, p_reason: null }), 'রাইড বাতিল হয়েছে');
     }
