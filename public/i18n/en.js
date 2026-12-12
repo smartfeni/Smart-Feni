@@ -4807,4 +4807,7 @@ window.SF_I18N_EN = {
 "শুধু সংখ্যা লিখুন": "Enter numbers only",
 "রেট ঠিকভাবে দিন": "Enter a valid rate",
 "প্রোফাইল আপডেট হয়েছে ✓": "Profile updated ✓",
+"ছবি যোগ করুন": "Add photo",
+"নেট দুর্বল, ছবি আপলোড হয়নি। আবার সেভ চাপুন": "Weak connection, photo upload failed. Tap save again",
+"ছবি যাচ্ছে ({}/{})": "Uploading photos ({}/{})",
 };
