@@ -155,6 +155,9 @@ export function mountClubSettings(root, ctx) {
   const changed = () => ctx.onChange && ctx.onChange(club);
 
   async function saveClub(patch) {
+    // ডিসে ২০২৬: আইডি না থাকলে "undefined" দিয়ে আপডেট নয় (ClubPro ensureClubId/ctx.clubId থেকে আবার নেওয়া)
+    if (!club.id && ctx.getClubId) club.id = ctx.getClubId();
+    if (!club.id) return { message: 'ক্লাব খুঁজে পাওয়া যায়নি, পেজটা একবার রিফ্রেশ করুন' };
     const { data, error } = await supabase.from('clubs').update(patch).eq('id', club.id).select('id');
     if (error || !data || !data.length) return error || { code: '42501' };
     Object.assign(club, patch);
@@ -261,6 +264,8 @@ export function mountClubSettings(root, ctx) {
       } catch (e) { toast('ছবিটা পড়া যায়নি, অন্য ছবি দিন', 'error'); return; }
       const nameExt = small.name && small.name.includes('.') ? small.name.split('.').pop().toLowerCase() : '';
       const ext = nameExt || (small.type === 'image/png' ? 'png' : 'jpg');
+      if (!club.id && ctx.getClubId) club.id = ctx.getClubId();
+      if (!club.id) { toast('ক্লাব খুঁজে পাওয়া যায়নি, পেজটা একবার রিফ্রেশ করুন', 'error'); return; }
       const path = 'clubs/' + club.id + '-' + kind + '-' + Date.now() + '.' + ext;
       const txt = btn.querySelector('.sf-btn-busy-content > span:last-child'); // SFLoading-এর লেখায় % বসে
       let res;

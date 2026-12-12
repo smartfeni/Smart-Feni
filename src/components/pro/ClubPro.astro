@@ -338,6 +338,21 @@ import ImageLightbox from '../ImageLightbox.astro';
     }
 
     let club = null;
+    // ডিসে ২০২৬: ক্লাবের আইডি আলাদা করে রাখা — কোনো কারণে club অবজেক্টে id হারালে (লগে club_id=eq.undefined দেখা গেছে)
+    // হোম/সেটিংস/সদস্য সবাই এটা থেকে আবার id পায়। club অবজেক্ট বদলানো হয় না, শুধু Object.assign (সব ভিউ একই অবজেক্ট ধরে রাখে)।
+    let CLUB_ID = null;
+    function setClub(row) {
+      if (!row || typeof row !== 'object') return;
+      if (row.id && !CLUB_ID) CLUB_ID = row.id;
+      if (row.id && CLUB_ID && row.id !== CLUB_ID) return; // অন্য ক্লাবের সারি নয়
+      if (!club) club = {};
+      Object.assign(club, row);
+      if (!club.id && CLUB_ID) club.id = CLUB_ID;
+    }
+    function ensureClubId() {
+      if (club && !club.id && CLUB_ID) club.id = CLUB_ID;
+      return (club && club.id) || CLUB_ID;
+    }
     let isOwner = false;
     let perms = null; // মডারেটরের পারমিশন; মালিক হলে null
     let view = 'home';
@@ -385,6 +400,7 @@ import ImageLightbox from '../ImageLightbox.astro';
     }
 
     function go(v, mode) {
+      if (!ensureClubId()) return; // ক্লাব লোড হওয়ার আগে (যেমন popstate) কোনো ভিউ নয়
       if (!VIEW_PATH[v] || !allowed(v)) v = 'home';
       view = v;
       // cpIn: অ্যাপের ভেতর থেকে push করা (তাহলে "← হোম" = back); সরাসরি খোলা লিংকে replace
@@ -419,7 +435,7 @@ import ImageLightbox from '../ImageLightbox.astro';
       if (v === 'inbox' && !inboxView) inboxView = mountClubInbox($('cpInbox'), { club });
       if (v === 'settings' && !settingsView) {
         settingsView = mountClubSettings($('cpSettings'), {
-          club, isOwner, myId,
+          club, isOwner, myId, getClubId: ensureClubId,
           onChange: () => { $('cpName').textContent = club.name || 'ক্লাব'; },
         });
       }
@@ -439,13 +455,13 @@ import ImageLightbox from '../ImageLightbox.astro';
 
     // হোমের সংখ্যা: আগে এক কলের RPC club_dashboard_summary; না চললে নিচের পুরনো ৮টা গোনা
     async function loadHome() {
-      const id = club.id;
+      const id = ensureClubId();
       const [cr0, sm] = await Promise.all([
         supabase.from('clubs').select('*').eq('id', id).maybeSingle(),
         supabase.rpc('club_dashboard_summary', { p_club_id: id }),
       ]);
       if (sm && !sm.error && sm.data && typeof sm.data === 'object') {
-        if (cr0 && !cr0.error && cr0.data) club = cr0.data;
+        if (cr0 && !cr0.error && cr0.data) setClub(cr0.data);
         const d = sm.data;
         const nn = (x) => (x === null || x === undefined ? null : Number(x));
         return {
@@ -465,7 +481,7 @@ import ImageLightbox from '../ImageLightbox.astro';
         cnt(supabase.from('club_join_requests').select('id', head).eq('club_id', id).eq('status', 'pending')),
         cnt(supabase.from('club_notifications').select('id', head).eq('receiver_club_id', id).eq('is_read', false)),
       ]);
-      if (cr && !cr.error && cr.data) club = cr.data;
+      if (cr && !cr.error && cr.data) setClub(cr.data);
       return { mem, com, don, mPosts, allPosts, joins, unread };
     }
 
@@ -640,7 +656,8 @@ import ImageLightbox from '../ImageLightbox.astro';
 
       const { data: row } = await supabase.from('clubs').select('*').eq('id', clubId).single();
       if (!row) { window.location.replace('/pro?pick=1'); return; }
-      club = row;
+      CLUB_ID = row.id || clubId;
+      setClub(row);
       $('cpName').textContent = club.name || 'ক্লাব';
 
       if (!isOwner) {
