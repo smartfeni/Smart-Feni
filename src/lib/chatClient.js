@@ -138,25 +138,20 @@ export async function getUnreadCount(requestId) {
 // onInsert(row) কল হবে (row.image_url আগে থেকেই signed করা)। রিটার্ন হওয়া
 // channel টা caller-কেই পরে supabase.removeChannel(channel) দিয়ে ক্লিন-আপ
 // করতে হবে (মডাল বন্ধ হওয়ার সময়), নাহলে মেমরি লিক হবে।
+// ডিসে ২০২৬: postgres_changes বাদ — প্রাইভেট Broadcast টপিক chat:<request_id>:<rider|admin>
+// (DB ট্রিগার sf_broadcast_chat_message পাঠায়; কে শুনতে পারবে: sf_realtime_can_read)।
+// msgChannel 'all' হলে দুই টপিকের চ্যানেল একটা অ্যারেতে ফেরত আসে — removeChannel প্রতিটায় করতে হবে।
 export function subscribeToChatMessages(requestId, onInsert, msgChannel = 'rider') {
-  const channel = supabase
-    .channel(`delivery-chat-${requestId}-${msgChannel}`)
-    .on(
-      'postgres_changes',
-      {
-        event: 'INSERT',
-        schema: 'public',
-        table: 'delivery_chat_messages',
-        filter: `request_id=eq.${requestId}`,
-      },
-      async (payload) => {
-        // শুধু এই চ্যানেলের মেসেজ (rider / admin) দেখাবে
-        if (msgChannel !== 'all' && (payload.new?.channel || 'rider') !== msgChannel) return;
-        const row = await withSignedImage(payload.new);
-        onInsert(row);
-      }
-    )
-    .subscribe();
+  const topics = msgChannel === 'all' ? ['rider', 'admin'] : [msgChannel === 'admin' ? 'admin' : 'rider'];
+  const channels = topics.map((ch) => supabase
+    .channel(`chat:${requestId}:${ch}`, { config: { private: true } })
+    .on('broadcast', { event: 'insert' }, async (msg) => {
+      const rowIn = msg && msg.payload;
+      if (!rowIn || !rowIn.id) return;
+      const row = await withSignedImage(rowIn);
+      onInsert(row);
+    })
+    .subscribe());
 
-  return channel;
+  return msgChannel === 'all' ? channels : channels[0];
 }

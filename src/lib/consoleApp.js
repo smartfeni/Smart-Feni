@@ -10,6 +10,7 @@
 // /console/login?next=... (অ্যাডমিন ব্র্যান্ডের লগইন, লজিক proLogin.js)। পুরনো /admin প্যানেল অপরিবর্তিত।
 // ============================================================
 import { supabase } from './supabase.js';
+import { onUserRealtime } from './userRealtime.js';
 import { loadAccess, adminAreaOfPath } from './adminGuard.js';
 import { isAdminAlertNotif, playAdminAlert, primeAdminAlert } from './adminAlert.js';
 
@@ -128,19 +129,12 @@ function subscribeAdminAlerts(userId) {
   if (!userId) return;
   try {
     primeAdminAlert();
-    supabase
-      .channel('console_inbox_' + userId + '_' + Math.random().toString(36).slice(2, 8))
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'user_notifications', filter: 'user_id=eq.' + userId },
-        (payload) => {
-          const row = payload && payload.new;
-          if (!row || !/^\/(admin|console)(?:[/?#]|$)/.test(String(row.action_url || ''))) return;
-          refreshInboxBadge();
-          if (isAdminAlertNotif(row)) playAdminAlert(row);
-        }
-      )
-      .subscribe();
+    // ডিসে ২০২৬: postgres_changes বাদ — ইউজারের প্রাইভেট Broadcast টপিক (userRealtime.js)
+    onUserRealtime(userId, (ev, row) => {
+      if (ev !== 'insert' || !row || !/^\/(admin|console)(?:[/?#]|$)/.test(String(row.action_url || ''))) return;
+      refreshInboxBadge();
+      if (isAdminAlertNotif(row)) playAdminAlert(row);
+    });
   } catch (_) { /* উপেক্ষা */ }
 }
 

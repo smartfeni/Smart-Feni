@@ -684,7 +684,8 @@ export function initHealthTracker() {
       enqueue('page_slow', { load_ms: loadMs, ttfb_ms: ttfb, detail });
     } else if (first) {
       ssSet(OK_SESSION_KEY, '1');
-      enqueue('page_ok', { load_ms: loadMs, ttfb_ms: ttfb, detail });
+      // ডিসে ২০২৬: স্বাভাবিক লোডের ইভেন্ট ২৫% স্যাম্পল (DB চাপ কমাতে); ধীর/ফেইল/এরর সবই যায়
+      if (Math.random() < 0.25) enqueue('page_ok', { load_ms: loadMs, ttfb_ms: ttfb, detail: Object.assign({ sample: 0.25 }, detail) });
     }
 
     window.addEventListener('online', () => { retryCount = 0; scheduleFlush(1500); });

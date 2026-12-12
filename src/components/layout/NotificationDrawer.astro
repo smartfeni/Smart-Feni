@@ -632,6 +632,7 @@
   import { initChatBadges } from '../../lib/chatBadge.js';
   import { installSoftAlert } from '../../lib/softAlert.js';
   import { APP_SCOPED_URL_RE } from '../../lib/proApp.js';
+  import { onUserRealtime } from '../../lib/userRealtime.js';
 
   // মেইন অ্যাপ আলাদা (SF): Pro (রোলের কাজ) ও অ্যাডমিনের নোটিফিকেশন মেইনের ড্রয়ারে দেখায় না —
   // ওগুলো Pro (/pro/notifications) ও কনসোলের ইনবক্সে।
@@ -1383,38 +1384,26 @@
     // করে খুলবে। (আগে এখানে else-এ showNotifBanner(n) চলত)
   }
 
+  // ডিসে ২০২৬: postgres_changes বাদ — ইউজারের প্রাইভেট Broadcast টপিক (userRealtime.js)।
+  // notifChannel এখন বন্ধ করার ফাংশন রাখে।
   function subscribeRealtime() {
-    if (notifChannel) {
-      supabase.removeChannel(notifChannel);
-      notifChannel = null;
-    }
+    unsubscribeRealtime();
     if (!currentUserId) return;
 
-    notifChannel = supabase
-      .channel(`user_notifications_${currentUserId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'user_notifications',
-          filter: `user_id=eq.${currentUserId}`,
-        },
-        (payload) => {
-          const newNotif = payload.new;
-          if (!isMainNotif(newNotif)) return;
-          latestNotifications = [newNotif, ...latestNotifications];
-          renderNotifications(latestNotifications);
-          updateBadgeCount();
-          handleIncomingNotification(newNotif);
-        }
-      )
-      .subscribe();
+    notifChannel = onUserRealtime(currentUserId, (ev, newNotif) => {
+      if (ev !== 'insert' || !newNotif || !newNotif.id) return;
+      if (!isMainNotif(newNotif)) return;
+      if (latestNotifications.some((x) => x && x.id === newNotif.id)) return; // একই সারি দুবার নয়
+      latestNotifications = [newNotif, ...latestNotifications];
+      renderNotifications(latestNotifications);
+      updateBadgeCount();
+      handleIncomingNotification(newNotif);
+    });
   }
 
   function unsubscribeRealtime() {
     if (notifChannel) {
-      supabase.removeChannel(notifChannel);
+      try { notifChannel(); } catch (_) { /* উপেক্ষা */ }
       notifChannel = null;
     }
   }

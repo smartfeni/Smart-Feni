@@ -16,6 +16,7 @@
 // ============================================================
 
 import { supabase } from './supabase.js';
+import { onUserRealtime } from './userRealtime.js';
 import { getUnreadCount } from './chatClient.js';
 
 const SELECTOR = 'button[data-chat-request-id]';
@@ -102,20 +103,15 @@ async function createChannel() {
   const { data: { user } } = await supabase.auth.getUser();
   myUserId = user?.id || null;
 
-  channel = supabase
-    .channel('sf-chat-badges')
-    .on(
-      'postgres_changes',
-      { event: 'INSERT', schema: 'public', table: 'delivery_chat_messages' },
-      (payload) => {
-        const row = payload.new;
-        if (!row || row.sender_id === myUserId) return;
-        // ১ সেকেন্ড পরে আনা হয় — চ্যাট খোলা থাকলে ChatModal ততক্ষণে মেসেজটা
-        // "পড়া" মার্ক করে ফেলে, তাই সংখ্যা ঠিক থাকে
-        scheduleRefresh(row.request_id, 1000);
-      }
-    )
-    .subscribe();
+  // ডিসে ২০২৬: সব চ্যাট মেসেজের postgres_changes বাদ — DB ট্রিগার অংশগ্রহণকারীর
+  // প্রাইভেট টপিকে হালকা 'chat' পিং পাঠায় (userRealtime.js)
+  if (!myUserId) throw new Error('no user');
+  channel = onUserRealtime(myUserId, (ev, row) => {
+    if (ev !== 'chat' || !row || !row.request_id || row.sender_id === myUserId) return;
+    // ১ সেকেন্ড পরে আনা হয় — চ্যাট খোলা থাকলে ChatModal ততক্ষণে মেসেজটা
+    // "পড়া" মার্ক করে ফেলে, তাই সংখ্যা ঠিক থাকে
+    scheduleRefresh(row.request_id, 1000);
+  });
 }
 
 function decorate(btn) {

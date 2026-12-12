@@ -9,6 +9,7 @@
 // ============================================================
 
 import { supabase } from './supabase.js';
+import { onUserRealtime } from './userRealtime.js';
 import { proPath } from './proApp.js';
 
 const OR_FILTER = [
@@ -112,18 +113,10 @@ export async function markAllRead() {
 }
 
 // নতুন নোটিফিকেশন এলে onChange(newRow) ডাকে (শুধু Pro-সংক্রান্ত হলে); ফেরত দেয় বন্ধ করার ফাংশন
+// ডিসে ২০২৬: postgres_changes বাদ — ইউজারের প্রাইভেট Broadcast টপিক (userRealtime.js)
 export function subscribeProInbox(userId, onChange) {
   if (!userId) return () => {};
-  const ch = supabase
-    .channel('pro_inbox_' + userId + '_' + Math.random().toString(36).slice(2, 8))
-    .on(
-      'postgres_changes',
-      { event: 'INSERT', schema: 'public', table: 'user_notifications', filter: 'user_id=eq.' + userId },
-      (payload) => {
-        const row = payload && payload.new;
-        if (row && isProUrl(row.action_url)) onChange(row);
-      }
-    )
-    .subscribe();
-  return () => { try { supabase.removeChannel(ch); } catch (_) { /* উপেক্ষা */ } };
+  return onUserRealtime(userId, (ev, row) => {
+    if (ev === 'insert' && row && isProUrl(row.action_url)) onChange(row);
+  });
 }
