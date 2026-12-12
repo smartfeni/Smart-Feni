@@ -3,13 +3,16 @@
 // PRO_PLAY_ONLY
 // ============================================================
 // পেজ: Smart Feni Pro (/pro-app) — পাবলিক
-// Pro অ্যাপ এখন সরাসরি APK নয়, শুধু Google Play (এখন closed test, নির্বাচিত টেস্টারদের জন্য)।
-// এখানে ডাউনলোড বাটন নেই; Play লিংক পাওয়া গেলে "Play Store" বাটন বসবে।
+// Pro অ্যাপ সরাসরি APK নয়, শুধু Google Play। ইউজার Play Store-এর Gmail দিয়ে অ্যাডমিনকে WhatsApp করে,
+// অ্যাডমিন অ্যাপের লিংক পাঠান (টেস্টিং পর্যায়ের কথা ইউজারকে বলা হয় না — SF, ডিসে ২০২৬)।
 // ============================================================
 export const prerender = false;
 
 import BaseLayout from '../components/layout/BaseLayout.astro';
 import ProGuide from '../components/pro/ProGuide.astro';
+import { contact } from '../data/contact.js';
+// ডিসে ২০২৬: Pro অ্যাপ পেতে ইউজার Play Store-এর Gmail অ্যাডমিনকে WhatsApp করে; অ্যাডমিন অ্যাপের লিংক পাঠান।
+const WA_NUMBER = String(contact.phone || '').replace(/\D/g, '');
 ---
 
 <BaseLayout title="Smart Feni Pro | স্মার্ট ফেনী">
@@ -24,9 +27,15 @@ import ProGuide from '../components/pro/ProGuide.astro';
     <div class="pa-sheet">
       <div class="pa-grip"></div>
 
-      <section class="pa-card">
-        <div class="pa-ver">Google Play Store-এ আসছে</div>
-        <p class="pa-soon">Smart Feni Pro শীঘ্রই Play Store-এ পাওয়া যাবে। এখন শুধু নির্বাচিত টেস্টারদের জন্য চালু আছে। সবার জন্য চালু হলে এখানেই জানানো হবে।</p>
+      <section class="pa-card pa-get" id="paGet" data-wa={WA_NUMBER}>
+        <div class="pa-ver">Pro অ্যাপ কীভাবে পাবেন</div>
+        <p class="pa-soon">Smart Feni Pro অ্যাপ পেতে আপনার Play Store-এর Gmail ঠিকানা লাগবে। Gmail লিখে অ্যাডমিনকে WhatsApp করুন, অ্যাডমিন আপনাকে অ্যাপ পাওয়ার লিংক পাঠাবেন।</p>
+        <label class="pa-label" for="paGmail">আপনার Play Store-এর Gmail <span class="required-mark">*</span></label>
+        <input id="paGmail" class="pa-input" type="email" inputmode="email" autocomplete="email" placeholder="example@gmail.com" required data-no-i18n />
+        <p class="pa-hint"><i class="fas fa-lightbulb"></i> Play Store খুলে উপরে ডানে নিজের প্রোফাইল ছবিতে চাপলে Gmail দেখতে পাবেন।</p>
+        <button type="button" class="pa-wa" id="paWaBtn" data-sf-loader="off">
+          <i class="fab fa-whatsapp"></i> WhatsApp-এ পাঠান
+        </button>
       </section>
 
       <ProGuide />
@@ -59,5 +68,65 @@ import ProGuide from '../components/pro/ProGuide.astro';
     .pa-soon { margin: 10px 0 0; color: #5B6B86; font-size: 15px; line-height: 1.6; }
     .pa-note { display: flex; gap: 12px; font-size: 14px; line-height: 1.6; color: #1B2A4A; background: #FFF6F1; }
     .pa-note i { color: #FF6B35; margin-top: 3px; }
+    .pa-label { display: block; margin: 16px 0 6px; font-size: 14px; font-weight: 700; color: #1B2A4A; }
+    .pa-label .required-mark { color: #E53935; }
+    .pa-input { width: 100%; box-sizing: border-box; padding: 13px 14px; border: 1.5px solid #D5DCE8; border-radius: 14px; font-size: 16px; font-family: inherit; color: #1B2A4A; background: #F8FAFC; outline: none; }
+    .pa-input:focus { border-color: #FF6B35; background: #fff; }
+    .pa-input.bad { border-color: #E53935; }
+    .pa-hint { margin: 8px 0 0; font-size: 13px; color: #5B6B86; line-height: 1.5; }
+    .pa-hint i { color: #F59E0B; margin-right: 4px; }
+    .pa-wa { margin-top: 16px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 14px; border: 0; border-radius: 16px; background: #25D366; color: #fff; font-size: 17px; font-weight: 700; font-family: inherit; cursor: pointer; box-shadow: 0 6px 16px rgba(37, 211, 102, 0.28); }
+    .pa-wa i { font-size: 22px; }
+    .pa-wa:active { transform: scale(0.98); }
   </style>
+
+  <script>
+    import { supabase } from '../lib/supabase.js';
+
+    // কোন রোলে অনুমোদন (নোটিফিকেশনের লিংক /pro-app?role=...)
+    const ROLE_LABEL = {
+      rider: 'রাইডার', instant_shop: 'ইনস্ট্যান্ট শপ', shop: 'অনলাইন শপ', club: 'ক্লাব',
+      clinic: 'ক্লিনিক প্রতিনিধি', kajer_hero: 'কাজের হিরো', local_driver: 'লোকাল রাইড চালক',
+    };
+    const box = document.getElementById('paGet');
+    const input = document.getElementById('paGmail') as HTMLInputElement | null;
+    const btn = document.getElementById('paWaBtn');
+    const wa = box?.dataset.wa || '';
+    const role = new URLSearchParams(location.search).get('role') || '';
+    let me = { name: '', phone: '' };
+
+    // লগইন থাকলে নাম ও ফোন মেসেজে বসে যায় (অ্যাডমিন চিনতে পারেন)
+    (async () => {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const uid = session?.user?.id;
+        if (!uid) return;
+        const { data } = await supabase.from('profiles').select('full_name, phone').eq('id', uid).maybeSingle();
+        me = { name: data?.full_name || '', phone: data?.phone || session.user.phone || '' };
+      } catch (_) { /* লগইন ছাড়াও পাঠানো যাবে */ }
+    })();
+
+    function validGmail(v: string) {
+      return /^[^\s@]+@(gmail|googlemail)\.com$/i.test(v);
+    }
+
+    input?.addEventListener('input', () => input.classList.remove('bad'));
+
+    btn?.addEventListener('click', () => {
+      const gmail = (input?.value || '').trim();
+      if (!validGmail(gmail)) {
+        input?.classList.add('bad');
+        input?.focus();
+        (window as any).showToast?.('সঠিক Gmail ঠিকানা লিখুন (যেমন: name@gmail.com)', 'error');
+        return;
+      }
+      const lines = ['আসসালামু আলাইকুম, আমি Smart Feni Pro অ্যাপ পেতে চাই।'];
+      if (me.name) lines.push('নাম: ' + me.name);
+      if (me.phone) lines.push('ফোন: ' + me.phone);
+      if (ROLE_LABEL[role as keyof typeof ROLE_LABEL]) lines.push('রোল: ' + ROLE_LABEL[role as keyof typeof ROLE_LABEL]);
+      lines.push('Play Store Gmail: ' + gmail);
+      const url = 'https://wa.me/' + wa + '?text=' + encodeURIComponent(lines.join('\n'));
+      window.open(url, '_blank', 'noopener');
+    });
+  </script>
 </BaseLayout>
