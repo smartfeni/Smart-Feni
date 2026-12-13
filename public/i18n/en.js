@@ -4811,4 +4811,6 @@ window.SF_I18N_EN = {
 "নেট দুর্বল, ছবি আপলোড হয়নি। আবার সেভ চাপুন": "Weak connection, photo upload failed. Tap save again",
 "ছবি যাচ্ছে ({}/{})": "Uploading photos ({}/{})",
 "দক্ষ কারিগর ডাকুন": "Hire a skilled worker",
+"কাজের হিরো প্রোফাইল ও বুকিং": "Kajer Hero profile & booking",
+"যাচাই করা কারিগর · ঘণ্টা বা দিন হিসেবে বুক করুন": "Verified worker · book by the hour or day",
 };
