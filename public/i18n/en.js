@@ -4810,4 +4810,5 @@ window.SF_I18N_EN = {
 "ছবি যোগ করুন": "Add photo",
 "নেট দুর্বল, ছবি আপলোড হয়নি। আবার সেভ চাপুন": "Weak connection, photo upload failed. Tap save again",
 "ছবি যাচ্ছে ({}/{})": "Uploading photos ({}/{})",
+"দক্ষ কারিগর ডাকুন": "Hire a skilled worker",
 };

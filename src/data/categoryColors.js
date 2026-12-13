@@ -12,6 +12,7 @@ export const categoryColors = {
   housing: '#3B82F6',
   job: '#16A34A',
   repair: '#F59E0B',
+  'kajer-hero': '#EA580C',
   'car-rental': '#8B5CF6',
   courier: '#FF6B35',
   ride: '#6366F1',
