@@ -4855,4 +4855,7 @@ window.SF_I18N_EN = {
 "কী কাজ, কখন?": "What and when?",
 "কোথায়?": "Where?",
 "{} গ্রহণ করলে নোটিফিকেশন পাবেন, তখন তাঁর নম্বর দেখা যাবে।": "You'll be notified when {} accepts, then you'll see their number.",
+"অনুরোধ": "Requested",
+"রওনা": "On the way",
+"অগ্রগতি": "Progress",
 };
