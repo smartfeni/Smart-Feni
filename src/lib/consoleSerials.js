@@ -12,8 +12,8 @@
 // রোগীর ফোনে কল <a href="tel:"> নয়, JS দিয়ে — যাতে কল-ক্লিক অ্যানালিটিক্সে না গোনে।
 // ইউজারের লেখা সব textContent দিয়ে বসে।
 // "ডাক্তার সাজেস্ট" অনুরোধ (request_kind='general', ডাক্তার ডিরেক্টরির ফর্ম): রোগী নির্দিষ্ট ডাক্তার না বেছে সমস্যা লেখেন।
-// অ্যাডমিন কল করে ডাক্তার ঠিক করেন (RPC serial_assign_chamber, দরকারে দিনও বদলায়), তারপর বাকিটা আগের মতো।
-// ডাক্তার ঠিক না হলে কনফার্ম বন্ধ (DB-তেও doctor_required)।
+// ডাক্তার/চেম্বার বাছাইয়ের অপশন নেই (ডিসে ২০২৬ বাদ)। অ্যাডমিন বা "ডাক্তার সাজেশন প্রতিনিধি" (Pro অ্যাপ) কল করে
+// ডাক্তারের নাম, ক্লিনিক, সিরিয়াল নম্বর ও সময় হাতে লিখে কনফার্ম করেন (RPC serial_confirm_general)।
 // ============================================================
 
 import { supabase } from './supabase.js';
@@ -42,33 +42,13 @@ const ERRORS = {
   not_handler: 'এই অনুরোধ অন্য কেউ প্রসেস করছে',
   serial_no_required: 'সিরিয়াল নম্বর লিখুন',
   not_found: 'অনুরোধটি পাওয়া যায়নি',
-  doctor_required: 'আগে ডাক্তার ঠিক করুন',
+  doctor_required: 'ডাক্তারের নাম লিখুন',
+  clinic_required: 'ক্লিনিকের নাম লিখুন',
+  time_required: 'তারিখ ও সময় লিখুন',
   chamber_not_found: 'এই চেম্বার এখন প্রকাশিত নেই, অন্যটা বেছে নিন',
   invalid_date: 'দিনটি আজ থেকে ১৪ দিনের মধ্যে হতে হবে',
 };
 const isHelp = (r) => r.request_kind === 'general';
-const needsDoctor = (r) => isHelp(r) && !r.chamber_id;
-// ডাক্তার বাছাইয়ের তালিকা (প্রকাশিত চেম্বার + ডাক্তার + স্পেশালিটির নাম), একবারই লোড
-let chamberListP = null;
-function loadChamberList() {
-  if (!chamberListP) {
-    chamberListP = Promise.all([
-      supabase.from('doctor_chambers').select('id, place_name, upazila, doctors!inner(name_bn, specialties, status)').eq('status', 'published').eq('doctors.status', 'published').limit(2000),
-      supabase.from('specialties').select('slug, name_bn'),
-    ]).then(([c, sp]) => {
-      if (c.error) throw c.error;
-      const spName = {};
-      (sp.data || []).forEach((x) => { spName[x.slug] = x.name_bn; });
-      return (c.data || []).map((x) => {
-        const specs = ((x.doctors && x.doctors.specialties) || []).map((k) => spName[k] || '').filter(Boolean).join(', ');
-        const label = (x.doctors ? x.doctors.name_bn : 'ডাক্তার') + (specs ? ' (' + specs + ')' : '') + ' — ' + (x.place_name || '');
-        return { id: x.id, label, key: label.toLowerCase() };
-      }).sort((a, b) => a.label.localeCompare(b.label, 'bn'));
-    }).catch((e) => { chamberListP = null; throw e; });
-  }
-  return chamberListP;
-}
-
 function el(tag, cls, text) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -94,7 +74,8 @@ function ago(iso) {
 const isOpen = (r) => OPEN.includes(r.status);
 // যেসব ক্লিনিকে সক্রিয় "সিরিয়াল পাবেন" প্রতিনিধি আছে (লোডের সময় ভরে)
 let repClinics = new Set();
-const isAdminOwned = (r) => !(r.clinic_id && repClinics.has(r.clinic_id));
+let hasGeneralRep = false; // সক্রিয় "ডাক্তার সাজেশন প্রতিনিধি" আছেন কিনা
+const isAdminOwned = (r) => (isHelp(r) && !r.clinic_id ? !hasGeneralRep : !(r.clinic_id && repClinics.has(r.clinic_id)));
 function isLate(r) {
   if (!isOpen(r)) return false;
   if (r.admin_notified_at && !isAdminOwned(r)) return true;
@@ -140,13 +121,16 @@ export function mountConsoleSerials(root, opts = {}) {
     // চলমানগুলো সময়সীমার বাইরে হলেও আসবে
     const [{ data, error }, reps] = await Promise.all([supabase
       .from('serial_requests')
-      .select('id, request_kind, doctor_id, chamber_id, clinic_id, doctor_name, clinic_name, requested_date, status, patient_name, patient_phone, problem, serial_no, rep_note, handled_by, created_at, first_notified_at, last_reminder_at, reminder_count, admin_notified_at, processing_at, closed_at, scrubbed_at')
+      .select('id, request_kind, doctor_id, chamber_id, clinic_id, doctor_name, clinic_name, requested_date, status, patient_name, patient_phone, problem, serial_no, serial_time, rep_note, handled_by, created_at, first_notified_at, last_reminder_at, reminder_count, admin_notified_at, processing_at, closed_at, scrubbed_at')
       .or('created_at.gte.' + since + ',status.in.(pending,processing)')
       .order('created_at', { ascending: false })
       .limit(500),
-    supabase.from('clinic_reps').select('clinic_id').eq('is_active', true).eq('receives_serials', true)]);
+    supabase.from('clinic_reps').select('clinic_id, receives_serials, handles_general_serials').eq('is_active', true).or('receives_serials.eq.true,handles_general_serials.eq.true')]);
     if (my !== seq) return;
-    if (!reps.error) repClinics = new Set((reps.data || []).map((x) => x.clinic_id));
+    if (!reps.error) {
+      repClinics = new Set((reps.data || []).filter((x) => x.receives_serials).map((x) => x.clinic_id));
+      hasGeneralRep = (reps.data || []).some((x) => x.handles_general_serials);
+    }
     if (error) {
       list.replaceChildren(el('div', 'csr-empty', 'লোড করা যায়নি। একটু পরে আবার চেষ্টা করুন।'));
       return;
@@ -251,8 +235,9 @@ export function mountConsoleSerials(root, opts = {}) {
     c.dataset.focusId = r.id;
     const top = el('div', 'csr-top');
     const main = el('div', 'csr-main');
-    main.appendChild(el('div', 'csr-doc', needsDoctor(r) ? 'ডাক্তার এখনো ঠিক হয়নি' : (r.doctor_name || 'ডাক্তার')));
-    main.appendChild(el('div', 'csr-sub', (r.clinic_name || '—') + ' · ' + dayLabel(r.requested_date)));
+    const helpOpen = isHelp(r) && r.status !== 'confirmed';
+    main.appendChild(el('div', 'csr-doc', helpOpen ? 'ডাক্তার ঠিক করে দিন (সাজেশন)' : (r.doctor_name || 'ডাক্তার')));
+    main.appendChild(el('div', 'csr-sub', (helpOpen ? '' : (r.clinic_name || '—') + ' · ') + dayLabel(r.requested_date)));
     top.appendChild(main);
     top.appendChild(el('span', 'csr-st ' + r.status, STATUS_LABEL[r.status] || r.status));
     c.appendChild(top);
@@ -282,16 +267,13 @@ export function mountConsoleSerials(root, opts = {}) {
       pt.appendChild(el('div', 'csr-problem', '৩০ দিন পার হওয়ায় রোগীর তথ্য মুছে গেছে'));
     }
     c.appendChild(pt);
-    if (isOpen(r) && needsDoctor(r)) c.appendChild(assignBox(r, false));
-    else if (isOpen(r)) {
-      c.appendChild(chamberBox(r));
-      if (isHelp(r) && opts.canAct) c.appendChild(assignBox(r, true));
-    }
+    if (isOpen(r) && !isHelp(r)) c.appendChild(chamberBox(r));
 
     const info = el('div', 'csr-info');
     if (isHelp(r)) info.appendChild(el('span', 'csr-pill help', 'ডাক্তার সাজেস্ট চাই'));
     else if (isAdminOwned(r)) info.appendChild(el('span', 'csr-pill adm', 'অ্যাডমিনের দায়িত্বে (প্রতিনিধি নেই)'));
     if (r.serial_no) info.appendChild(el('span', 'csr-pill ok', 'সিরিয়াল নং ' + bn(r.serial_no)));
+    if (r.serial_time) info.appendChild(el('span', 'csr-pill ok', 'সময়: ' + r.serial_time));
     if (r.handled_by) info.appendChild(el('span', 'csr-pill', 'হ্যান্ডেল: ' + (state.names[r.handled_by] || '…')));
     if (n(r.reminder_count)) info.appendChild(el('span', 'csr-pill warn', 'রিমাইন্ডার ' + bn(n(r.reminder_count)) + ' বার'));
     info.appendChild(el('span', 'csr-pill', ago(r.created_at)));
@@ -308,7 +290,7 @@ export function mountConsoleSerials(root, opts = {}) {
     tl.hidden = true;
     [
       ['অনুরোধ এসেছে', r.created_at],
-      [isAdminOwned(r) ? 'অ্যাডমিনকে জানানো' : 'ক্লিনিককে জানানো', r.first_notified_at],
+      [isAdminOwned(r) ? 'অ্যাডমিনকে জানানো' : (isHelp(r) ? 'সাজেশন প্রতিনিধিকে জানানো' : 'ক্লিনিককে জানানো'), r.first_notified_at],
       [n(r.reminder_count) ? 'শেষ রিমাইন্ডার (' + bn(n(r.reminder_count)) + ' বার)' : null, r.last_reminder_at],
       [isAdminOwned(r) && r.admin_notified_at === r.first_notified_at ? null : 'দেরি: অ্যাডমিনকে জানানো', r.admin_notified_at],
       ['প্রসেসিং শুরু' + (r.handled_by && state.names[r.handled_by] ? ' — ' + state.names[r.handled_by] : ''), r.processing_at],
@@ -369,66 +351,6 @@ export function mountConsoleSerials(root, opts = {}) {
     return box;
   }
 
-  // ডাক্তার সাজেস্ট অনুরোধে ডাক্তার/চেম্বার বাছাই (সার্চ করে), দরকারে দিনও বদলানো যায়
-  function assignBox(r, change) {
-    const box = el('div', 'csr-assign');
-    if (!opts.canAct) { box.appendChild(el('div', 'csr-ch-none', 'ডাক্তার এখনো ঠিক হয়নি')); return box; }
-    const body = el('div', 'csr-form');
-    if (change) {
-      const t = el('button', 'csr-tl-btn');
-      t.type = 'button';
-      t.setAttribute('aria-expanded', 'false');
-      t.appendChild(el('span', '', 'অন্য ডাক্তার বাছাই করুন'));
-      t.appendChild(el('i', 'fas fa-chevron-down'));
-      body.hidden = true;
-      t.addEventListener('click', () => { const o = body.hidden; body.hidden = !o; t.setAttribute('aria-expanded', String(o)); if (o) fill(); });
-      box.appendChild(t);
-    } else {
-      box.appendChild(el('div', 'csr-ch-head', '🩺 রোগীর সমস্যা শুনে ডাক্তার ঠিক করুন'));
-    }
-    const l1 = el('label', '', 'ডাক্তার খুঁজুন (নাম, স্পেশালিটি বা চেম্বার)');
-    const qi = el('input'); qi.type = 'search'; qi.placeholder = 'যেমন: মেডিসিন, শিশু, ম্যাক্স';
-    const sel = el('select'); sel.size = 6; sel.className = 'csr-assign-list';
-    const l2 = el('label', '', 'দিন');
-    const ds = el('select');
-    const keep = el('option', '', 'রোগীর চাওয়া দিন: ' + dayLabel(r.requested_date)); keep.value = ''; ds.appendChild(keep);
-    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Dhaka', year: 'numeric', month: 'numeric', day: 'numeric' }).formatToParts(new Date()).map((x) => [x.type, x.value]));
-    const base = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day));
-    for (let i = 0; i < 15; i++) {
-      const v = new Date(base + i * 86400000).toISOString().slice(0, 10);
-      if (v === r.requested_date) continue;
-      const o = el('option', '', dayLabel(v)); o.value = v; ds.appendChild(o);
-    }
-    body.append(l1, qi, sel, l2, ds);
-    const go = el('button', 'csr-btn primary', 'এই ডাক্তার ঠিক করুন');
-    go.type = 'button';
-    body.appendChild(go);
-    box.appendChild(body);
-
-    let all = [];
-    let loaded = false;
-    const paint = () => {
-      const k = qi.value.trim().toLowerCase();
-      const rows = (k ? all.filter((x) => x.key.includes(k)) : all).slice(0, 80);
-      sel.replaceChildren(...rows.map((x) => { const o = el('option', '', x.label); o.value = x.id; return o; }));
-      if (!rows.length) { const o = el('option', '', 'কিছু মেলেনি'); o.disabled = true; sel.appendChild(o); }
-    };
-    async function fill() {
-      if (loaded) return;
-      loaded = true;
-      sel.replaceChildren(el('option', '', 'লোড হচ্ছে…'));
-      try { all = await loadChamberList(); paint(); } catch (_) { loaded = false; sel.replaceChildren(el('option', '', 'লোড করা যায়নি, আবার খুলুন')); }
-    }
-    let t = null;
-    qi.addEventListener('input', () => { clearTimeout(t); t = setTimeout(paint, 150); });
-    go.addEventListener('click', () => {
-      if (!sel.value) { if (window.showToast) window.showToast('তালিকা থেকে একজন ডাক্তার বেছে নিন', 'error'); sel.focus(); return; }
-      run(go, r, 'assign', supabase.rpc('serial_assign_chamber', { p_id: r.id, p_chamber: sel.value, p_date: ds.value || null }));
-    });
-    if (!change) fill();
-    return box;
-  }
-
   function actions(r) {
     const box = el('div', 'csr-act');
     const row = el('div', 'csr-btns');
@@ -441,8 +363,29 @@ export function mountConsoleSerials(root, opts = {}) {
     };
     if (r.status === 'pending') {
       btn('প্রসেসিং শুরু করুন', 'primary', (b) => run(b, r, 'start', supabase.rpc('serial_start_processing', { p_id: r.id })));
-    } else if (needsDoctor(r)) {
-      box.appendChild(el('div', 'csr-ch-none', 'রোগীর সাথে কথা বলে উপরে ডাক্তার ঠিক করুন, তারপর সিরিয়াল কনফার্ম করা যাবে'));
+    } else if (isHelp(r)) {
+      const f = el('div', 'csr-form');
+      const field = (label, ph, max, req) => {
+        const l = el('label', '', label);
+        if (req) l.appendChild(el('span', 'required-mark', '*'));
+        const i = el('input'); i.type = 'text'; i.maxLength = max; i.required = !!req; i.placeholder = ph;
+        f.append(l, i);
+        return i;
+      };
+      const doc = field('ডাক্তারের নাম', 'যেমন: ডা. রহিম উদ্দিন', 80, true);
+      const cli = field('ক্লিনিক / হাসপাতাল', 'যেমন: ফেনী মেডিকেল সেন্টার', 80, true);
+      const no = field('সিরিয়াল নম্বর', 'যেমন: ১২', 20, true);
+      const tm = field('তারিখ ও সময়', 'যেমন: বুধবার, বিকাল ৪:৩০', 40, true);
+      const note = field('রোগীর জন্য নোট (ঐচ্ছিক)', 'যেমন: ১৫ মিনিট আগে আসুন', 200, false);
+      box.appendChild(f);
+      btn('কনফার্ম করুন', 'green', (b) => {
+        const first = [doc, cli, no, tm].find((x) => !x.value.trim());
+        if ((window.SFValidateForm && !window.SFValidateForm(f)) || first) { if (window.showToast) window.showToast('* দেওয়া সব ঘর পূরণ করুন', 'error'); (first || doc).focus(); return; }
+        run(b, r, 'confirm', supabase.rpc('serial_confirm_general', {
+          p_id: r.id, p_doctor_name: doc.value.trim(), p_clinic_name: cli.value.trim(),
+          p_serial_no: no.value.trim(), p_serial_time: tm.value.trim(), p_note: note.value.trim() || null,
+        }));
+      });
       btn('ফোন ধরেনি', 'soft', (b) => {
         if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'নিশ্চিত? আবার চাপুন'; return; }
         run(b, r, 'unreachable', supabase.rpc('serial_close', { p_id: r.id, p_status: 'unreachable', p_note: null }));
@@ -493,7 +436,7 @@ export function mountConsoleSerials(root, opts = {}) {
         load(true);
         return;
       }
-      const msgs = { assign: 'ডাক্তার ঠিক করা হয়েছে। এখন চেম্বারে কল করে সিরিয়াল নিন', start: 'প্রসেসিং শুরু হয়েছে, রোগী জানতে পেরেছেন', confirm: 'সিরিয়াল কনফার্ম হয়েছে', unreachable: 'অনুরোধ বন্ধ করা হয়েছে', cancel: 'অনুরোধ বাতিল করা হয়েছে' };
+      const msgs = { start: 'প্রসেসিং শুরু হয়েছে, রোগী জানতে পেরেছেন', confirm: 'সিরিয়াল কনফার্ম হয়েছে', unreachable: 'অনুরোধ বন্ধ করা হয়েছে', cancel: 'অনুরোধ বাতিল করা হয়েছে' };
       if (window.showToast) window.showToast(msgs[act], 'success');
       if (document.activeElement && list.contains(document.activeElement)) document.activeElement.blur();
       load(true);

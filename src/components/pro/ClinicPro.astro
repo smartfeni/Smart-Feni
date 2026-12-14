@@ -106,7 +106,7 @@ import Skeleton from '../ui/Skeleton.astro';
     const VIEW_PATH = { home: '/pro/clinic', serials: '/pro/clinic/serials', doctors: '/pro/clinic/doctors' };
     const NAMES = () => ({ serials: 'সিরিয়াল রিকোয়েস্ট', doctors: 'ডাক্তার ও চেম্বার' });
 
-    const allowed = (v) => (v === 'serials' ? !!(clinic && clinic.isReceiver) : true);
+    const allowed = (v) => (v === 'serials' ? !!(clinic && (clinic.isReceiver || clinic.handlesGeneral)) : true);
     function viewFromPath() {
       const p = location.pathname.replace(/\/+$/, '');
       return Object.keys(VIEW_PATH).find((k) => VIEW_PATH[k] === p) || 'home';
@@ -144,12 +144,19 @@ import Skeleton from '../ui/Skeleton.astro';
     });
 
     // ---------------- ডেটা ----------------
+    // সিরিয়াল রিকোয়েস্ট ফিল্টার: নিজের ক্লিনিকের + (ডাক্তার সাজেশন প্রতিনিধি হলে) সাধারণ অনুরোধ
+    function serialsFilter(q) {
+      if (clinic.isReceiver && clinic.handlesGeneral) return q.or('clinic_id.eq.' + clinic.id + ',request_kind.eq.general');
+      if (clinic.handlesGeneral) return q.eq('request_kind', 'general');
+      return q.eq('clinic_id', clinic.id);
+    }
+
     async function loadHome() {
       const id = clinic.id;
       const since = new Date(Date.now() - 30 * 86400000).toISOString();
       const [sr, ch] = await Promise.all([
-        clinic.isReceiver
-          ? supabase.from('serial_requests').select('id, status, created_at, processing_at').eq('clinic_id', id).gte('created_at', since).limit(300)
+        (clinic.isReceiver || clinic.handlesGeneral)
+          ? serialsFilter(supabase.from('serial_requests').select('id, status, created_at, processing_at').gte('created_at', since).limit(300))
           : Promise.resolve({ data: null }),
         supabase.from('doctor_chambers')
           .select('id, serial_phone, serial_whatsapp, fee, doctors!inner(id, status), chamber_slots(weekday)')
@@ -193,8 +200,8 @@ import Skeleton from '../ui/Skeleton.astro';
       tx.appendChild(nm);
       const addr = [clinic.address, clinic.phone].map((x) => String(x || '').trim()).filter(Boolean).join(' · ');
       if (addr) { const s = h('small', '', addr); s.setAttribute('data-no-i18n', ''); tx.appendChild(s); }
-      tx.appendChild(h('span', 'kp-pill' + (clinic.isReceiver ? '' : ' off'),
-        clinic.isReceiver ? 'সিরিয়াল আপনি পান' : 'ডাক্তার ম্যানেজার'));
+      const pillText = clinic.isReceiver ? 'সিরিয়াল আপনি পান' : (clinic.handlesGeneral ? 'ডাক্তার সাজেশন আপনি পান' : 'ডাক্তার ম্যানেজার');
+      tx.appendChild(h('span', 'kp-pill' + ((clinic.isReceiver || clinic.handlesGeneral) ? '' : ' off'), pillText));
       row.appendChild(tx);
       c.appendChild(row);
 
@@ -314,7 +321,7 @@ import Skeleton from '../ui/Skeleton.astro';
       // ক্লিনিক তালিকার কল আগেই শুরু (অ্যাডমিন-চেকের সাথে একসাথে)
       const repsQuery = Promise.resolve(supabase
         .from('clinic_reps')
-        .select('receives_serials, clinics!inner(*)')
+        .select('receives_serials, handles_general_serials, clinics!inner(*)')
         .eq('user_id', userId)
         .eq('is_active', true));
       const { data: profile } = await supabase.from('profiles').select('role').eq('id', userId).single();
@@ -325,9 +332,10 @@ import Skeleton from '../ui/Skeleton.astro';
       }
 
       const { data } = await repsQuery;
+      const genRep = (data || []).some((r) => r.handles_general_serials && r.clinics && r.clinics.is_active);
       clinics = (data || [])
         .filter((r) => r.clinics && r.clinics.is_active)
-        .map((r) => ({ ...r.clinics, isReceiver: !!r.receives_serials }))
+        .map((r) => ({ ...r.clinics, isReceiver: !!r.receives_serials, handlesGeneral: genRep }))
         .sort((a, b) => String(a.name).localeCompare(String(b.name), 'bn'));
 
       $('kpLoading').hidden = true;

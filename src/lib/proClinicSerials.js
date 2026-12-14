@@ -5,6 +5,7 @@
 // - চিপ: অপেক্ষায় / প্রসেসিং / সম্পন্ন (সংখ্যাসহ)
 // - কার্ড: ডাক্তার, তারিখ, কতক্ষণ অপেক্ষা, ১২ ঘণ্টা পার হলে লাল, জরুরি লক্ষণে সতর্কতা, রোগীকে কল
 // - অ্যাকশন একই RPC: serial_start_processing / serial_confirm / serial_close
+//   "ডাক্তার সাজেশন প্রতিনিধি" (ctx.clinic.handlesGeneral) সাধারণ অনুরোধও দেখেন; কনফার্ম হাতে-লেখা: serial_confirm_general
 //   কনফার্ম ও বাতিল বটম-শিটে; "ফোন ধরেনি" proAsk দিয়ে (নেটিভ confirm/prompt নেই)
 // - পেজ দেখা গেলে প্রতি ৩০ সেকেন্ডে নীরবে রিফ্রেশ (ডেটা না বদলালে আবার আঁকে না)
 // গোপনীয়তা: কল বাটন <a href="tel:"> নয়, JS দিয়ে ডায়াল — যাতে গ্লোবাল কল-ক্লিক অ্যানালিটিক্সে
@@ -15,7 +16,7 @@ import { isUrgentText } from './serialUrgent.js';
 import { supabase } from './supabase.js';
 import { openSheet, proAsk } from './proSheet.js';
 
-const COLS = 'id, doctor_name, requested_date, status, patient_name, patient_phone, problem, serial_no, rep_note, created_at, processing_at, closed_at, handled_by';
+const COLS = 'id, request_kind, clinic_name, doctor_name, requested_date, status, patient_name, patient_phone, problem, serial_no, serial_time, rep_note, created_at, processing_at, closed_at, handled_by';
 const LATE_HRS = 12;
 const POLL_MS = 30000;
 const isEn = () => !!(window.SFLang && window.SFLang.get() === 'en');
@@ -28,6 +29,10 @@ const ERRORS = {
   not_handler: 'এই অনুরোধ অন্য কেউ প্রসেস করছেন',
   serial_no_required: 'সিরিয়াল নম্বর লিখুন',
   not_found: 'অনুরোধটি পাওয়া যায়নি',
+  doctor_required: 'ডাক্তারের নাম লিখুন',
+  clinic_required: 'ক্লিনিকের নাম লিখুন',
+  time_required: 'তারিখ ও সময় লিখুন',
+  not_general: 'এটা ডাক্তার সাজেশনের অনুরোধ নয়',
 };
 
 const CSS = `
@@ -197,10 +202,12 @@ export function mountClinicSerials(root, ctx) {
     const c = h('div', 'kps-card' + (late ? ' late' : ''));
     const top = h('div', 'kps-top');
     const doc = h('div', 'kps-doc');
-    doc.appendChild(nt(h('b', '', r.doctor_name || '')));
+    const helpOpen = r.request_kind === 'general' && r.status !== 'confirmed';
+    doc.appendChild(nt(h('b', '', helpOpen ? 'ডাক্তার ঠিক করে দিন (সাজেশন)' : (r.doctor_name || ''))));
+    if (r.request_kind === 'general' && r.status === 'confirmed' && r.clinic_name) doc.appendChild(nt(h('span', 'kps-ph', r.clinic_name)));
     const day = h('span', 'kps-day');
     day.appendChild(ic('fa-calendar-day'));
-    day.appendChild(nt(h('span', '', dayLabel(r.requested_date))));
+    day.appendChild(nt(h('span', '', (r.request_kind === 'general' && r.status === 'confirmed' && r.serial_time) ? r.serial_time : dayLabel(r.requested_date))));
     doc.appendChild(day);
     const ag = h('span', 'kps-ago');
     ag.appendChild(ic('fa-clock'));
@@ -270,7 +277,7 @@ export function mountClinicSerials(root, ctx) {
         btn('pri', 'fa-play', 'প্রসেসিং শুরু করুন', (b) => run(r, b, supabase.rpc.bind(supabase, 'serial_start_processing', { p_id: r.id }), 'প্রসেসিং শুরু হয়েছে, রোগী জানতে পেরেছেন ✓'));
         btn('red', '', 'বাতিল', () => cancelSheet(r));
       } else {
-        btn('ok', 'fa-check', 'কনফার্ম করুন', () => confirmSheet(r));
+        btn('ok', 'fa-check', 'কনফার্ম করুন', () => (r.request_kind === 'general' ? confirmGeneralSheet(r) : confirmSheet(r)));
         btn('soft', 'fa-phone-slash', 'ফোন ধরেনি', async (b) => {
           const ok = await proAsk({ title: 'রোগী ফোন ধরেননি?', msg: 'অনুরোধটি বন্ধ হবে, রোগী নোটিফিকেশন পাবেন।', yes: 'হ্যাঁ, বন্ধ করুন', no: 'থাক' });
           if (!ok) return;
@@ -325,7 +332,7 @@ export function mountClinicSerials(root, ctx) {
 
   function summary(r) {
     const s = h('div', 'kps-sum');
-    const b = nt(h('b', '', (r.patient_name || '') + (r.patient_name ? ' · ' : '') + (r.doctor_name || '')));
+    const b = nt(h('b', '', (r.patient_name || '') + (r.patient_name ? ' · ' : '') + (r.request_kind === 'general' && r.status !== 'confirmed' ? 'ডাক্তার সাজেশন' : (r.doctor_name || ''))));
     s.appendChild(b);
     s.appendChild(h('br'));
     s.appendChild(nt(h('span', '', dayLabel(r.requested_date))));
@@ -375,6 +382,56 @@ export function mountClinicSerials(root, ctx) {
     });
   }
 
+  // ডাক্তার সাজেশন অনুরোধ: ডাক্তারের নাম, ক্লিনিক, সিরিয়াল নম্বর ও সময় হাতে লিখে কনফার্ম
+  function confirmGeneralSheet(r) {
+    const uid = 'kpg' + Date.now();
+    const f = h('form', 'kps-f');
+    f.noValidate = true;
+    f.appendChild(summary(r));
+    const field = (key, label, ph, max, req) => {
+      const l = h('label', 'lb', label);
+      if (req) l.appendChild(h('i', 'required-mark', '*'));
+      const inp = nt(h('input', 'kps-in'));
+      inp.id = uid + key;
+      l.htmlFor = inp.id;
+      inp.maxLength = max;
+      inp.required = !!req;
+      inp.placeholder = ph;
+      f.appendChild(l);
+      f.appendChild(inp);
+      if (req) {
+        const err = h('div', 'field-error-msg');
+        err.dataset.errorFor = inp.id;
+        err.setAttribute('role', 'alert');
+        err.appendChild(ic('fa-circle-exclamation'));
+        err.appendChild(h('span', '', label + ' লিখুন'));
+        f.appendChild(err);
+      }
+      return inp;
+    };
+    const doc = field('d', 'ডাক্তারের নাম', 'যেমন: ডা. রহিম উদ্দিন', 80, true);
+    const cli = field('c', 'ক্লিনিক / হাসপাতাল', 'যেমন: ফেনী মেডিকেল সেন্টার', 80, true);
+    const no = field('n', 'সিরিয়াল নম্বর', 'যেমন: ১২', 20, true);
+    const tm = field('t', 'তারিখ ও সময়', 'যেমন: বুধবার, বিকাল ৪:৩০', 40, true);
+    const nn = field('o', 'রোগীর জন্য নোট (ঐচ্ছিক)', 'যেমন: ১৫ মিনিট আগে আসুন', 200, false);
+    f.appendChild(h('p', 'kps-hint', 'কনফার্ম করলে রোগী এই তথ্যসহ নোটিফিকেশন পাবেন, অনুরোধ বন্ধ হবে।'));
+    const save = h('button', 'kps-save', 'কনফার্ম করুন');
+    save.type = 'submit';
+    f.appendChild(save);
+    const sheet = openSheet({ title: 'সিরিয়াল কনফার্ম', body: f });
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const ok = window.SFValidateForm ? window.SFValidateForm(f) : true;
+      const first = [doc, cli, no, tm].find((x) => !x.value.trim());
+      if (!ok || first) { toast('* দেওয়া সব ঘর পূরণ করুন', 'error'); (first || doc).focus(); return; }
+      const done = await run(r, save, () => supabase.rpc('serial_confirm_general', {
+        p_id: r.id, p_doctor_name: doc.value.trim(), p_clinic_name: cli.value.trim(),
+        p_serial_no: no.value.trim(), p_serial_time: tm.value.trim(), p_note: nn.value.trim() || null,
+      }), 'সিরিয়াল কনফার্ম হয়েছে, রোগী জানতে পেরেছেন ✓');
+      if (done) sheet.close();
+    });
+  }
+
   function cancelSheet(r) {
     const uid = 'kpc' + Date.now();
     const f = h('form', 'kps-f');
@@ -405,13 +462,17 @@ export function mountClinicSerials(root, ctx) {
     const my = ++loadSeq;
     if (!silent && !rows) skeleton();
     const since = new Date(Date.now() - 30 * 86400000).toISOString();
-    const { data, error } = await supabase
+    // নিজের ক্লিনিকের + (ডাক্তার সাজেশন প্রতিনিধি হলে) সাধারণ অনুরোধ
+    let query = supabase
       .from('serial_requests')
       .select(COLS)
-      .eq('clinic_id', clinic.id)
       .gte('created_at', since)
       .order('created_at', { ascending: false })
       .limit(300);
+    if (clinic.isReceiver && clinic.handlesGeneral) query = query.or('clinic_id.eq.' + clinic.id + ',request_kind.eq.general');
+    else if (clinic.handlesGeneral) query = query.eq('request_kind', 'general');
+    else query = query.eq('clinic_id', clinic.id);
+    const { data, error } = await query;
     if (my !== loadSeq || stopped) return;
     if (error) {
       if (!rows) {

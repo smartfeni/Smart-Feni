@@ -254,7 +254,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
 
       const { data, error } = await supabase
         .from('clinics')
-        .select('*, clinic_reps(id, user_id, is_active, receives_serials, created_at, profiles!user_id(full_name, phone, avatar_url)), doctor_chambers(count)')
+        .select('*, clinic_reps(id, user_id, is_active, receives_serials, handles_general_serials, created_at, profiles!user_id(full_name, phone, avatar_url)), doctor_chambers(count)')
         .order('created_at', { ascending: false });
 
       if (error) {
@@ -294,6 +294,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       const activeReps = reps.filter((r) => r.is_active).length;
       const chamberCount = c.doctor_chambers?.[0]?.count ?? 0;
       const receiver = receiverOf(c);
+      const gRep = reps.find((r) => r.handles_general_serials && r.is_active);
       const place = [c.address, c.upazila ? UPAZILA_LABELS[c.upazila] || c.upazila : ''].filter(Boolean).join(', ');
 
       const serialChip = !c.is_active
@@ -313,6 +314,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
           ${chip('#EAF2FF', '#2563EB', `ডাক্তার (চেম্বার): ${toBn(chamberCount)}`)}
           ${chip('#F4F7FC', '#44506B', `প্রতিনিধি: ${toBn(activeReps)}`)}
           ${serialChip}
+          ${gRep ? chip('#EAF2FF', '#2563EB', `<i class="fas fa-stethoscope"></i> ডাক্তার সাজেশন: ${esc(gRep.profiles?.full_name || 'নামহীন')}`) : ''}
         </div>
         <div class="c-actions" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px;"></div>`;
 
@@ -441,6 +443,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
             <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end;">
               ${r.is_active ? '' : chip('#F4F7FC', '#5A6E85', 'বন্ধ')}
               ${r.receives_serials && r.is_active ? chip('#EAFBF0', '#1B7A3C', '<i class="fas fa-bell"></i> সিরিয়াল পাবেন') : ''}
+              ${r.handles_general_serials && r.is_active ? chip('#EAF2FF', '#2563EB', '<i class="fas fa-stethoscope"></i> ডাক্তার সাজেশন পাবেন') : ''}
             </div>
           </div>
           <div class="r-actions" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px;"></div>`;
@@ -458,6 +461,11 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
             add('সিরিয়াল গ্রহণ বন্ধ', BTN('#FFF4D6', '#9A6412'), () => setSerialRep(null));
           } else {
             add('<i class="fas fa-bell"></i> সিরিয়াল পাবেন', BTN('#EAFBF0', '#1B7A3C'), () => setSerialRep(r.user_id, p.full_name));
+          }
+          if (r.handles_general_serials) {
+            add('ডাক্তার সাজেশন বন্ধ', BTN('#FFF4D6', '#9A6412'), () => setGeneralRep(null));
+          } else {
+            add('<i class="fas fa-stethoscope"></i> ডাক্তার সাজেশন পাবেন', BTN('#EAF2FF', '#2563EB'), () => setGeneralRep(r.user_id, p.full_name));
           }
           add('নিষ্ক্রিয় করুন', BTN('#F4F7FC', '#5A6E85'), () => setRepActive(r, false));
         } else {
@@ -478,6 +486,15 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       const { error } = await supabase.rpc('set_clinic_serial_rep', { p_clinic: repsClinicId, p_user: userId });
       if (error) { setMsg($('repsMessage'), 'ব্যর্থ: ' + error.message); return; }
       setMsg($('repsMessage'), userId ? `${name || 'প্রতিনিধি'} এখন এই ক্লিনিকের সিরিয়াল রিকোয়েস্ট পাবেন` : 'এই ক্লিনিকে সিরিয়াল রিকোয়েস্ট গ্রহণ বন্ধ করা হয়েছে', 'success');
+      refreshRepsModal();
+    }
+
+    // "ডাক্তার ঠিক করে দিন" ধরনের সব সিরিয়াল রিকোয়েস্টের দায়িত্ব (এক সময়ে একজন)
+    async function setGeneralRep(userId, name) {
+      if (userId && !confirm(`"${name || 'প্রতিনিধি'}" কে "ডাক্তার ঠিক করে দিন" ধরনের সব সিরিয়াল রিকোয়েস্টের দায়িত্ব দেবেন?\n\nতিনি রোগীর নাম, ফোন ও সমস্যা দেখবেন এবং ডাক্তারের নাম, ক্লিনিক, সিরিয়াল নম্বর ও সময় লিখে কনফার্ম করবেন। এক সময়ে একজনই পাবেন, আগের জনের দায়িত্ব বন্ধ হবে।`)) return;
+      const { error } = await supabase.rpc('set_general_serial_rep', { p_user: userId });
+      if (error) { setMsg($('repsMessage'), 'ব্যর্থ: ' + error.message); return; }
+      setMsg($('repsMessage'), userId ? `${name || 'প্রতিনিধি'} এখন "ডাক্তার ঠিক করে দিন" অনুরোধগুলো পাবেন` : 'ডাক্তার সাজেশন প্রতিনিধি বন্ধ করা হয়েছে, এগুলো আবার অ্যাডমিনের কাছে আসবে', 'success');
       refreshRepsModal();
     }
 
