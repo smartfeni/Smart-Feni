@@ -217,8 +217,7 @@ export function mountConsoleSerials(root, opts = {}) {
     const rows = base.filter((r) => chipMatch(state.chip, r)).sort((x, y) => {
       const lx = isLate(x) ? 1 : 0; const ly = isLate(y) ? 1 : 0;
       if (lx !== ly) return ly - lx;
-      if (isOpen(x) && isOpen(y)) return new Date(x.created_at) - new Date(y.created_at); // চলমান: পুরনো আগে
-      return new Date(y.created_at) - new Date(x.created_at);
+      return new Date(y.created_at) - new Date(x.created_at); // নতুন আগে
     });
     list.replaceChildren();
     if (!rows.length) {
