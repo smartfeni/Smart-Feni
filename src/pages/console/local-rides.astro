@@ -34,7 +34,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
         <div id="lmMapWrap" class="lm-mapwrap" hidden>
           <div class="lm-mapsum" id="lmMapSum"></div>
           <div id="lmMap" class="lm-map" data-no-ptr></div>
-          <p class="lm-maphint">সবুজ গাড়ি = ফাঁকা চালক · কমলা গাড়ি = ট্রিপে · লাল পিন = খোলা রিকোয়েস্ট · লাইন = চলমান ট্রিপ। ১৫ সেকেন্ড পর পর আপডেট। চালক Pro অ্যাপ খোলা রাখলেই লোকেশন আসে।</p>
+          <p class="lm-maphint">সবুজ গাড়ি = ফাঁকা চালক · কমলা গাড়ি = ট্রিপে · ধূসর গাড়ি = পুরনো লোকেশন (২৪ ঘণ্টার মধ্যে) · লাল পিন = খোলা রিকোয়েস্ট · লাইন = চলমান ট্রিপ। ১৫ সেকেন্ড পর পর আপডেট। চালক Pro অ্যাপ খোলা রাখলেই লোকেশন আসে।</p>
         </div>
         <div id="lmList" class="lm-list"></div>
         <p class="lm-empty" id="lmEmpty" style="display:none;">এই ট্যাবে কোনো রিকোয়েস্ট নেই</p>
@@ -308,6 +308,8 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       if (!lmMap) {
         try { await loadLeaflet(); lmL = window.L; removeMapRetryBox($('lmMap')); } catch (_) { mapRetryBox($('lmMap'), initLiveMap); return; }
         lmMap = lmL.map('lmMap', { zoomControl: true }).setView(FENI_CENTER, 11);
+        // রিকোয়েস্টের লাল পিন উপজেলার নাম-ব্যাজের (z 455) উপরে থাকবে
+        lmMap.createPane('lmPins').style.zIndex = '620';
         addBaseMap(lmL, lmMap, { poi: false }).catch(() => {});
         // শেয়ার্ড ফেনী ম্যাপ: উপজেলা/ইউনিয়ন বর্ডার + নাম + ফ্রি প্যান (src/lib/feniOverlay.js)
         addFeniOverlay(lmL, lmMap).catch(() => lockMapToFeni(lmMap));
@@ -333,8 +335,16 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       (data.open || []).forEach((r) => {
         if (r.lat == null) return;
         pts.push([r.lat, r.lng]);
-        lmLayers.push(L.circleMarker([r.lat, r.lng], { radius: 9, color: '#fff', weight: 3, fillColor: '#D14343', fillOpacity: 1 })
+        lmLayers.push(L.circleMarker([r.lat, r.lng], { pane: 'lmPins', radius: 9, color: '#fff', weight: 3, fillColor: '#D14343', fillOpacity: 1 })
           .bindPopup(popEl([(r.request_no || 'রিকোয়েস্ট') + ' · ৳' + bn(Math.round(r.fare)), r.pickup + ' → ' + (r.drop || ''), (r.vehicle_types || []).join(', '), timeText(r.created_at) + ' · অফার ' + bn(r.offers)])).addTo(lmMap));
+      });
+      (data.stale_drivers || []).forEach((d) => {
+        pts.push([d.lat, d.lng]);
+        const m = L.marker([d.lat, d.lng], { icon: carIcon(L, d.heading, false), opacity: 0.75 });
+        m.bindPopup(popEl([d.name || 'চালক', [d.vehicle_type, d.vehicle_number].filter(Boolean).join(' · '), 'শেষ লোকেশন: ' + timeText(d.updated_at)], d.phone));
+        lmLayers.push(m.addTo(lmMap));
+        const icon = m.getElement();
+        if (icon) icon.style.filter = 'grayscale(1)';
       });
       (data.drivers || []).forEach((d) => {
         pts.push([d.lat, d.lng]);
@@ -347,6 +357,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       const chip = (label, n) => { const s = el('span'); s.appendChild(document.createTextNode(label + ' ')); s.appendChild(el('b', null, bn(n))); box.appendChild(s); };
       chip('অনলাইন চালক', data.online_total || 0);
       chip('ম্যাপে দেখা যাচ্ছে', (data.drivers || []).length);
+      chip('পুরনো লোকেশন', (data.stale_drivers || []).length);
       chip('ট্রিপে', (data.drivers || []).filter((d) => d.on_trip).length);
       chip('খোলা রিকোয়েস্ট', (data.open || []).length);
       chip('চলমান ট্রিপ', (data.trips || []).length);
