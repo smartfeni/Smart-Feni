@@ -1,358 +1,89 @@
 <!-- path: src/components/shared/AppDownloadPrompt.astro -->
 ---
 // ============================================================
-// কম্পোনেন্ট: Android অ্যাপ ডাউনলোড গেট (স্ট্রিক্ট ভার্সন)
-//
-// নিয়ম:
-//   ✅ Android ব্রাউজারে প্রতিবার ওয়েবসাইট ভিজিটে দেখায় — কোনো cooldown
-//      নেই, কিছুই localStorage/cookie-তে সেভ হয় না
-//   ✅ রিফ্রেশ দিলে আবার আসবে
-//   ❌ iPhone, ডেস্কটপ ও অন্য ডিভাইসে কিছুই দেখায় না
-//   ❌ নেটিভ Capacitor অ্যাপের ভেতরে কখনো না
-//   ❌ হোমপেজ (/) ছাড়া অন্য কোনো পেজে না (শুধু smartfeni.com হোমপেজে আসে)
-//   ❌ সার্চ ইঞ্জিন/প্রিভিউ বটে না (SEO বাঁচাতে)
-//
-// হোমপেজ-গ্লিচ ফিক্স (গুরুত্বপূর্ণ):
-//   আগে JS লোড হওয়ার পর প্রম্পট দেখাত, তাই তার আগে এক ঝলক হোমপেজ
-//   দেখা যেত। এখন কম্পোনেন্টটা <body>-র একদম শুরুতে বসে এবং একটা
-//   সিঙ্ক্রোনাস inline স্ক্রিপ্ট সবকিছু রেন্ডারের আগেই <html>-এ
-//   `sf-app-gate` ক্লাস বসায়। CSS সেই ক্লাস দেখে বাকি সব কনটেন্ট
-//   লুকিয়ে শুধু প্রম্পট দেখায় — কোনো ফেড/ডিলে নেই, তাই কোনো ফ্ল্যাশ নেই।
-//
-// "ব্রাউজারে চালিয়ে যান":
-//   শুধু এই পেজ ভিউয়ের জন্য গেট সরায় (মেমোরিতে, কিছু সেভ হয় না)।
-//   REPROMPT_ON_INTERNAL_NAV = false থাকলে সাইটের ভেতরে এক পেজ থেকে
-//   আরেক পেজে গেলে আবার আসে না; true করলে প্রতিটা পেজেই আসবে।
-//
-// Play Store লিংক কাজ করবে শুধু অ্যাপ লাইভ হওয়ার পর।
+// Android ওয়েব ইনস্টল পপ-আপ (ডিসে ২০২৬) — আগের ফুল-স্ক্রিন গেটের বদলে
+//   • শুধু Android ব্রাউজার; অ্যাপের ভেতরে, iPhone, ডেস্কটপ, বটে নয়
+//   • যেকোনো পেজে ঢোকার ১.৫ সেকেন্ড পর, প্রতি ভিজিটে একবার (sessionStorage)
+//   • Chrome-এর নেটিভ ইনস্টল প্রম্পট পাওয়া গেলে (window.deferredInstallPrompt,
+//     manifest-এর prefer_related_applications) সেটা খোলে; নাহলে Play Store অ্যাপ
+//   • /images/google-play-icon.png (Google-এর অফিসিয়াল ফাইল) থাকলে দেখায়
 // ============================================================
-
-const PLAY_STORE_URL = 'https://play.google.com/store/apps/details?id=com.smartfeni.app';
+const PLAY_WEB = 'https://play.google.com/store/apps/details?id=com.smartfeni.app';
 ---
 
-<script is:inline>
-  (function () {
-    // ⚙️ true করলে সাইটের ভেতরের প্রতিটা পেজ-চেঞ্জেও প্রম্পট আসবে
-    var REPROMPT_ON_INTERNAL_NAV = false;
-
-    try {
-      var ua = navigator.userAgent || '';
-
-      // শুধু Android
-      if (!/Android/i.test(ua)) return;
-
-      // সার্চ ইঞ্জিন / প্রিভিউ বট — কনটেন্ট লুকানো যাবে না
-      if (/bot|crawl|spider|slurp|lighthouse|facebookexternalhit|whatsapp|telegram|preview/i.test(ua)) return;
-
-      // নেটিভ Capacitor অ্যাপ — অ্যাপের ভেতরে কখনোই না
-      var cap = window.Capacitor;
-      if (
-        window.androidBridge ||
-        window.CapacitorAndroid ||
-        (cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform())
-      ) return;
-
-      // শুধু হোমপেজে গেট দেখাবে। অন্য সব পেজে (admin, api, reset-password, services,
-      // clubs, pro-app ইত্যাদি) কখনো নয়
-      if (location.pathname !== '/') return;
-
-      // সাইটের ভেতরের নেভিগেশন (রিলোড বাদে) হলে আবার দেখাবে না
-      if (!REPROMPT_ON_INTERNAL_NAV) {
-        var nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
-        var navType = nav ? nav.type : 'navigate';
-        var internal = document.referrer && document.referrer.indexOf(location.origin) === 0;
-        if (internal && navType !== 'reload') return;
-      }
-
-      document.documentElement.classList.add('sf-app-gate');
-    } catch (e) {}
-
-    // "ব্রাউজারে চালিয়ে যান" — শুধু এই ভিউয়ের জন্য গেট সরায় (কিছু সেভ হয় না)
-    document.addEventListener('click', function (e) {
-      var t = e.target && e.target.closest ? e.target.closest('#sfAppPromptContinue') : null;
-      if (t) document.documentElement.classList.remove('sf-app-gate');
-    });
-  })();
-</script>
-
-<div
-  id="sfAppPrompt"
-  class="sf-app-prompt"
-  role="dialog"
-  aria-modal="true"
-  aria-labelledby="sfAppPromptTitle"
->
-  <div class="sf-app-prompt-glow"></div>
-
-  <div class="sf-app-prompt-inner">
-    <img src="/logo.png" alt="স্মার্ট ফেনী" class="sf-app-prompt-logo" width="76" height="76" />
-
-    <h2 id="sfAppPromptTitle" class="sf-app-prompt-title">স্মার্ট ফেনী অ্যাপ ডাউনলোড করুন</h2>
-    <p class="sf-app-prompt-sub">ফেনীর সব সেবা, আপনার ফোনের হোম স্ক্রিনেই</p>
-
-    <a id="sfAppPromptDownload" class="sf-app-prompt-download" href={PLAY_STORE_URL}>
-      <svg class="sf-app-prompt-play" viewBox="0 0 512 512" aria-hidden="true"><path fill="currentColor" d="M325 234 105 13 325 234 105 13 385 174 325 234ZM47 0Q26 11 25 35V477Q26 501 47 512L304 256L47 0ZM472 226 413 192 472 226 413 192 348 256 413 321 473 286Q487 275 487 256Q487 237 472 226ZM105 499 385 338 105 499 385 338 325 278 105 499Z" /></svg>
-      <span class="sf-app-prompt-download-text">
-        <small>এখনই পান</small>
-        <strong>Google Play থেকে ডাউনলোড করুন</strong>
+<div id="sfInstall" class="sfi-bg" hidden>
+  <div class="sfi-box" role="dialog" aria-modal="true" aria-labelledby="sfiTitle">
+    <div class="sfi-top">
+      <button type="button" class="sfi-x" id="sfiClose" aria-label="বন্ধ করুন">✕</button>
+      <span class="sfi-store">
+        <img src="/images/google-play-icon.png" alt="" width="22" height="22" onerror="this.remove()" />
+        Google Play
       </span>
-    </a>
-
-    <ul class="sf-app-prompt-benefits">
-      <li>
-        <span class="sf-app-prompt-ico"><i class="fas fa-bell"></i></span>
-        <span class="sf-app-prompt-copy">
-          <strong>জরুরি নোটিফিকেশন সাথে সাথে</strong>
-          <span>রক্তের অনুরোধ, অর্ডারের আপডেট আর রাইডারের অফার ফোনে চলে আসবে, ব্রাউজার বন্ধ থাকলেও।</span>
-        </span>
-      </li>
-      <li>
-        <span class="sf-app-prompt-ico"><i class="fas fa-hand-pointer"></i></span>
-        <span class="sf-app-prompt-copy">
-          <strong>এক ট্যাপে সরাসরি খোলে</strong>
-          <span>হোম স্ক্রিনের আইকন থেকে খুললেই আগের পেজ থেকে শুরু, বারবার লিংক খুঁজতে হবে না।</span>
-        </span>
-      </li>
-      <li>
-        <span class="sf-app-prompt-ico"><i class="fas fa-location-dot"></i></span>
-        <span class="sf-app-prompt-copy">
-          <strong>লোকেশন ও ছবি আরও সহজ</strong>
-          <span>রাইড বা ডেলিভারিতে পিকআপ লোকেশন ধরতে এবং বিজ্ঞাপনে ছবি দিতে কম ঝামেলা।</span>
-        </span>
-      </li>
-    </ul>
-
-    <button id="sfAppPromptContinue" class="sf-app-prompt-continue" type="button">
-      ব্রাউজারে চালিয়ে যান
-    </button>
+    </div>
+    <div class="sfi-app">
+      <img src="/logo.png" alt="" width="64" height="64" class="sfi-logo" />
+      <div>
+        <b id="sfiTitle">Smart Feni</b>
+        <span>ফেনীর সব সেবা এক অ্যাপে</span>
+      </div>
+    </div>
+    <a class="sfi-btn" id="sfiInstall" href={PLAY_WEB} data-sf-loader="off" data-nav-loader="off">ইনস্টল</a>
   </div>
 </div>
 
 <style is:global>
-  /* ---------- গেট লজিক: শুধু CSS, তাই রেন্ডারের আগেই কাজ করে ---------- */
-  .sf-app-prompt {
-    display: none;
-  }
-
-  html.sf-app-gate,
-  html.sf-app-gate body {
-    height: 100%;
-    overflow: hidden;
-  }
-
-  html.sf-app-gate body > *:not(#sfAppPrompt) {
-    visibility: hidden !important;
-  }
-
-  html.sf-app-gate .sf-app-prompt {
-    display: flex;
-  }
-
-  /* ---------- ডিজাইন ---------- */
-  .sf-app-prompt {
-    position: fixed;
-    inset: 0;
-    z-index: 100000;
-    background: linear-gradient(180deg, #FFFFFF 0%, #FFF4EE 100%);
-    align-items: center;
-    justify-content: center;
-    padding: 20px;
-    padding-top: calc(20px + env(safe-area-inset-top));
-    padding-bottom: calc(20px + env(safe-area-inset-bottom));
-    overflow-y: auto;
-    visibility: visible;
-  }
-
-  .sf-app-prompt-glow {
-    position: absolute;
-    top: -140px;
-    right: -120px;
-    width: 360px;
-    height: 360px;
-    border-radius: 50%;
-    background: radial-gradient(circle, rgba(255, 107, 53, 0.2) 0%, transparent 70%);
-    pointer-events: none;
-  }
-
-  .sf-app-prompt-inner {
-    position: relative;
-    width: 100%;
-    max-width: 380px;
-    margin: auto;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    text-align: center;
-  }
-
-  .sf-app-prompt-logo {
-    width: 76px;
-    height: 76px;
-    object-fit: contain;
-    border-radius: 22px;
-    background: #FFFFFF;
-    padding: 6px;
-    box-shadow: 0 14px 34px rgba(255, 107, 53, 0.22), 0 3px 10px rgba(27, 42, 74, 0.08);
-    margin-bottom: 16px;
-  }
-
-  .sf-app-prompt-title {
-    font-size: 1.5rem;
-    font-weight: 800;
-    color: #1B2A4A;
-    line-height: 1.3;
-  }
-
-  .sf-app-prompt-sub {
-    margin-top: 6px;
-    font-size: 0.9rem;
-    color: #5A6E85;
-    font-weight: 500;
-    line-height: 1.5;
-  }
-
-  /* প্রধান CTA — স্ক্রিনের সবচেয়ে বড় ও উজ্জ্বল জিনিস */
-  .sf-app-prompt-download {
-    position: relative;
-    width: 100%;
-    margin-top: 22px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 14px;
-    background: #FF6B35;
-    color: #FFFFFF;
-    text-decoration: none;
-    padding: 18px 20px;
-    border-radius: 20px;
-    box-shadow: 0 14px 32px rgba(255, 107, 53, 0.4);
-    animation: sf-app-pulse 2.2s ease-out infinite;
-  }
-
-  .sf-app-prompt-download:active {
-    transform: scale(0.98);
-  }
-
-  .sf-app-prompt-download > .sf-app-prompt-play {
-    width: 1.9rem;
-    height: 1.9rem;
-    flex: none;
-  }
-
-  .sf-app-prompt-download-text {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    line-height: 1.25;
-    text-align: left;
-  }
-
-  .sf-app-prompt-download-text small {
-    font-size: 0.72rem;
-    font-weight: 600;
-    opacity: 0.92;
-  }
-
-  .sf-app-prompt-download-text strong {
-    font-size: 1.05rem;
-    font-weight: 800;
-  }
-
-  @keyframes sf-app-pulse {
-    0% { box-shadow: 0 14px 32px rgba(255, 107, 53, 0.4), 0 0 0 0 rgba(255, 107, 53, 0.45); }
-    70% { box-shadow: 0 14px 32px rgba(255, 107, 53, 0.4), 0 0 0 16px rgba(255, 107, 53, 0); }
-    100% { box-shadow: 0 14px 32px rgba(255, 107, 53, 0.4), 0 0 0 0 rgba(255, 107, 53, 0); }
-  }
-
-  /* সুবিধা — একটা কার্ডে ৩ সারি */
-  .sf-app-prompt-benefits {
-    list-style: none;
-    width: 100%;
-    margin-top: 22px;
-    background: #FFFFFF;
-    border: 1px solid #EEF3F9;
-    border-radius: 20px;
-    box-shadow: 0 6px 20px rgba(27, 42, 74, 0.05);
-    overflow: hidden;
-  }
-
-  .sf-app-prompt-benefits li {
-    display: flex;
-    align-items: flex-start;
-    gap: 12px;
-    padding: 14px 14px;
-    text-align: left;
-  }
-
-  .sf-app-prompt-benefits li + li {
-    border-top: 1px solid #EEF3F9;
-  }
-
-  .sf-app-prompt-ico {
-    width: 36px;
-    height: 36px;
-    border-radius: 12px;
-    background: #FFF0EA;
-    color: #FF6B35;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 0.95rem;
-    flex-shrink: 0;
-  }
-
-  .sf-app-prompt-copy {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    min-width: 0;
-  }
-
-  .sf-app-prompt-copy strong {
-    font-size: 0.88rem;
-    font-weight: 800;
-    color: #1B2A4A;
-    line-height: 1.35;
-  }
-
-  .sf-app-prompt-copy span {
-    font-size: 0.78rem;
-    color: #5A6E85;
-    line-height: 1.5;
-  }
-
-  /* ছোট ও হালকা — যেন নজর ডাউনলোডেই থাকে */
-  .sf-app-prompt-continue {
-    margin-top: 18px;
-    background: none;
-    border: none;
-    color: #A3AFC0;
-    font-size: 0.74rem;
-    font-weight: 600;
-    text-decoration: underline;
-    cursor: pointer;
-    padding: 8px 12px;
-  }
-
-  @media (max-height: 640px) {
-    .sf-app-prompt-logo { width: 60px; height: 60px; margin-bottom: 10px; }
-    .sf-app-prompt-title { font-size: 1.3rem; }
-    .sf-app-prompt-download { margin-top: 16px; padding: 14px 18px; }
-    .sf-app-prompt-benefits { margin-top: 16px; }
-    .sf-app-prompt-benefits li { padding: 10px 12px; }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .sf-app-prompt-download { animation: none; }
-  }
+  .sfi-bg { position: fixed; inset: 0; z-index: 100000; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; padding: 32px; box-sizing: border-box; animation: sfiFade .2s ease-out; }
+  .sfi-bg[hidden] { display: none; }
+  .sfi-box { width: 100%; max-width: 340px; background: #fff; color: #202124; border-radius: 28px; padding: 12px 20px 20px; box-sizing: border-box; box-shadow: 0 8px 28px rgba(0,0,0,.28); display: flex; flex-direction: column; gap: 20px; animation: sfiPop .25s cubic-bezier(.2,0,0,1); }
+  .sfi-top { display: flex; align-items: center; justify-content: space-between; }
+  .sfi-x { width: 44px; height: 44px; margin-left: -10px; border: 0; background: none; color: #D93025; font-size: 22px; font-weight: 700; line-height: 1; cursor: pointer; }
+  .sfi-store { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #5F6368; }
+  .sfi-app { display: flex; align-items: center; gap: 16px; }
+  .sfi-logo { width: 64px; height: 64px; border-radius: 14px; object-fit: contain; flex-shrink: 0; box-shadow: 0 1px 6px rgba(0,0,0,.14); }
+  .sfi-app b { display: block; font-size: 20px; font-weight: 600; }
+  .sfi-app span { display: block; font-size: 14px; color: #5F6368; }
+  .sfi-btn { display: flex; align-items: center; justify-content: center; height: 44px; border-radius: 8px; background: #01875F; color: #fff !important; font-size: 15px; font-weight: 600; text-decoration: none; }
+  @keyframes sfiFade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes sfiPop { from { opacity: 0; transform: scale(.92); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .sfi-bg, .sfi-box { animation: none; } }
 </style>
 
 <script>
   import { isNativeApp } from '../../lib/native-bridge.js';
 
-  // দ্বিতীয় সুরক্ষা: inline চেক কোনোভাবে মিস করলেও নেটিভ অ্যাপের
-  // ভেতরে গেট থাকবে না — লোড হওয়া মাত্র সরিয়ে দেবে
-  if (isNativeApp()) {
-    document.documentElement.classList.remove('sf-app-gate');
+  const KEY = 'sf_install_seen';
+  const PLAY_INTENT = 'intent://details?id=com.smartfeni.app#Intent;scheme=market;package=com.android.vending;S.browser_fallback_url='
+    + encodeURIComponent('https://play.google.com/store/apps/details?id=com.smartfeni.app') + ';end';
+
+  function allowed() {
+    const ua = navigator.userAgent || '';
+    if (!/Android/i.test(ua)) return false;
+    if (/bot|crawl|spider|slurp|lighthouse|facebookexternalhit|whatsapp|telegram|preview/i.test(ua)) return false;
+    if (isNativeApp()) return false;
+    if (/^\/(r|reset-password|delete-account)(\/|$)/.test(location.pathname)) return false;
+    try { if (sessionStorage.getItem(KEY)) return false; } catch (_) { /* স্টোরেজ বন্ধ */ }
+    return true;
+  }
+
+  const box = document.getElementById('sfInstall');
+  const btn = document.getElementById('sfiInstall') as HTMLAnchorElement | null;
+  if (box && btn && allowed()) {
+    const close = () => { box.hidden = true; };
+    btn.href = PLAY_INTENT;
+    setTimeout(() => {
+      box.hidden = false;
+      try { sessionStorage.setItem(KEY, '1'); } catch (_) { /* উপেক্ষা */ }
+    }, 1500);
+    document.getElementById('sfiClose')?.addEventListener('click', close);
+    box.addEventListener('click', (e) => { if (e.target === box) close(); });
+    btn.addEventListener('click', (e) => {
+      const w = window as any;
+      const prompt = w.deferredInstallPrompt;
+      close();
+      if (!prompt) return; // লিংক নিজেই Play Store খুলবে
+      e.preventDefault();
+      w.deferredInstallPrompt = null;
+      prompt.prompt();
+    });
   }
 </script>
