@@ -3,7 +3,7 @@
 // পেজ: /ride/trip?id=<request> — লোকাল রাইডের লাইভ স্ক্রিন (ধাপ ২, নভে ২০২৬; ডিজাইন: ক্যানভাস "অফার আসছে")
 // অবস্থা অনুযায়ী নিচের শিট বদলায় (৫ সেকেন্ড পর পর RPC local_ride_trip; পেজে ফিরলে সাথে সাথে):
 //   open      → খোঁজা হচ্ছে: রাডার, বাকি সময়, অফার কার্ড (রেটিং/ট্রিপ সংখ্যা), গ্রহণ/বাদ,
-//               "ভাড়া +১০ বাড়ান" (local_ride_raise_fare), "রাইড বাতিল" (local_ride_cancel_with_reason)
+//               "ভাড়া বাড়ান" শিট (local_ride_raise_fare; কত বাড়াবেন বা নতুন ভাড়া লেখা, এক বারে সর্বোচ্চ ২০০), "রাইড বাতিল" (local_ride_cancel_with_reason)
 //   confirmed → ড্রাইভার কার্ড, কল/হোয়াটসঅ্যাপ, ট্রিপ শেয়ার, ধাপ (কনফার্ম → পৌঁছেছেন → যাত্রা চলছে → শেষ)।
 //               যাত্রা শুরুর আগে কারণ লিখে বাতিল (local_ride_cancel_with_reason; চালক ও অ্যাডমিন জানেন);
 //               সমস্যা হলে রিপোর্ট (local_ride_report_create)
@@ -128,6 +128,19 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
     #rtModalBody { display: flex; flex-direction: column; gap: 10px; }
     .rt-reason { display: flex; align-items: center; gap: 10px; padding: 12px; border: 1.5px solid #E2E6EE; border-radius: 14px; font-size: 15px; cursor: pointer; }
     .rt-reason input { width: 20px; height: 20px; accent-color: #FF6B35; }
+    .rt-rz-now { display: flex; align-items: baseline; justify-content: space-between; padding: 12px 14px; border-radius: 16px; background: #FFF4EC; }
+    .rt-rz-now small { font-size: 13px; color: #5A6E85; font-weight: 600; }
+    .rt-rz-now b { font-size: 26px; }
+    .rt-rz-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+    .rt-rz-f { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; font-weight: 600; color: #5A6E85; min-width: 0; }
+    .rt-rz-box { display: flex; align-items: center; height: 52px; border-radius: 14px; border: 1.5px solid #E2E6EE; background: #fff; overflow: hidden; }
+    .rt-rz-box:focus-within { border-color: #FF6B35; }
+    .rt-rz-box.bad { border-color: #D14343; }
+    .rt-rz-box input { flex: 1; min-width: 0; width: 100%; border: 0; background: transparent; font: inherit; font-size: 20px; font-weight: 700; color: #1B2A4A; text-align: center; padding: 0; outline: none; -moz-appearance: textfield; }
+    .rt-rz-box input::-webkit-outer-spin-button, .rt-rz-box input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+    .rt-rz-box button { width: 42px; height: 100%; border: 0; background: #F6F7FA; font: inherit; font-size: 22px; font-weight: 700; color: #1B2A4A; cursor: pointer; }
+    .rt-rz-pre { padding-left: 14px; font-size: 18px; font-weight: 700; color: #5A6E85; }
+    .rt-rz-err { margin: 0; min-height: 18px; font-size: 13px; color: #D14343; }
   </style>
 
   <script>
@@ -314,7 +327,7 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
       if (offers.length > lastOfferCount && lastOfferCount >= 0) { try { navigator.vibrate && navigator.vibrate(120); } catch (_) {} }
       lastOfferCount = offers.length;
       const foot = mk('div', 'rt-foot');
-      const raise = mk('button', 'rt-btn soft', 'ভাড়া +১০ বাড়ান' + (raiseInfo ? ' (' + bn(raiseInfo.used) + '/' + bn(raiseInfo.limit) + ')' : '')); raise.type = 'button';
+      const raise = mk('button', 'rt-btn soft', 'ভাড়া বাড়ান' + (raiseInfo ? ' (' + bn(raiseInfo.used) + '/' + bn(raiseInfo.limit) + ')' : '')); raise.type = 'button';
       if (raiseInfo && Number(raiseInfo.remaining) <= 0) { raise.disabled = true; raise.textContent = 'ভাড়া বাড়ানোর লিমিট শেষ'; }
       raise.addEventListener('click', () => raiseFare(raise));
       // বাতিল এখন ⋮ মেনুতে (ভুলে চাপা ঠেকাতে)
@@ -491,7 +504,72 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
       if (!ok) return;
       act(btn, () => supabase.rpc('local_ride_customer_accept_offer', { p_offer_id: o.id }), 'রাইড কনফার্ম হয়েছে ✓');
     }
-    function raiseFare(btn) { act(btn, () => supabase.rpc('local_ride_raise_fare', { p_request_id: id, p_amount: 10 }), 'ভাড়া ৳১০ বাড়ানো হয়েছে'); }
+    // ভাড়া বাড়ানোর শিট: "কত বাড়াবেন" আর "নতুন ভাড়া", দুটোর যেকোনোটা লেখা যায় (অন্যটা নিজে মেলে)। এক বারে ৫–২০০ (DB-তে ব্যাকস্টপ ৫০০)
+    function raiseFare() {
+      const cur = Math.round(Number(trip.fare) || 0);
+      const MIN = 5, MAX = 200, STEP = 5;
+      let add = 10;
+      $('rtModalT').textContent = 'ভাড়া বাড়ান';
+      const b = $('rtModalBody'); b.textContent = '';
+      const now = mk('div', 'rt-rz-now');
+      now.append(mk('small', null, 'এখনকার ভাড়া'), mk('b', null, tk(cur)));
+      const addIn = mk('input'); addIn.type = 'number'; addIn.inputMode = 'numeric'; addIn.min = String(MIN); addIn.max = String(MAX); addIn.setAttribute('aria-label', 'কত টাকা বাড়াবেন');
+      const newIn = mk('input'); newIn.type = 'number'; newIn.inputMode = 'numeric'; newIn.setAttribute('aria-label', 'নতুন ভাড়া');
+      const minus = mk('button', null, '−'); minus.type = 'button'; minus.setAttribute('aria-label', 'কমান');
+      const plus = mk('button', null, '+'); plus.type = 'button'; plus.setAttribute('aria-label', 'বাড়ান');
+      const boxA = mk('div', 'rt-rz-box'); boxA.append(minus, addIn, plus);
+      const boxB = mk('div', 'rt-rz-box'); boxB.append(mk('span', 'rt-rz-pre', '৳'), newIn);
+      const fA = mk('div', 'rt-rz-f'); fA.append(mk('span', null, 'কত বাড়াবেন'), boxA);
+      const fB = mk('div', 'rt-rz-f'); fB.append(mk('span', null, 'নতুন ভাড়া'), boxB);
+      const row = mk('div', 'rt-rz-row'); row.append(fA, fB);
+      const err = mk('p', 'rt-rz-err');
+      err.setAttribute('role', 'alert');
+      const left = raiseInfo ? Number(raiseInfo.remaining) : null;
+      const info = mk('p', 'rt-note', (left != null ? 'এই রাইডে আর ' + bn(left) + ' বার ভাড়া বাড়ানো যাবে। ' : '') + 'প্রতিবার বাড়ানো ১ বার গোনা হয়, তাই একবারেই দরকারমতো বাড়ান।');
+      const btns = mk('div', 'rt-2');
+      const no = mk('button', 'rt-btn muted', 'থাক'); no.type = 'button';
+      const ok = mk('button', 'rt-btn orange', 'ভাড়া বাড়ান'); ok.type = 'button';
+      btns.append(no, ok);
+      b.append(now, row, err, info, btns);
+
+      const problem = () => {
+        if (!Number.isFinite(add)) return 'অঙ্ক লিখুন';
+        if (!Number.isInteger(add)) return 'পূর্ণ সংখ্যা লিখুন';
+        if (add <= 0) return 'নতুন ভাড়া এখনকার চেয়ে বেশি হতে হবে';
+        if (add < MIN) return 'কমপক্ষে ' + tk(MIN) + ' বাড়াতে হবে';
+        if (add > MAX) return 'একবারে সর্বোচ্চ ' + tk(MAX) + ' বাড়ানো যায়';
+        return '';
+      };
+      const paint = () => {
+        const p = problem();
+        const touched = addIn.value !== '' || newIn.value !== '';
+        err.textContent = touched ? p : '';
+        boxA.classList.toggle('bad', !!p && touched);
+        boxB.classList.toggle('bad', !!p && touched);
+        ok.disabled = !!p;
+        ok.textContent = p ? 'ভাড়া বাড়ান' : tk(cur) + ' → ' + tk(cur + add) + ' করুন';
+      };
+      const sync = () => { addIn.value = Number.isFinite(add) ? String(add) : ''; newIn.value = Number.isFinite(add) ? String(cur + add) : ''; paint(); };
+      addIn.addEventListener('input', () => { add = addIn.value === '' ? NaN : Number(addIn.value); newIn.value = Number.isFinite(add) ? String(cur + add) : ''; paint(); });
+      newIn.addEventListener('input', () => { add = newIn.value === '' ? NaN : Number(newIn.value) - cur; addIn.value = Number.isFinite(add) ? String(add) : ''; paint(); });
+      const stepBy = (dir) => {
+        const c = Number.isFinite(add) ? add : 0;
+        const n = dir > 0 ? (Math.floor(c / STEP) + 1) * STEP : (Math.ceil(c / STEP) - 1) * STEP;
+        add = Math.max(MIN, Math.min(MAX, n));
+        sync();
+      };
+      minus.addEventListener('click', () => stepBy(-1));
+      plus.addEventListener('click', () => stepBy(1));
+      no.addEventListener('click', () => { $('rtModal').hidden = true; });
+      ok.addEventListener('click', async () => {
+        if (problem()) { paint(); return; }
+        const amt = add;
+        const done = await act(ok, () => supabase.rpc('local_ride_raise_fare', { p_request_id: id, p_amount: amt }), 'ভাড়া ' + tk(cur) + ' থেকে ' + tk(cur + amt) + ' করা হয়েছে');
+        if (done) $('rtModal').hidden = true;
+      });
+      sync();
+      $('rtModal').hidden = false;
+    }
     async function cancelRide(btn) {
       // অফার না আসা অবস্থায় হাতে সময় থাকলে একটু অপেক্ষা করতে উৎসাহ (বেশিরভাগ বাতিল ১ মিনিটের মধ্যে হচ্ছিল)
       const skew = trip.server_now && trip.__fetchedAt ? new Date(trip.server_now).getTime() - trip.__fetchedAt : 0;
