@@ -344,10 +344,26 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       const pt = en && labels.unions[en];
       return pt ? { lat: pt[0], lng: pt[1] } : null;
     }
+    // পিকআপ বিন্দু: পিন বাছা ইউনিয়নের ভেতরে থাকলে পিনই; বাইরে (যেমন হাতে ইউনিয়ন বাছা, পিন ডিফল্টে ফেনী শহরে) থাকলে ইউনিয়নের কেন্দ্র
+    function pickupPoint() {
+      if (st.pLat == null) return null;
+      const a = areaById(st.pAreaId);
+      if (a && geo && labels) {
+        const hit = findAreaAt(st.pLat, st.pLng, geo);
+        const h = hit ? findArea(hit.upazilaName, hit.unionBn) : null;
+        if (!h || h.id !== a.id) {
+          const en = unionEnOf(a.name_bn);
+          const pt = en && labels.unions[en];
+          if (pt) return { lat: pt[0], lng: pt[1], fixed: true };
+        }
+      }
+      return { lat: st.pLat, lng: st.pLng, fixed: false };
+    }
     function trip() {
       const d = dropPoint();
-      if (!d || st.pLat == null) return null;
-      return estimateTrip(st.pLat, st.pLng, d.lat, d.lng);
+      const p = pickupPoint();
+      if (!d || !p) return null;
+      return estimateTrip(p.lat, p.lng, d.lat, d.lng);
     }
 
     // ---------- সিলেক্ট ----------
@@ -410,14 +426,15 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
         if (st.pLat != null) map.setView([st.pLat, st.pLng], Math.max(map.getZoom(), 15), { animate: false });
         return;
       }
-      if (st.pLat != null) pMarker = L.marker([st.pLat, st.pLng], { icon: pickupIcon(L), interactive: false }).addTo(map);
+      const pp = pickupPoint();
+      if (pp) pMarker = L.marker([pp.lat, pp.lng], { icon: pickupIcon(L), interactive: false }).addTo(map);
       const d = dropPoint();
       if (d) {
         dMarker = L.marker([d.lat, d.lng], { icon: dropIcon(L), interactive: false }).addTo(map);
-        if (st.pLat != null) line = L.polyline([[st.pLat, st.pLng], [d.lat, d.lng]], { color: '#1B2A4A', weight: 3, dashArray: '8 8', interactive: false }).addTo(map);
+        if (pp) line = L.polyline([[pp.lat, pp.lng], [d.lat, d.lng]], { color: '#1B2A4A', weight: 3, dashArray: '8 8', interactive: false }).addTo(map);
       }
       const pts = [];
-      if (st.pLat != null) pts.push([st.pLat, st.pLng]);
+      if (pp) pts.push([pp.lat, pp.lng]);
       if (d) pts.push([d.lat, d.lng]);
       if (pts.length === 2) map.fitBounds(pts, Object.assign({ maxZoom: 15 }, sheetPad()));
       else if (step === 2 && geo) map.fitBounds(getFeniBounds(geo), sheetPad());
@@ -662,7 +679,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       if (!st.pAreaId) { toast(ERR.PICKUP_AREA_REQUIRED); showStep(1, true); return; }
       if (!st.dAreaId) { toast('গন্তব্যের ইউনিয়ন বাছুন'); showStep(2, true); return; }
       if (!st.types.length) { toast(ERR.VEHICLE_TYPE_REQUIRED); showStep(3, true); return; }
-      const pa = areaById(st.pAreaId), da = areaById(st.dAreaId), dp = dropPoint();
+      const pa = areaById(st.pAreaId), da = areaById(st.dAreaId), dp = dropPoint(), pp = pickupPoint();
       st.note = $('rdNote').value.trim();
       const btn = $('rdSubmit');
       submitting = true; btn.disabled = true; btn.textContent = 'পাঠানো হচ্ছে…';
@@ -670,9 +687,9 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
         const { data: newId, error } = await supabase.rpc('local_ride_create', {
           p_pickup_area_id: st.pAreaId,
           p_pickup_text: (st.pLand ? st.pLand + ', ' : '') + pa.name_bn + ', ' + pa.upazila,
-          p_pickup_lat: st.pLat,
-          p_pickup_lng: st.pLng,
-          p_pickup_loc_source: st.pLat != null ? 'map' : 'manual',
+          p_pickup_lat: pp ? pp.lat : null,
+          p_pickup_lng: pp ? pp.lng : null,
+          p_pickup_loc_source: pp && !pp.fixed ? 'map' : 'manual',
           p_drop_area_id: st.dAreaId,
           p_drop_text: (st.dLand ? st.dLand + ', ' : '') + da.name_bn + ', ' + da.upazila,
           p_drop_lat: dp ? dp.lat : null,
@@ -722,7 +739,17 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     $('rdPUpa').addEventListener('change', () => { fillUnions($('rdPUni'), $('rdPUpa').value, null); });
     $('rdPUni').addEventListener('change', () => {
       if (!$('rdPUni').value) return;
-      st.pAreaId = $('rdPUni').value; st.pManual = true; paintPickup(); save();
+      st.pAreaId = $('rdPUni').value; st.pManual = true;
+      // হাতে ইউনিয়ন বাছলে পিনও ওই ইউনিয়নে সরে যায় (আগে পিন ফেনী শহরে থেকে যেত → ভুল দূরত্ব ও পিকআপ লোকেশন)
+      const pa0 = areaById(st.pAreaId);
+      const en0 = pa0 && unionEnOf(pa0.name_bn);
+      const pt0 = en0 && labels && labels.unions[en0];
+      if (pt0) {
+        st.pLat = Math.round(pt0[0] * 1e6) / 1e6;
+        st.pLng = Math.round(pt0[1] * 1e6) / 1e6;
+        if (map) map.setView(pt0, 15, { animate: false });
+      }
+      paintPickup(); save();
     });
     $('rdPLand').addEventListener('input', (e) => { st.pLand = e.target.value.trim().slice(0, 120); paintPickup(); save(); });
     $('rdNext1').addEventListener('click', () => {
