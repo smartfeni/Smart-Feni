@@ -16,6 +16,7 @@ import { isUrgentText } from './serialUrgent.js';
 import { attachNameSuggest } from './serialNameSuggest.js';
 import { supabase } from './supabase.js';
 import { openSheet, proAsk } from './proSheet.js';
+import { moreMenuButton } from './moreMenu.js';
 
 const COLS = 'id, request_kind, clinic_name, doctor_name, requested_date, status, patient_name, patient_phone, problem, serial_no, serial_time, rep_note, created_at, processing_at, closed_at, handled_by';
 const LATE_HRS = 12;
@@ -279,22 +280,32 @@ export function mountClinicSerials(root, ctx) {
       };
       if (r.status === 'pending') {
         btn('pri', 'fa-play', 'প্রসেসিং শুরু করুন', (b) => run(r, b, supabase.rpc.bind(supabase, 'serial_start_processing', { p_id: r.id }), 'প্রসেসিং শুরু হয়েছে, রোগী জানতে পেরেছেন ✓'));
-        btn('red', '', 'বাতিল', () => cancelSheet(r));
+        act.appendChild(moreMenuButton([{ label: 'বাতিল', sub: 'অনুরোধ বন্ধ হবে, রোগী নোটিফিকেশন পাবেন', danger: true, onClick: () => cancelSheet(r) }], 'আরও অপশন'));
       } else {
         btn('ok', 'fa-check', 'কনফার্ম করুন', () => (r.request_kind === 'general' ? confirmGeneralSheet(r) : confirmSheet(r)));
-        btn('soft', 'fa-phone-slash', 'ফোন ধরেনি', async (b) => {
-          const ok = await proAsk({ title: 'রোগী ফোন ধরেননি?', msg: 'অনুরোধটি বন্ধ হবে, রোগী নোটিফিকেশন পাবেন।', yes: 'হ্যাঁ, বন্ধ করুন', no: 'থাক' });
-          if (!ok) return;
-          run(r, b, supabase.rpc.bind(supabase, 'serial_close', { p_id: r.id, p_status: 'unreachable', p_note: null }), 'অনুরোধ বন্ধ করা হয়েছে');
-        });
-        if (r.request_kind === 'general') {
-          btn('soft', 'fa-rotate-left', 'আমি আর পারছি না', async (b) => {
-            const ok = await proAsk({ title: 'অনুরোধটি ছেড়ে দেবেন?', msg: 'অনুরোধটি আবার সব প্রতিনিধির জন্য খুলে যাবে। রোগীকে আর কল করবেন না।', yes: 'হ্যাঁ, ছেড়ে দিন', no: 'থাক' });
+        // বন্ধ করা/ছাড়া/বাতিল চোখের সামনে নয়, ⋮ মেনুতে (SF সিদ্ধান্ত ১৫ ডিসে ২০২৬)
+        const moreItems = [{
+          label: 'ফোন ধরেনি',
+          sub: 'অনুরোধ বন্ধ হবে, রোগী নোটিফিকেশন পাবেন',
+          onClick: async () => {
+            const ok = await proAsk({ title: 'রোগী ফোন ধরেননি?', msg: 'অনুরোধটি বন্ধ হবে, রোগী নোটিফিকেশন পাবেন।', yes: 'হ্যাঁ, বন্ধ করুন', no: 'থাক' });
             if (!ok) return;
-            run(r, b, supabase.rpc.bind(supabase, 'serial_release', { p_id: r.id }), 'অনুরোধ আবার সবার জন্য খুলে দেওয়া হয়েছে');
+            run(r, null, supabase.rpc.bind(supabase, 'serial_close', { p_id: r.id, p_status: 'unreachable', p_note: null }), 'অনুরোধ বন্ধ করা হয়েছে');
+          },
+        }];
+        if (r.request_kind === 'general') {
+          moreItems.push({
+            label: 'আমি আর পারছি না',
+            sub: 'অনুরোধ আবার সব প্রতিনিধির জন্য খুলে যাবে',
+            onClick: async () => {
+              const ok = await proAsk({ title: 'অনুরোধটি ছেড়ে দেবেন?', msg: 'অনুরোধটি আবার সব প্রতিনিধির জন্য খুলে যাবে। রোগীকে আর কল করবেন না।', yes: 'হ্যাঁ, ছেড়ে দিন', no: 'থাক' });
+              if (!ok) return;
+              run(r, null, supabase.rpc.bind(supabase, 'serial_release', { p_id: r.id }), 'অনুরোধ আবার সবার জন্য খুলে দেওয়া হয়েছে');
+            },
           });
         }
-        btn('red', '', 'বাতিল', () => cancelSheet(r));
+        moreItems.push({ label: 'বাতিল', sub: 'অনুরোধ বন্ধ হবে, রোগী নোটিফিকেশন পাবেন', danger: true, onClick: () => cancelSheet(r) });
+        act.appendChild(moreMenuButton(moreItems, 'আরও অপশন'));
       }
       c.appendChild(act);
     }
