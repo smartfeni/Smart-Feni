@@ -151,6 +151,7 @@ import Skeleton from '../../components/ui/Skeleton.astro';
     import { supabase } from '../../lib/supabase.js';
     import { rememberRole } from '../../lib/proRoles.js';
     import { startDriverPinger, pingNow } from '../../lib/rideLive.js';
+    import { limitErrorText, limitWarning, myLimits, reofferWarning, releasePreNote } from '../../lib/rideLimits.js';
 
     const $ = (id) => document.getElementById(id);
     const BN = '০১২৩৪৫৬৭৮৯';
@@ -218,11 +219,11 @@ import Skeleton from '../../components/ui/Skeleton.astro';
     function errText(error) {
       const m = String((error && error.message) || '');
       const k = Object.keys(ERR).find((key) => m.includes(key));
-      return k ? ERR[k] : 'কাজটা করা যায়নি, আবার চেষ্টা করুন';
+      return k ? ERR[k] : (limitErrorText(error) || 'কাজটা করা যায়নি, আবার চেষ্টা করুন');
     }
     const EXPECTED = /NOT_REPORTABLE|REPORT_WINDOW_CLOSED|ALREADY_REPORTED|DAILY_LIMIT|REASON_INVALID|UPAZILA_|NOT_APPROVED|DRIVER_OFFLINE|REQUEST_NOT_|SELF_|VEHICLE_MISMATCH|AREA_|OFFER_EXISTS|PRICE_INVALID|CANNOT_COMPLETE|TOO_MANY_AREAS|AUTH_REQUIRED|ALREADY_STARTED|REASON_REQUIRED|NOT_ALLOWED|FORBIDDEN/;
 
-    async function act(btn, fn, okMsg, after) {
+    async function act(btn, fn, okMsg, after, warn) {
       if (busy) return;
       busy = true;
       btn.disabled = true;
@@ -232,15 +233,35 @@ import Skeleton from '../../components/ui/Skeleton.astro';
       if (res && res.error) {
         btn.disabled = false;
         toast(errText(res.error));
-        if (window.SFReportError && !EXPECTED.test(String(res.error.message || ''))) {
+        if (window.SFReportError && !limitErrorText(res.error) && !EXPECTED.test(String(res.error.message || ''))) {
           window.SFReportError({ kind: 'api_fail', action: 'local_ride_driver_action', title: 'লোকাল ড্রাইভার অ্যাকশন ব্যর্থ', message: String(res.error.message || '') });
         }
         await refresh(true);
         return;
       }
       toast(okMsg, 'success');
+      if (warn) showDriverWarn(res.data, warn);
       if (after) after();
       await refresh(true);
+    }
+
+    // একশনের পর লিমিট ওয়ার্নিং: সার্ভারের রিটার্নে limits থাকলে সেটা, নইলে local_ride_my_limits()
+    async function showDriverWarn(data, warn) {
+      try {
+        const parts = [];
+        if (warn.keys) {
+          let src = data && data.limits;
+          if (!src) { const lm = await myLimits(); src = lm && lm.driver; }
+          const w = limitWarning(src, warn.keys);
+          if (w) parts.push(w);
+        }
+        if (warn.reoffer) {
+          const { data: rs } = await supabase.rpc('local_ride_reoffer_state', { p_request_id: warn.reoffer });
+          const rw = reofferWarning(rs);
+          if (rw) parts.push(rw);
+        }
+        parts.forEach((p, i) => setTimeout(() => toast(p.text, p.level), 1300 + i * 2600));
+      } catch (_) { /* ওয়ার্নিং না এলেও কাজ ঠিক */ }
     }
 
     function leftText(expiresAt) {
@@ -317,7 +338,7 @@ import Skeleton from '../../components/ui/Skeleton.astro';
         card.appendChild(el('p', 'pl-mine', 'আপনার অফার ৳' + bn(Math.round(Number(r.my_offer_price))) + ' — যাত্রীর উত্তরের অপেক্ষা'));
         const acts = el('div', 'pl-acts');
         const w = el('button', 'pl-btn pl-danger', 'অফার প্রত্যাহার'); w.type = 'button';
-        w.addEventListener('click', () => act(w, () => supabase.rpc('local_ride_driver_withdraw_offer', { p_request_id: r.id }), 'অফার প্রত্যাহার করা হয়েছে'));
+        w.addEventListener('click', () => act(w, () => supabase.rpc('local_ride_driver_withdraw_offer', { p_request_id: r.id }), 'অফার প্রত্যাহার করা হয়েছে', null, { reoffer: r.id }));
         acts.appendChild(w);
         card.appendChild(acts);
         return card;
@@ -343,7 +364,7 @@ import Skeleton from '../../components/ui/Skeleton.astro';
       send.addEventListener('click', () => {
         const price = Math.round(Number(inp.value));
         if (!price || price < 1 || price > 100000) { toast('দাম ঠিকভাবে লিখুন'); inp.focus(); return; }
-        act(send, () => supabase.rpc('local_ride_driver_offer', { p_request_id: r.id, p_price: price }), 'অফার পাঠানো হয়েছে ✓', () => offerOpen.delete(r.id));
+        act(send, () => supabase.rpc('local_ride_driver_offer', { p_request_id: r.id, p_price: price }), 'অফার পাঠানো হয়েছে ✓', () => offerOpen.delete(r.id), { keys: ['offers', 'pending'], reoffer: r.id });
       });
       return card;
     }
@@ -415,7 +436,7 @@ import Skeleton from '../../components/ui/Skeleton.astro';
     }
 
     // যাত্রা শুরুর আগে ট্রিপ ছাড়া (বটম শিট) — কারণ (string) ফেরত দেয়, বাদ দিলে null
-    function askRelease() {
+    function askRelease(preNote) {
       return new Promise((resolve) => {
         const wrap = document.createElement('div');
         wrap.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(27,42,74,.55);display:flex;align-items:flex-end;justify-content:center;';
@@ -424,7 +445,7 @@ import Skeleton from '../../components/ui/Skeleton.astro';
         sheet.style.cssText = 'background:#fff;width:100%;max-width:480px;max-height:90vh;overflow:auto;border-radius:20px 20px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px));box-shadow:0 -6px 24px rgba(0,0,0,.18);';
         const title = el('div', null, 'ট্রিপ ছেড়ে দেবেন?');
         title.style.cssText = 'font-size:16px;font-weight:700;color:#1B2A4A;margin-bottom:6px;';
-        const hint = el('p', null, 'রাইডটা আবার অন্য ড্রাইভারদের কাছে যাবে। যাত্রী ও অ্যাডমিন কারণসহ জানবেন। বারবার ছাড়লে অ্যাডমিন ব্যবস্থা নিতে পারেন।');
+        const hint = el('p', null, 'রাইডটা আবার অন্য ড্রাইভারদের কাছে যাবে। যাত্রী ও অ্যাডমিন কারণসহ জানবেন। বারবার ছাড়লে অ্যাডমিন ব্যবস্থা নিতে পারেন।' + (preNote ? ' ' + preNote : ''));
         hint.style.cssText = 'margin:0 0 10px;font-size:13px;color:#64748b;line-height:1.5;';
         const lb = el('label', null, 'কারণ');
         lb.htmlFor = 'plReleaseWhy';
@@ -534,9 +555,9 @@ import Skeleton from '../../components/ui/Skeleton.astro';
           rl.type = 'button';
           rl.style.cssText = 'width:100%;margin-top:10px;';
           rl.addEventListener('click', async () => {
-            const why = await askRelease();
+            const why = await askRelease(releasePreNote((await myLimits() || {}).driver));
             if (!why) return;
-            act(rl, () => supabase.rpc('local_ride_driver_release', { p_request_id: t.id, p_reason: why }), 'ট্রিপ ছেড়ে দেওয়া হয়েছে, রাইড আবার অন্যদের কাছে গেছে');
+            act(rl, () => supabase.rpc('local_ride_driver_release', { p_request_id: t.id, p_reason: why }), 'ট্রিপ ছেড়ে দেওয়া হয়েছে, রাইড আবার অন্যদের কাছে গেছে', null, { keys: ['release'] });
           });
           card.appendChild(rl);
         }

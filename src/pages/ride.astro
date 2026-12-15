@@ -155,6 +155,15 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       </div>
     </div>
 
+    <!-- বাতিল লিমিটের ব্লক: local_ride_my_limits().customer.blocked_until (অ্যাডমিন তুলে দিতে পারেন) -->
+    <div class="rd-login" id="rdBlocked" hidden>
+      <div class="rd-card">
+        <h2 class="rd-h">এখন নতুন রাইড নেওয়া যাচ্ছে না</h2>
+        <p class="rd-sub" id="rdBlockedTxt"></p>
+        <a class="rd-cta" href="/" style="display:flex;align-items:center;justify-content:center;text-decoration:none;">হোমে ফিরে যান</a>
+      </div>
+    </div>
+
     <!-- অ্যাডমিন লোকাল রাইড বন্ধ রাখলে (site_settings.accept_local_ride = 'false') -->
     <div class="rd-login" id="rdPaused" hidden>
       <div class="rd-card">
@@ -296,6 +305,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     import { fitFullFeni } from '../lib/feniMapView.js';
     import { addFeniOverlay } from '../lib/feniOverlay.js';
     import { fetchActiveRides, tripUrl } from '../lib/rideActive.js';
+    import { limitErrorText, myLimits } from '../lib/rideLimits.js';
     import { getCurrentPosition } from '../lib/native-bridge.js';
     import { fetchDeliveryFare } from '../lib/fareCalc.js';
     import { fetchNearby, etaMinutes, carIcon } from '../lib/rideLive.js';
@@ -703,9 +713,10 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
         if (error) {
           const m = String(error.message || '');
           const k = Object.keys(ERR).find((x) => m.includes(x));
-          toast(k ? ERR[k] : 'রিকোয়েস্ট পাঠানো যায়নি, আবার চেষ্টা করুন');
+          const lm = k ? '' : limitErrorText(error);
+          toast(k ? ERR[k] : (lm || 'রিকোয়েস্ট পাঠানো যায়নি, আবার চেষ্টা করুন'));
           if (m.includes('TOO_MANY_OPEN')) setTimeout(() => { fetchActiveRides().then((r) => { location.href = r.length ? tripUrl(r[0].id) : '/my-orders'; }); }, 1500);
-          else if (!k && window.SFReportError) window.SFReportError({ kind: 'api_fail', action: 'local_ride_create', title: 'লোকাল রাইড রিকোয়েস্ট ব্যর্থ (/ride)', message: m });
+          else if (!k && !lm && window.SFReportError) window.SFReportError({ kind: 'api_fail', action: 'local_ride_create', title: 'লোকাল রাইড রিকোয়েস্ট ব্যর্থ (/ride)', message: m });
           return;
         }
         try { sessionStorage.removeItem(DRAFT_KEY); } catch (_) {}
@@ -786,6 +797,17 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       if (session) {
         const rides = await fetchActiveRides();
         if (rides.length) { location.replace(tripUrl(rides[0].id)); return; }
+      }
+      // লিমিটের ব্লক: বেশি বাতিল হলে নির্দিষ্ট সময় নতুন রাইড বন্ধ (অ্যাডমিন চাইলে তুলে দিতে পারেন)
+      if (session) {
+        const lmt = await myLimits();
+        const until = lmt && lmt.customer && lmt.customer.blocked_until;
+        if (until && new Date(until).getTime() > Date.now()) {
+          const w = bn(new Date(until).toLocaleString('en-GB', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Dhaka' }));
+          $('rdBlockedTxt').textContent = 'অল্প সময়ে অনেকগুলো রাইড বাতিল হয়েছে, তাই ' + w + '-এর পর আবার রাইড নিতে পারবেন। জরুরি হলে অ্যাডমিনের সাথে যোগাযোগ করুন।';
+          $('rdBlocked').hidden = false;
+          return;
+        }
       }
       // অ্যাডমিন সুইচ (কনসোল → সেটিংস → লোকাল রাইড নেওয়া): বন্ধ থাকলে ফ্লো না দেখিয়ে নোটিশ।
       // DB-তে local_ride_create-ও SERVICE_PAUSED দেয়, এটা শুধু শুরুতেই জানিয়ে দেওয়া।

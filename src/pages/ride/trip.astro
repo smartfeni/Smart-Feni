@@ -137,6 +137,7 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
     import { fetchTripDriverLoc, etaMinutes, carIcon } from '../../lib/rideLive.js';
     import { lockMapToFeni } from '../../lib/feniMapView.js';
     import { addFeniOverlay } from '../../lib/feniOverlay.js';
+    import { limitErrorText, limitWarning, myLimits, cancelPreNote } from '../../lib/rideLimits.js';
 
     const $ = (id) => document.getElementById(id);
     const id = new URLSearchParams(location.search).get('id') || '';
@@ -162,12 +163,13 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
     let pollT = null, tickT = null, busy = false;
     let pickedStars = 0;
     let lastOfferCount = -1;
+    let raiseInfo = null; // { used, limit, remaining } — ভাড়া বাড়ানোর কাউন্টার (local_ride_fare_raises)
     let drvLoc = null, drvMarker = null, drvFitted = false;
 
     const toast = (m, t) => { if (window.showToast) window.showToast(m, t || 'error'); };
     const mk = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
     const svgI = (paths) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); paths.forEach((d) => { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); s.appendChild(p); }); return s; };
-    const errMsg = (e, fb) => { const m = String((e && e.message) || ''); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : fb; };
+    const errMsg = (e, fb) => { const m = String((e && e.message) || ''); const k = Object.keys(ERR).find((x) => m.includes(x)); return k ? ERR[k] : (limitErrorText(e) || fb); };
     const tk = (n) => '৳' + bn(Math.round(Number(n) || 0));
     const hidden = () => { try { return JSON.parse(sessionStorage.getItem(HIDE_KEY) || '[]'); } catch (_) { return []; } };
     function hideOffer(oid) { try { const h = hidden(); h.push(oid); sessionStorage.setItem(HIDE_KEY, JSON.stringify(h.slice(-50))); } catch (_) {} }
@@ -310,7 +312,8 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
       if (offers.length > lastOfferCount && lastOfferCount >= 0) { try { navigator.vibrate && navigator.vibrate(120); } catch (_) {} }
       lastOfferCount = offers.length;
       const foot = mk('div', 'rt-2');
-      const raise = mk('button', 'rt-btn soft', 'ভাড়া +১০ বাড়ান'); raise.type = 'button';
+      const raise = mk('button', 'rt-btn soft', 'ভাড়া +১০ বাড়ান' + (raiseInfo ? ' (' + bn(raiseInfo.used) + '/' + bn(raiseInfo.limit) + ')' : '')); raise.type = 'button';
+      if (raiseInfo && Number(raiseInfo.remaining) <= 0) { raise.disabled = true; raise.textContent = 'ভাড়া বাড়ানোর লিমিট শেষ'; }
       const cancel = mk('button', 'rt-btn red', 'রাইড বাতিল'); cancel.type = 'button';
       raise.addEventListener('click', () => raiseFare(raise));
       cancel.addEventListener('click', () => cancelRide(cancel));
@@ -453,9 +456,13 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
       if (busy) return false;
       busy = true; if (btn) btn.disabled = true;
       try {
-        const { error } = await fn();
+        const { data: res, error } = await fn();
         if (error) { toast(errMsg(error, fb || 'হয়নি, আবার চেষ্টা করুন')); return false; }
         if (okMsg) toast(okMsg, 'success');
+        // লিমিট ওয়ার্নিং: কতবার হলো, আর কতবার বাকি, পেরোলে কত ঘণ্টা ব্রেক (সার্ভারের limits থেকে)
+        if (res && res.limits && res.limits.fare_raise) raiseInfo = res.limits.fare_raise;
+        const lw = limitWarning(res && res.limits);
+        if (lw) setTimeout(() => toast(lw.text, lw.level), okMsg ? 1300 : 0);
         await load();
         return true;
       } catch (_) { toast('নেটওয়ার্ক সমস্যা, আবার চেষ্টা করুন'); return false; }
@@ -490,7 +497,8 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
       const txt = noOffer && left >= 5
         ? 'রিকোয়েস্ট আরো ' + bn(left) + ' মিনিট চালু থাকবে। চালকদের অনলাইনে এসে অফার দিতে একটু সময় লাগে। তবু বাতিল করবেন?'
         : 'বাতিল করলে চালকদের কাছে আর দেখাবে না।';
-      const ok = await confirmBox('রাইড বাতিল করবেন?', txt, 'বাতিল করুন', 'navy', noOffer && left >= 5 ? 'অপেক্ষা করি' : 'না');
+      const pre = cancelPreNote(await myLimits(), false);
+      const ok = await confirmBox('রাইড বাতিল করবেন?', pre ? txt + ' ' + pre : txt, 'বাতিল করুন', 'navy', noOffer && left >= 5 ? 'অপেক্ষা করি' : 'না');
       if (!ok) return;
       act(btn, () => supabase.rpc('local_ride_cancel_with_reason', { p_request_id: id, p_reason: null }), 'রাইড বাতিল হয়েছে');
     }
@@ -498,7 +506,9 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
     function cancelConfirmed(btn) {
       $('rtModalT').textContent = 'রাইড বাতিল করবেন?';
       const b = $('rtModalBody'); b.textContent = '';
-      b.appendChild(mk('p', 'rt-note', 'চালক আপনার কাছে আসছেন। বাতিল করলে চালক কারণসহ জানবেন। বারবার বাতিল করলে অ্যাডমিন দেখবেন।'));
+      const cn = mk('p', 'rt-note', 'চালক আপনার কাছে আসছেন। বাতিল করলে চালক কারণসহ জানবেন। বারবার বাতিল করলে অ্যাডমিন দেখবেন।');
+      b.appendChild(cn);
+      myLimits().then((lm) => { const pre = cancelPreNote(lm, true); if (pre) cn.textContent += ' ' + pre; });
       const f = mk('form'); f.noValidate = true;
       f.style.cssText = 'display:flex;flex-direction:column;gap:6px;';
       const lb = mk('label', null, 'বাতিলের কারণ'); lb.htmlFor = 'rtCancelWhy';
@@ -597,6 +607,7 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) { setPill('লগইন করুন', ''); if (window.openAuthModal) window.openAuthModal('login'); supabase.auth.onAuthStateChange((e, s) => { if (s) location.reload(); }); return; }
       initMap();
+      try { const { data: fr } = await supabase.rpc('local_ride_fare_raises', { p_request_id: id }); if (fr) raiseInfo = fr; } catch (_) {}
       await load();
       if (trip && ['open', 'confirmed'].includes(trip.status)) startPoll();
     }
