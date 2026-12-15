@@ -18,6 +18,7 @@
 
 import { supabase } from './supabase.js';
 import { isUrgentText } from './serialUrgent.js';
+import { attachNameSuggest } from './serialNameSuggest.js';
 
 const BN = '০১২৩৪৫৬৭৮৯';
 const bn = (v) => String(v).replace(/\d/g, (d) => BN[Number(d)]);
@@ -383,6 +384,7 @@ export function mountConsoleSerials(root, opts = {}) {
       };
       const doc = field('ডাক্তারের নাম', 'যেমন: ডা. রহিম উদ্দিন', 80, true);
       const cli = field('ক্লিনিক / হাসপাতাল', 'যেমন: ফেনী মেডিকেল সেন্টার', 80, true);
+      attachNameSuggest({ doctorInput: doc, clinicInput: cli }); // নাম মিললে সাজেশন
       const no = field('সিরিয়াল নম্বর', 'যেমন: ১২', 20, true);
       const tm = field('তারিখ ও সময়', 'যেমন: বুধবার, বিকাল ৪:৩০', 40, true);
       const note = field('রোগীর জন্য নোট (ঐচ্ছিক)', 'যেমন: ১৫ মিনিট আগে আসুন', 200, false);

@@ -13,6 +13,7 @@
 // ============================================================
 
 import { isUrgentText } from './serialUrgent.js';
+import { attachNameSuggest } from './serialNameSuggest.js';
 import { supabase } from './supabase.js';
 import { openSheet, proAsk } from './proSheet.js';
 
@@ -421,6 +422,7 @@ export function mountClinicSerials(root, ctx) {
     };
     const doc = field('d', 'ডাক্তারের নাম', 'যেমন: ডা. রহিম উদ্দিন', 80, true);
     const cli = field('c', 'ক্লিনিক / হাসপাতাল', 'যেমন: ফেনী মেডিকেল সেন্টার', 80, true);
+    attachNameSuggest({ doctorInput: doc, clinicInput: cli }); // নাম মিললে সাজেশন
     const no = field('n', 'সিরিয়াল নম্বর', 'যেমন: ১২', 20, true);
     const tm = field('t', 'তারিখ ও সময়', 'যেমন: বুধবার, বিকাল ৪:৩০', 40, true);
     const nn = field('o', 'রোগীর জন্য নোট (ঐচ্ছিক)', 'যেমন: ১৫ মিনিট আগে আসুন', 200, false);
