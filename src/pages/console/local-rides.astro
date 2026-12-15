@@ -29,6 +29,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
           <button type="button" class="lm-tab" data-tab="closed">বাতিল</button>
           <button type="button" class="lm-tab" data-tab="map">লাইভ ম্যাপ</button>
           <button type="button" class="lm-tab" data-tab="reports">রিপোর্ট <span class="lm-count lm-count-red" id="lmReportCount" style="display:none;">0</span></button>
+          <button type="button" class="lm-tab" data-tab="blocks">লিমিট ব্লক <span class="lm-count lm-count-red" id="lmBlockCount" style="display:none;">0</span></button>
         </div>
 
         <div id="lmMapWrap" class="lm-mapwrap" hidden>
@@ -418,6 +419,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       $('lmList').hidden = isMap;
       if (isMap) { $('lmEmpty').style.display = 'none'; initLiveMap(); return; }
       if (tab === 'reports') { renderReports(); return; }
+      if (tab === 'blocks') { renderBlocks(); return; }
       const box = $('lmList');
       box.textContent = '';
       const items = rows.filter((r) => r.group === tab);
@@ -507,6 +509,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
         const s = JSON.stringify(rp.data);
         if (s !== repSig) { repSig = s; reports = rp.data; if (tab === 'reports') renderReports(); }
       }
+      if (tab === 'blocks' || !blocksLoaded) await loadBlocks();
       const open = reports.filter((r) => r.status === 'open').length;
       const c = $('lmReportCount');
       c.textContent = bn(open);
@@ -514,7 +517,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     }
 
     // নিষ্পত্তি/বাদের নোট (বটম শিট) — নোট স্ট্রিং ('' হতে পারে) ফেরত দেয়, বাদ দিলে null
-    function askAdminNote(titleText, okLabel) {
+    function askAdminNote(titleText, okLabel, hintText) {
       return new Promise((resolve) => {
         const wrap = document.createElement('div');
         wrap.style.cssText = 'position:fixed;inset:0;z-index:99999;background:rgba(27,42,74,.55);display:flex;align-items:flex-end;justify-content:center;';
@@ -522,7 +525,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
         sheet.style.cssText = 'background:#fff;width:100%;max-width:480px;border-radius:20px 20px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px));';
         const t = el('div', null, titleText);
         t.style.cssText = 'font-size:16px;font-weight:700;color:#1B2A4A;margin-bottom:4px;';
-        const h = el('div', null, 'এই নোট রিপোর্টকারীকে নোটিফিকেশনে দেখানো হবে (ঐচ্ছিক)।');
+        const h = el('div', null, hintText || 'এই নোট রিপোর্টকারীকে নোটিফিকেশনে দেখানো হবে (ঐচ্ছিক)।');
         h.style.cssText = 'font-size:13px;color:#64748b;margin-bottom:10px;';
         const ta = document.createElement('textarea');
         ta.maxLength = 500; ta.rows = 3; ta.placeholder = 'যেমন: ড্রাইভারকে সতর্ক করা হয়েছে';
@@ -614,10 +617,86 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       });
     }
 
+    // ===== লিমিট ব্লক: বেশি বাতিল/অফার/ট্রিপ ছাড়লে নির্দিষ্ট সময় ব্লক (অ্যাডমিন চাইলে তুলে দিতে পারে) =====
+    // RPC admin_local_ride_limit_blocks() (তালিকা), admin_local_ride_lift_limit(p_user_id, p_note) (তোলা + কাউন্টার রিসেট + নোটিফিকেশন)
+    // অনুমতি: local_ride.manage (সার্ভারে চেক)। সংখ্যা site_settings.lr_limit_*-এ।
+    let blocks = [];
+    let blocksLoaded = false;
+    let blocksDenied = false;
+    let blocksSig = '';
+    function untilText(iso) {
+      const d = new Date(iso);
+      if (isNaN(d)) return '';
+      return bn(d.toLocaleString('en-GB', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Dhaka' }));
+    }
+    function blockReasons(b) {
+      const d = b.detail || {};
+      const out = [];
+      const part = (label, s) => label + ' ' + bn(s.used) + '/' + bn(s.limit) + ' (' + bn(s.break_hours) + ' ঘণ্টায়)';
+      if (b.role === 'customer') {
+        if (d.cancel && Number(d.cancel.remaining) <= 0) out.push(part('বাতিল', d.cancel));
+        if (d.cancel_confirmed && Number(d.cancel_confirmed.remaining) <= 0) out.push(part('কনফার্মের পর বাতিল', d.cancel_confirmed));
+      } else {
+        if (d.offer_blocked_until && d.offers) out.push(part('অফার', d.offers));
+        if (d.release_blocked_until && d.release) out.push(part('ট্রিপ ছাড়া', d.release));
+      }
+      return out;
+    }
+    async function loadBlocks() {
+      blocksLoaded = true;
+      const { data, error } = await supabase.rpc('admin_local_ride_limit_blocks');
+      if (error) { blocksDenied = /not_allowed|42501/.test(String(error.message || '')); blocks = []; }
+      else { blocksDenied = false; blocks = Array.isArray(data) ? data : []; }
+      const c = $('lmBlockCount');
+      c.textContent = bn(blocks.length);
+      c.style.display = blocks.length ? '' : 'none';
+      const s = JSON.stringify([blocks, blocksDenied]);
+      if (s !== blocksSig) { blocksSig = s; if (tab === 'blocks') renderBlocks(); }
+    }
+    async function liftBlock(btn, b) {
+      const note = await askAdminNote('ব্লক তুলে দেবেন?', 'ব্লক তুলুন', 'ইউজারের কাউন্টারও শূন্য হবে এবং তাকে নোটিফিকেশন যাবে। নোট শুধু অ্যাডমিন লগে থাকবে (ঐচ্ছিক)।');
+      if (note === null) return;
+      btn.disabled = true;
+      const { data, error } = await supabase.rpc('admin_local_ride_lift_limit', { p_user_id: b.user_id, p_note: note || null });
+      if (error || (data && data.ok === false)) {
+        btn.disabled = false;
+        toast(error && /not_allowed|42501/.test(String(error.message || '')) ? 'এই কাজের অনুমতি নেই' : 'কাজটা করা যায়নি, আবার চেষ্টা করুন');
+        return;
+      }
+      toast('ব্লক তুলে দেওয়া হয়েছে, ইউজারকে জানানো হয়েছে', 'success');
+      blocksSig = '';
+      await loadBlocks();
+    }
+    function renderBlocks() {
+      const box = $('lmList');
+      box.textContent = '';
+      $('lmEmpty').textContent = blocksDenied ? 'ব্লক তালিকা দেখার অনুমতি নেই' : 'এখন কেউ লিমিটের ব্লকে নেই';
+      $('lmEmpty').style.display = blocks.length ? 'none' : 'block';
+      blocks.forEach((b) => {
+        const card = el('div', 'lm-card');
+        const row = el('div', 'lm-row');
+        row.appendChild(el('span', 'lm-no', (b.role === 'driver' ? 'ড্রাইভার' : 'যাত্রী') + ' · ব্লকে আছেন'));
+        row.appendChild(el('span', 'lm-time', untilText(b.blocked_until) + ' পর্যন্ত'));
+        card.appendChild(row);
+        const meta = el('div', 'lm-meta');
+        blockReasons(b).forEach((t) => meta.appendChild(el('span', 'lm-chip-r', t)));
+        card.appendChild(meta);
+        const who = el('div', 'lm-who');
+        who.appendChild(personLine('ইউজার', b.name, b.phone));
+        card.appendChild(who);
+        const acts = el('div', 'lm-racts');
+        const ok = el('button', 'lm-rbtn ok', 'ব্লক তুলুন'); ok.type = 'button';
+        ok.addEventListener('click', () => liftBlock(ok, b));
+        acts.appendChild(ok);
+        card.appendChild(acts);
+        box.appendChild(card);
+      });
+    }
+
     // নোটিফিকেশন লিংক: /admin/local-rides?tab=reports
     try {
       const qt = new URLSearchParams(window.location.search).get('tab');
-      if (qt === 'reports' || qt === 'map') {
+      if (qt === 'reports' || qt === 'map' || qt === 'blocks') {
         tab = qt;
         document.querySelectorAll('.lm-tab').forEach((x) => x.classList.toggle('active', x.dataset.tab === qt));
       }
