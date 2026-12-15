@@ -177,6 +177,9 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     const POLL_MS = 15000;
 
     let rows = [];
+    let limitN = 100;      // তালিকায় কতটা রিকোয়েস্ট (আরও দেখুন চাপলে +১০০)
+    let exact = null;      // বক্সের আসল সংখ্যা (সব রিকোয়েস্ট গুনে), ৬০ সেকেন্ডে একবার
+    let exactAt = 0;
     let tab = 'open';
     let sig = '';
     let timer = null;
@@ -209,9 +212,10 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
         .from('local_ride_requests')
         .select('id, request_no, customer_id, pickup_area_id, pickup_text, drop_area_id, drop_text, vehicle_type_ids, passengers, fare, final_price, status, accepted_driver_id, expires_at, created_at, cancelled_by, started_at')
         .order('created_at', { ascending: false })
-        .limit(100);
+        .limit(limitN);
       if (error) { $('lmEmpty').textContent = 'লোড করতে সমস্যা হয়েছে'; $('lmEmpty').style.display = 'block'; return; }
       const list = reqs || [];
+      loadExact();
       const reqIds = list.map((r) => r.id);
       const custIds = [...new Set(list.map((r) => r.customer_id))];
       const drvIds = [...new Set(list.map((r) => r.accepted_driver_id).filter(Boolean))];
@@ -287,9 +291,30 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       set(openIds.has(r.id));
     }
 
+    // বক্সের সংখ্যা: তালিকার ১০০টা নয়, ডাটাবেজের সব রিকোয়েস্ট থেকে (head count, ডেটা আসে না)
+    async function loadExact() {
+      if (Date.now() - exactAt < 60000) return;
+      exactAt = Date.now();
+      const q = () => supabase.from('local_ride_requests').select('id', { count: 'exact', head: true });
+      const nowIso = new Date().toISOString();
+      try {
+        const [a, b, c, d] = await Promise.all([
+          q(),
+          q().eq('status', 'completed'),
+          q().eq('status', 'confirmed'),
+          q().eq('status', 'open').gt('expires_at', nowIso),
+        ]);
+        if (a.error || b.error || c.error || d.error) { exactAt = 0; return; }
+        const total = a.count || 0, completed = b.count || 0, confirmed = c.count || 0, open = d.count || 0;
+        exact = { open, confirmed, completed, closed: Math.max(0, total - open - confirmed - completed) };
+        paintStats();
+      } catch (_) { exactAt = 0; }
+    }
+
     function paintStats() {
       const cnt = { open: 0, confirmed: 0, completed: 0, closed: 0 };
       rows.forEach((r) => { cnt[r.group]++; });
+      if (exact) Object.assign(cnt, exact);
       $('lmOpenCount').textContent = bn(cnt.open);
       const box = $('lmStats');
       box.textContent = '';
@@ -436,6 +461,13 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
         detailToggle(card, r);
         box.appendChild(card);
       });
+      // তালিকা ১০০-এ কাটা থাকলে আরও পুরনো দেখার বাটন
+      if (rows.length >= limitN) {
+        const more = el('button', 'lm-more', 'আরও পুরনো রিকোয়েস্ট দেখুন');
+        more.type = 'button';
+        more.addEventListener('click', () => { limitN += 100; sig = ''; more.disabled = true; more.textContent = 'লোড হচ্ছে…'; load(); });
+        box.appendChild(more);
+      }
     }
 
     // ===== সতর্কতা বার + রিপোর্ট =====
