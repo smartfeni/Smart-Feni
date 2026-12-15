@@ -45,6 +45,8 @@ const ERRORS = {
   doctor_required: 'ডাক্তারের নাম লিখুন',
   clinic_required: 'ক্লিনিকের নাম লিখুন',
   time_required: 'তারিখ ও সময় লিখুন',
+  not_general: 'এটা ডাক্তার সাজেশনের অনুরোধ নয়',
+  not_a_general_rep: 'এই ব্যক্তি এখন ডাক্তার সাজেশন প্রতিনিধি নন',
   chamber_not_found: 'এই চেম্বার এখন প্রকাশিত নেই, অন্যটা বেছে নিন',
   invalid_date: 'দিনটি আজ থেকে ১৪ দিনের মধ্যে হতে হবে',
 };
@@ -75,6 +77,7 @@ const isOpen = (r) => OPEN.includes(r.status);
 // যেসব ক্লিনিকে সক্রিয় "সিরিয়াল পাবেন" প্রতিনিধি আছে (লোডের সময় ভরে)
 let repClinics = new Set();
 let hasGeneralRep = false; // সক্রিয় "ডাক্তার সাজেশন প্রতিনিধি" আছেন কিনা
+let generalReps = []; // [{ user_id, name }] এসাইন করার তালিকা
 const isAdminOwned = (r) => (isHelp(r) && !r.clinic_id ? !hasGeneralRep : !(r.clinic_id && repClinics.has(r.clinic_id)));
 function isLate(r) {
   if (!isOpen(r)) return false;
@@ -125,11 +128,15 @@ export function mountConsoleSerials(root, opts = {}) {
       .or('created_at.gte.' + since + ',status.in.(pending,processing)')
       .order('created_at', { ascending: false })
       .limit(500),
-    supabase.from('clinic_reps').select('clinic_id, receives_serials, handles_general_serials').eq('is_active', true).or('receives_serials.eq.true,handles_general_serials.eq.true')]);
+    supabase.from('clinic_reps').select('clinic_id, user_id, receives_serials, handles_general_serials, profiles!user_id(full_name)').eq('is_active', true).or('receives_serials.eq.true,handles_general_serials.eq.true')]);
     if (my !== seq) return;
     if (!reps.error) {
       repClinics = new Set((reps.data || []).filter((x) => x.receives_serials).map((x) => x.clinic_id));
       hasGeneralRep = (reps.data || []).some((x) => x.handles_general_serials);
+      const seen = new Set();
+      generalReps = (reps.data || [])
+        .filter((x) => x.handles_general_serials && !seen.has(x.user_id) && seen.add(x.user_id))
+        .map((x) => ({ user_id: x.user_id, name: (x.profiles && x.profiles.full_name) || 'নাম নেই' }));
     }
     if (error) {
       list.replaceChildren(el('div', 'csr-empty', 'লোড করা যায়নি। একটু পরে আবার চেষ্টা করুন।'));
@@ -198,7 +205,7 @@ export function mountConsoleSerials(root, opts = {}) {
   function render() {
     // ইনপুটে লেখার সময় অটো-রিফ্রেশে কার্ড বদলাবে না
     const a = document.activeElement;
-    if (a && list.contains(a) && a.tagName === 'INPUT') return;
+    if (a && list.contains(a) && (a.tagName === 'INPUT' || a.tagName === 'SELECT')) return;
 
     const base = baseRows();
     chips.replaceChildren();
@@ -251,11 +258,14 @@ export function mountConsoleSerials(root, opts = {}) {
     if (r.patient_name || r.patient_phone) {
       const line = el('div', 'csr-pline');
       line.appendChild(el('b', '', r.patient_name || 'রোগী'));
-      if (r.patient_phone) {
+      if (r.patient_phone && r.status === 'pending') {
+        // প্রসেসিং শুরু না করা পর্যন্ত রোগীর নম্বর দেখানো হয় না
+        line.appendChild(el('span', 'csr-pill', 'নম্বর দেখতে আগে "প্রসেসিং শুরু করুন" চাপুন'));
+      } else if (r.patient_phone) {
         const call = el('button', 'csr-call');
         call.type = 'button';
         call.appendChild(el('i', 'fas fa-phone'));
-        call.appendChild(document.createTextNode(bn(r.patient_phone)));
+        call.appendChild(document.createTextNode(String(r.patient_phone)));
         call.addEventListener('click', () => { window.location.href = 'tel:' + String(r.patient_phone).replace(/[^\d+]/g, ''); });
         line.appendChild(call);
       }
@@ -332,7 +342,7 @@ export function mountConsoleSerials(root, opts = {}) {
       const b = el('button', 'csr-ch-call');
       b.type = 'button';
       b.appendChild(el('i', 'fas fa-phone'));
-      b.appendChild(document.createTextNode(bn(phone)));
+      b.appendChild(document.createTextNode(phone));
       b.addEventListener('click', () => { window.location.href = 'tel:' + phone.replace(/[^\d+]/g, ''); });
       row.appendChild(b);
     }
@@ -407,6 +417,30 @@ export function mountConsoleSerials(root, opts = {}) {
         run(b, r, 'unreachable', supabase.rpc('serial_close', { p_id: r.id, p_status: 'unreachable', p_note: null }));
       });
     }
+    // ডাক্তার সাজেশন অনুরোধ: অ্যাডমিন চাইলে মার্কেটে ফেরত দিতে বা নির্দিষ্ট প্রতিনিধিকে এসাইন করতে পারেন
+    if (isHelp(r)) {
+      const cands = generalReps.filter((g) => g.user_id !== r.handled_by);
+      if (cands.length) {
+        const as = el('div', 'csr-form');
+        as.appendChild(el('label', '', r.status === 'processing' ? 'অন্য প্রতিনিধিকে দিন' : 'নির্দিষ্ট প্রতিনিধিকে দিন'));
+        const sel = el('select');
+        sel.style.cssText = 'width:100%;min-height:44px;border-radius:12px;border:1.5px solid #E1E8F2;padding:0 10px;font:inherit;background:#fff;';
+        const o0 = el('option', '', 'প্রতিনিধি বেছে নিন'); o0.value = ''; sel.appendChild(o0);
+        cands.forEach((g) => { const o = el('option', '', g.name); o.value = g.user_id; sel.appendChild(o); });
+        as.appendChild(sel);
+        box.appendChild(as);
+        btn('এসাইন করুন', 'soft', (b) => {
+          if (!sel.value) { if (window.showToast) window.showToast('আগে প্রতিনিধি বেছে নিন', 'error'); sel.focus(); return; }
+          run(b, r, 'assign', supabase.rpc('serial_assign_to', { p_id: r.id, p_user: sel.value }));
+        });
+      }
+      if (r.status === 'processing') {
+        btn('মার্কেটে ফেরত', 'soft', (b) => {
+          if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'নিশ্চিত? আবার চাপুন'; return; }
+          run(b, r, 'release', supabase.rpc('serial_release', { p_id: r.id }));
+        });
+      }
+    }
     // বাতিল: কারণ লেখার ঘর খুলে, তারপর নিশ্চিত
     const cancelWrap = el('div', 'csr-form');
     cancelWrap.hidden = true;
@@ -435,7 +469,7 @@ export function mountConsoleSerials(root, opts = {}) {
         load(true);
         return;
       }
-      const msgs = { start: 'প্রসেসিং শুরু হয়েছে, রোগী জানতে পেরেছেন', confirm: 'সিরিয়াল কনফার্ম হয়েছে', unreachable: 'অনুরোধ বন্ধ করা হয়েছে', cancel: 'অনুরোধ বাতিল করা হয়েছে' };
+      const msgs = { start: 'প্রসেসিং শুরু হয়েছে, রোগী জানতে পেরেছেন', confirm: 'সিরিয়াল কনফার্ম হয়েছে', unreachable: 'অনুরোধ বন্ধ করা হয়েছে', cancel: 'অনুরোধ বাতিল করা হয়েছে', assign: 'প্রতিনিধিকে দেওয়া হয়েছে', release: 'মার্কেটে ফেরত দেওয়া হয়েছে, সব প্রতিনিধি জানবেন' };
       if (window.showToast) window.showToast(msgs[act], 'success');
       if (document.activeElement && list.contains(document.activeElement)) document.activeElement.blur();
       load(true);

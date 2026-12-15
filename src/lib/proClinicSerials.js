@@ -235,7 +235,10 @@ export function mountClinicSerials(root, ctx) {
       p.appendChild(pn);
       if (r.problem) p.appendChild(nt(h('div', 'kps-prob', r.problem)));
       if (isUrgentText(r.problem)) p.appendChild(h('div', 'kps-urg', '⚠️ রোগী জরুরি লক্ষণের কথা লিখেছেন। আগে কল করে অবস্থা জানুন; জরুরি মনে হলে ৯৯৯-এ কল করতে বা এখনই হাসপাতালে যেতে বলুন।'));
-      if (r.patient_phone) {
+      if (r.patient_phone && r.status === 'pending') {
+        // প্রসেসিং শুরু না করা পর্যন্ত রোগীর নম্বর দেখানো হয় না
+        p.appendChild(h('div', 'kps-hint', 'রোগীর নম্বর দেখতে আগে "প্রসেসিং শুরু করুন" চাপুন'));
+      } else if (r.patient_phone) {
         if (open) {
           const cb = h('button', 'kps-call');
           cb.type = 'button';
@@ -283,6 +286,13 @@ export function mountClinicSerials(root, ctx) {
           if (!ok) return;
           run(r, b, supabase.rpc.bind(supabase, 'serial_close', { p_id: r.id, p_status: 'unreachable', p_note: null }), 'অনুরোধ বন্ধ করা হয়েছে');
         });
+        if (r.request_kind === 'general') {
+          btn('soft', 'fa-rotate-left', 'আমি আর পারছি না', async (b) => {
+            const ok = await proAsk({ title: 'অনুরোধটি ছেড়ে দেবেন?', msg: 'অনুরোধটি আবার সব প্রতিনিধির জন্য খুলে যাবে। রোগীকে আর কল করবেন না।', yes: 'হ্যাঁ, ছেড়ে দিন', no: 'থাক' });
+            if (!ok) return;
+            run(r, b, supabase.rpc.bind(supabase, 'serial_release', { p_id: r.id }), 'অনুরোধ আবার সবার জন্য খুলে দেওয়া হয়েছে');
+          });
+        }
         btn('red', '', 'বাতিল', () => cancelSheet(r));
       }
       c.appendChild(act);

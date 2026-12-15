@@ -294,7 +294,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       const activeReps = reps.filter((r) => r.is_active).length;
       const chamberCount = c.doctor_chambers?.[0]?.count ?? 0;
       const receiver = receiverOf(c);
-      const gRep = reps.find((r) => r.handles_general_serials && r.is_active);
+      const gReps = reps.filter((r) => r.handles_general_serials && r.is_active);
       const place = [c.address, c.upazila ? UPAZILA_LABELS[c.upazila] || c.upazila : ''].filter(Boolean).join(', ');
 
       const serialChip = !c.is_active
@@ -314,7 +314,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
           ${chip('#EAF2FF', '#2563EB', `ডাক্তার (চেম্বার): ${toBn(chamberCount)}`)}
           ${chip('#F4F7FC', '#44506B', `প্রতিনিধি: ${toBn(activeReps)}`)}
           ${serialChip}
-          ${gRep ? chip('#EAF2FF', '#2563EB', `<i class="fas fa-stethoscope"></i> ডাক্তার সাজেশন: ${esc(gRep.profiles?.full_name || 'নামহীন')}`) : ''}
+          ${gReps.length ? chip('#EAF2FF', '#2563EB', `<i class="fas fa-stethoscope"></i> ডাক্তার সাজেশন: ${esc(gReps.map((x) => x.profiles?.full_name || 'নামহীন').join(', '))}`) : ''}
         </div>
         <div class="c-actions" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px;"></div>`;
 
@@ -463,9 +463,9 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
             add('<i class="fas fa-bell"></i> সিরিয়াল পাবেন', BTN('#EAFBF0', '#1B7A3C'), () => setSerialRep(r.user_id, p.full_name));
           }
           if (r.handles_general_serials) {
-            add('ডাক্তার সাজেশন বন্ধ', BTN('#FFF4D6', '#9A6412'), () => setGeneralRep(null));
+            add('ডাক্তার সাজেশন বন্ধ', BTN('#FFF4D6', '#9A6412'), () => setGeneralRep(r.user_id, p.full_name, false));
           } else {
-            add('<i class="fas fa-stethoscope"></i> ডাক্তার সাজেশন পাবেন', BTN('#EAF2FF', '#2563EB'), () => setGeneralRep(r.user_id, p.full_name));
+            add('<i class="fas fa-stethoscope"></i> ডাক্তার সাজেশন পাবেন', BTN('#EAF2FF', '#2563EB'), () => setGeneralRep(r.user_id, p.full_name, true));
           }
           add('নিষ্ক্রিয় করুন', BTN('#F4F7FC', '#5A6E85'), () => setRepActive(r, false));
         } else {
@@ -489,12 +489,12 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       refreshRepsModal();
     }
 
-    // "ডাক্তার ঠিক করে দিন" ধরনের সব সিরিয়াল রিকোয়েস্টের দায়িত্ব (এক সময়ে একজন)
-    async function setGeneralRep(userId, name) {
-      if (userId && !confirm(`"${name || 'প্রতিনিধি'}" কে "ডাক্তার ঠিক করে দিন" ধরনের সব সিরিয়াল রিকোয়েস্টের দায়িত্ব দেবেন?\n\nতিনি রোগীর নাম, ফোন ও সমস্যা দেখবেন এবং ডাক্তারের নাম, ক্লিনিক, সিরিয়াল নম্বর ও সময় লিখে কনফার্ম করবেন। এক সময়ে একজনই পাবেন, আগের জনের দায়িত্ব বন্ধ হবে।`)) return;
-      const { error } = await supabase.rpc('set_general_serial_rep', { p_user: userId });
+    // "ডাক্তার ঠিক করে দিন" ধরনের সিরিয়াল রিকোয়েস্টের দায়িত্ব: একাধিক জন পারেন, যে আগে প্রসেসিং শুরু করে সে-ই পায়
+    async function setGeneralRep(userId, name, on) {
+      if (on && !confirm(`"${name || 'প্রতিনিধি'}" কে "ডাক্তার ঠিক করে দিন" ধরনের সিরিয়াল রিকোয়েস্টের দায়িত্ব দেবেন?\n\nতিনি রোগীর নাম ও সমস্যা দেখবেন; "প্রসেসিং শুরু করুন" চাপলে নম্বরও দেখবেন। একাধিক প্রতিনিধি থাকলে যে আগে প্রসেসিং শুরু করবেন, অনুরোধ তার হবে।`)) return;
+      const { error } = await supabase.rpc('set_general_serial_rep_on', { p_user: userId, p_on: !!on });
       if (error) { setMsg($('repsMessage'), 'ব্যর্থ: ' + error.message); return; }
-      setMsg($('repsMessage'), userId ? `${name || 'প্রতিনিধি'} এখন "ডাক্তার ঠিক করে দিন" অনুরোধগুলো পাবেন` : 'ডাক্তার সাজেশন প্রতিনিধি বন্ধ করা হয়েছে, এগুলো আবার অ্যাডমিনের কাছে আসবে', 'success');
+      setMsg($('repsMessage'), on ? `${name || 'প্রতিনিধি'} এখন "ডাক্তার ঠিক করে দিন" অনুরোধগুলো পাবেন` : `${name || 'প্রতিনিধি'} আর "ডাক্তার ঠিক করে দিন" অনুরোধ পাবেন না`, 'success');
       refreshRepsModal();
     }
 
