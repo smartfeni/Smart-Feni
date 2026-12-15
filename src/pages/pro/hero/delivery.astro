@@ -1039,6 +1039,7 @@ const riderGuideSteps = [
     import { getCurrentPosition } from '../../../lib/native-bridge.js';
     import { findMapLink, createNavButton, renderAddressWithNav } from '../../../lib/mapLinks.js';
     import { marketBadge, marketRiderHtml, bindMarketRider, foldRiderCard } from '../../../lib/marketRider.js';
+    import { moreMenuButton } from '../../../lib/moreMenu.js';
     import { mountRiderBkash, scrollToBkashCard } from '../../../lib/riderBkash.js';
     import { walletHref } from '../../../lib/riderWallet.js';
     import { mountAdvanceVerify } from '../../../lib/marketAdvance.js';
@@ -1513,10 +1514,8 @@ const riderGuideSteps = [
             </div>
           ` : ''}
           ${(req.status === 'delivered' || (req.status === 'confirmed' && isPickupDone)) ? `<button class="btn-confirm-delivery" data-request-id="${huEsc(req.id)}"><i class="fas fa-check"></i> ডেলিভারি সম্পন্ন করুন</button>` : ''}
-          <button class="dispute-link" data-request-id="${huEsc(req.id)}">সমস্যা হয়েছে? রিপোর্ট করুন</button>
-          ${(req.status === 'confirmed' && !isPickupDone) ? (req.release_requested_at
-            ? `<div style="margin-top:8px;padding:10px 12px;background:#FFF4E5;border:1.5px solid #FFD9A8;border-radius:12px;color:#7A3E00;font-weight:700;font-size:0.85rem;">⏳ ছাড়ার অনুরোধ অ্যাডমিনের কাছে আছে। অনুমোদন না হওয়া পর্যন্ত অর্ডারটা আপনার দায়িত্বে।</div><button type="button" class="btn-release-withdraw" data-request-id="${huEsc(req.id)}" style="display:block;width:100%;margin-top:8px;min-height:44px;background:#fff;border:1.5px solid #E5EAF0;border-radius:12px;color:#1B2A4A;font-weight:800;font-family:inherit;cursor:pointer;">অনুরোধ তুলে নিন</button>`
-            : `<button type="button" class="btn-release-order" data-request-id="${huEsc(req.id)}" style="display:block;width:100%;margin-top:8px;min-height:44px;background:#fff;border:1.5px solid #E5EAF0;border-radius:12px;color:#B3261E;font-weight:800;font-family:inherit;cursor:pointer;"><i class="fas fa-rotate-left"></i> ছাড়ার অনুরোধ করুন</button>`) : ''}
+          ${(req.status === 'confirmed' && !isPickupDone && req.release_requested_at) ? `<div style="margin-top:8px;padding:10px 12px;background:#FFF4E5;border:1.5px solid #FFD9A8;border-radius:12px;color:#7A3E00;font-weight:700;font-size:0.85rem;">⏳ ছাড়ার অনুরোধ অ্যাডমিনের কাছে আছে। অনুমোদন না হওয়া পর্যন্ত অর্ডারটা আপনার দায়িত্বে। (তুলে নিতে নিচের ⋮ মেনু)</div>` : ''}
+          <div data-more-slot style="display:flex;justify-content:flex-end;margin-top:8px;"></div>
         `;
 
         // করণীয় সবার উপরে খোলা, বাকি সব ভাঁজে (marketRider.js)
@@ -1589,14 +1588,15 @@ const riderGuideSteps = [
           loadRiderSection();
         });
 
-        card.querySelector('.dispute-link')?.addEventListener('click', () => {
+        const openDispute = () => {
           window.openDisputeModal({ requestId: req.id, onSuccess: loadRiderSection });
-        });
+        };
 
         // অর্ডার ছেড়ে দেওয়া: শুধু পিকআপের আগে; অর্ডার আবার মার্কেটে যায়, কাস্টমার ও অ্যাডমিন জানতে পারে
-        card.querySelector('.btn-release-order')?.addEventListener('click', async (e) => {
-          const btn = e.currentTarget;
-          if (btn.disabled) return;
+        let relBusy = false;
+        const releaseOrder = async () => {
+          if (relBusy) return;
+          const btn = { set disabled(v) { relBusy = v; } };
           const reason = (window.prompt('কেন অর্ডারটি ছেড়ে দিচ্ছেন? (কমপক্ষে ৩ অক্ষর লিখুন)') || '').trim().slice(0, 300);
           if (!reason) return;
           if (reason.length < 3) {
@@ -1623,12 +1623,13 @@ const riderGuideSteps = [
           }
           alert('ছাড়ার অনুরোধ অ্যাডমিনের কাছে পাঠানো হয়েছে। অনুমোদন না হওয়া পর্যন্ত অর্ডারটা আপনারই।');
           loadRiderSection();
-        });
+        };
 
         // ছাড়ার অনুরোধ তুলে নেওয়া (অ্যাডমিন সিদ্ধান্ত দেওয়ার আগে)
-        card.querySelector('.btn-release-withdraw')?.addEventListener('click', async (e) => {
-          const btn = e.currentTarget;
-          if (btn.disabled) return;
+        let wdBusy = false;
+        const withdrawRelease = async () => {
+          if (wdBusy) return;
+          const btn = { set disabled(v) { wdBusy = v; } };
           btn.disabled = true;
           const { data, error } = await supabase.rpc('rider_withdraw_release_request', { p_request_id: req.id });
           if (error || !data?.ok) {
@@ -1639,7 +1640,19 @@ const riderGuideSteps = [
           }
           alert('ছাড়ার অনুরোধ তুলে নেওয়া হয়েছে।');
           loadRiderSection();
-        });
+        };
+
+        // ⋮ মেনু: রিপোর্ট ও ছাড়ার অনুরোধ চোখের সামনে নয়, এখানে (SF সিদ্ধান্ত ১৫ ডিসে ২০২৬)
+        const moreSlot = card.querySelector('[data-more-slot]');
+        if (moreSlot) {
+          const moreItems = [{ label: 'সমস্যা হয়েছে? রিপোর্ট করুন', sub: 'অ্যাডমিনকে জানান', onClick: openDispute }];
+          if (req.status === 'confirmed' && !isPickupDone) {
+            moreItems.push(req.release_requested_at
+              ? { label: 'ছাড়ার অনুরোধ তুলে নিন', sub: 'অর্ডারটা আপনারই থাকবে', onClick: withdrawRelease }
+              : { label: 'অর্ডার ছাড়ার অনুরোধ', sub: 'অ্যাডমিন অনুমোদন না দেওয়া পর্যন্ত অর্ডার আপনার দায়িত্বে থাকবে', danger: true, onClick: releaseOrder });
+          }
+          moreSlot.appendChild(moreMenuButton(moreItems, 'আরও অপশন'));
+        }
 
         // নতুন ফ্লো: কাস্টমারের "রিসিভড" ধাপ নেই — পিকআপের পর হিরো নিজেই সম্পন্ন করে।
         // ভুল চাপ ঠেকাতে আগে জিজ্ঞেস করা হয়
