@@ -1,0 +1,585 @@
+---
+// ============================================================
+// ম্যাজিক ম্যাপ (/magic-map) — ডিসে ২০২৬, SF ok (প্রোটোটাইপ: claude.ai/artifact/6NaqKuYJpp4Fc8M4s5hao5)
+//
+// কাছের অনলাইন CNG/অটো/... বা কাজের হিরো ম্যাপে দেখে সরাসরি দামের অনুরোধ:
+//   ১) প্রথমে খালি ম্যাপ। উপরের ফিল্টার বক্সে রাইড/কাজের হিরো + বাহন বা কাজের ধরন বাছলে তবেই
+//      শুধু সেই ধরনের ডাটা আসে (DB লোড কম): local_ride_map_drivers(type) / kh_map_workers(category)।
+//      ম্যাপ খোলা ও দেখা অবস্থায় ৩০ সেকেন্ডে রিফ্রেশ। চিপের সংখ্যা: *_map_counts() (৬০ সেকেন্ডে)।
+//   ২) জেলা ভিউ: উপজেলাভিত্তিক শুধু সংখ্যা (নাম ছাড়া)। উপজেলায় ট্যাপ = জুম, তারপর মিনিমাল পিন;
+//      কাছাকাছি একাধিক হলে ক্লাস্টার (সংখ্যা), জুম ১৪+-এ সবাই আলাদা। জুম আউটে আবার সংখ্যা।
+//   ৩) পিনে ট্যাপ → শিট: গন্তব্য/কাজ + প্রস্তাবিত দাম → local_ride_create_direct / kh_book_map
+//      → অপেক্ষা (রাইড ২ মিনিট, হিরো ১০ মিনিট) → পাল্টা দাম গ্রহণ/বাতিল → কনফার্ম হলে
+//      /ride/trip বা /kajer-hero/bookings (নম্বর, চ্যাট, লাইভ লোকেশন সেখানে আগে থেকেই আছে)।
+//   ৪) ৫ বার না পেলে (বা ঘণ্টার লিমিট / কেউ অনলাইন নেই) লোকাল রাইড বা "কাজটা লিখুন" রিকোয়েস্টের হিন্ট + বাটন।
+// ?kh=<booking id> (পাল্টা দামের নোটিফিকেশন) → সেই অনুরোধে ফিরে আসে।
+// ============================================================
+export const prerender = false;
+import BaseLayout from '../components/layout/BaseLayout.astro';
+---
+
+<BaseLayout title="ম্যাজিক ম্যাপ — কাছে কে আছে | স্মার্ট ফেনী" noindex>
+  <div class="mm" id="mm" data-no-ptr>
+    <div id="mmMap" class="mm-map" aria-label="ফেনী জেলার ম্যাপ"></div>
+
+    <div class="mm-top">
+      <div class="mm-bar">
+        <button type="button" class="mm-rnd" id="mmBack" aria-label="পেছনে যান"><i class="fas fa-arrow-left" aria-hidden="true"></i></button>
+        <div class="mm-ttl"><b>ম্যাজিক ম্যাপ</b><span id="mmSub">কাছে কে আছে, ম্যাপে দেখুন</span></div>
+        <button type="button" class="mm-rnd" id="mmHome" aria-label="পুরো জেলা দেখুন" hidden><i class="fas fa-expand" aria-hidden="true"></i></button>
+      </div>
+      <div class="mm-filter" role="group" aria-label="কী লাগবে">
+        <div class="mm-seg">
+          <button type="button" id="mmTRide" aria-pressed="true"><i class="fas fa-car-side" aria-hidden="true"></i>রাইড</button>
+          <button type="button" id="mmTHero" aria-pressed="false"><i class="fas fa-helmet-safety" aria-hidden="true"></i>কাজের হিরো</button>
+        </div>
+        <div class="mm-chips" id="mmChips"></div>
+      </div>
+    </div>
+
+    <div class="mm-hint" id="mmHint">
+      <span class="mm-hint-ic"><i class="fas fa-arrow-up" aria-hidden="true"></i></span>
+      <b id="mmHintT">কোন বাহন লাগবে?</b>
+      <p>উপরে থেকে বাছলে ম্যাপে শুধু সেটাই দেখাবে</p>
+    </div>
+    <div class="mm-legend" id="mmLegend" hidden><i></i><span id="mmLegendT"></span></div>
+    <div class="mm-pickmsg" id="mmPick" hidden>আপনার জায়গায় ম্যাপে ট্যাপ করুন</div>
+
+    <div class="mm-sheet-bg" id="mmBg" hidden></div>
+    <section class="mm-sheet" id="mmSheet" aria-live="polite" hidden><div class="mm-grab" aria-hidden="true"></div><div id="mmBody"></div></section>
+  </div>
+
+  <style is:global>
+    .mm { position: fixed; inset: 0; z-index: 1000; font-family: 'Hind Siliguri', system-ui, sans-serif; color: #1B2A4A; background: #EEF1F6; overflow: hidden; }
+    .mm-map { position: absolute; inset: 0; background: #EEF1F6; }
+    .mm .leaflet-container { font-family: inherit; background: #EEF1F6; }
+    .mm-top { position: absolute; left: 0; right: 0; top: 0; z-index: 600; padding: calc(12px + env(safe-area-inset-top)) 12px 0; pointer-events: none; max-width: 640px; margin: 0 auto; }
+    .mm-top > * { pointer-events: auto; }
+    .mm-bar { display: flex; align-items: center; gap: 10px; }
+    .mm-rnd { width: 44px; height: 44px; border-radius: 14px; border: 0; background: #fff; color: #1B2A4A; box-shadow: 0 4px 14px rgba(27,42,74,.14); display: flex; align-items: center; justify-content: center; cursor: pointer; flex: none; font-size: 16px; }
+    .mm-rnd[hidden] { display: none; }
+    .mm-ttl { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; text-shadow: 0 0 6px #fff; }
+    .mm-ttl b { font-size: 18px; }
+    .mm-ttl span { font-size: 12.5px; color: #3B4458; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .mm-filter { margin-top: 10px; background: #fff; border-radius: 20px; box-shadow: 0 8px 24px rgba(27,42,74,.14); padding: 8px; }
+    .mm-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: #F2F4F8; border-radius: 14px; padding: 4px; }
+    .mm-seg button { min-height: 40px; border: 0; border-radius: 11px; background: transparent; font: inherit; font-size: 15px; font-weight: 700; color: #5B6478; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 7px; }
+    .mm-seg button[aria-pressed="true"] { background: #1B2A4A; color: #fff; }
+    .mm-chips { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x proximity; padding: 8px 2px 2px; scrollbar-width: none; }
+    .mm-chips::-webkit-scrollbar { display: none; }
+    .mm-chip { flex: none; scroll-snap-align: start; min-height: 42px; padding: 0 14px 0 8px; border-radius: 999px; border: 1.5px solid #E3E7EE; background: #fff; color: #1B2A4A; font: inherit; font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 7px; cursor: pointer; }
+    .mm-chip-ic { width: 28px; height: 28px; border-radius: 50%; background: #FFF1E9; color: #E2531F; display: flex; align-items: center; justify-content: center; font-size: 13px; }
+    .mm-chip[aria-pressed="true"] { border-color: #FF6B35; background: #FFF1E9; }
+    .mm-chip[aria-pressed="true"] .mm-chip-ic { background: #FF6B35; color: #fff; }
+    .mm-chip small { font-size: 12px; color: #5B6478; font-weight: 600; }
+    .mm-hint { position: absolute; left: 50%; top: 58%; transform: translate(-50%, -50%); z-index: 500; width: min(300px, 84%); background: rgba(255,255,255,.97); border-radius: 22px; padding: 18px; text-align: center; box-shadow: 0 12px 30px rgba(27,42,74,.16); pointer-events: none; }
+    .mm-hint[hidden], .mm-legend[hidden], .mm-pickmsg[hidden], .mm-sheet[hidden], .mm-sheet-bg[hidden] { display: none; }
+    .mm-hint b { display: block; font-size: 17px; margin: 8px 0 4px; }
+    .mm-hint p { margin: 0; font-size: 13.5px; line-height: 1.55; color: #5B6478; }
+    .mm-hint-ic { width: 46px; height: 46px; border-radius: 16px; background: #FFF1E9; color: #FF6B35; display: inline-flex; align-items: center; justify-content: center; font-size: 18px; }
+    .mm-legend { position: absolute; left: 12px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 500; background: #fff; border-radius: 14px; padding: 8px 12px; font-size: 13px; color: #3B4458; box-shadow: 0 4px 14px rgba(27,42,74,.12); display: flex; align-items: center; gap: 8px; max-width: calc(100% - 24px); }
+    .mm-legend i { width: 9px; height: 9px; border-radius: 50%; background: #16A34A; flex: none; }
+    .mm-pickmsg { position: absolute; left: 50%; top: 46%; transform: translateX(-50%); z-index: 650; background: #1B2A4A; color: #fff; border-radius: 999px; padding: 10px 16px; font-size: 14px; font-weight: 600; box-shadow: 0 8px 20px rgba(27,42,74,.3); pointer-events: none; }
+    .mm-cnt { position: absolute; transform: translate(-50%, -50%); min-width: 44px; height: 44px; padding: 0 10px; border-radius: 999px; background: #fff; border: 3px solid var(--c); color: #1B2A4A; font: 700 18px/1 'Hind Siliguri', system-ui, sans-serif; display: flex; align-items: center; justify-content: center; gap: 6px; box-shadow: 0 6px 16px rgba(27,42,74,.22); cursor: pointer; }
+    .mm-cnt.zero { opacity: .55; font-size: 15px; min-width: 36px; height: 36px; border-width: 2px; }
+    .mm-cnt i { width: 9px; height: 9px; border-radius: 50%; background: #16A34A; box-shadow: 0 0 0 3px rgba(22,163,74,.2); }
+    .mm-clu { width: 40px; height: 40px; border-radius: 50%; background: #1B2A4A; color: #fff; font: 700 15px/1 'Hind Siliguri', system-ui, sans-serif; display: flex; align-items: center; justify-content: center; border: 3px solid #fff; box-shadow: 0 4px 12px rgba(27,42,74,.3); cursor: pointer; }
+    .mm-pin { width: 34px; height: 34px; border-radius: 50%; background: #fff; border: 2.5px solid #FF6B35; color: #FF6B35; display: flex; align-items: center; justify-content: center; box-shadow: 0 3px 10px rgba(27,42,74,.25); cursor: pointer; position: relative; font-size: 14px; transition: transform .15s; }
+    .mm-pin.sel { background: #FF6B35; color: #fff; transform: scale(1.18); }
+    .mm-pin::after { content: ''; position: absolute; right: -2px; bottom: -2px; width: 10px; height: 10px; border-radius: 50%; background: #16A34A; border: 2px solid #fff; }
+    .mm-me { width: 18px; height: 18px; border-radius: 50%; background: #3478F6; border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(52,120,246,.2); }
+    .mm-sheet-bg { position: absolute; inset: 0; z-index: 1099; background: rgba(27,42,74,.25); }
+    .mm-sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1100; max-width: 640px; margin: 0 auto; background: #fff; border-radius: 26px 26px 0 0; box-shadow: 0 -10px 30px rgba(27,42,74,.18); padding: 10px 18px calc(18px + env(safe-area-inset-bottom)); max-height: 86%; overflow-y: auto; box-sizing: border-box; }
+    .mm-grab { width: 42px; height: 5px; border-radius: 3px; background: #D9DEE7; margin: 0 auto 12px; }
+    .mm-who { display: flex; gap: 12px; align-items: center; }
+    .mm-av { width: 56px; height: 56px; border-radius: 18px; background: #FF6B35; color: #fff; font-size: 22px; font-weight: 700; display: flex; align-items: center; justify-content: center; flex: none; overflow: hidden; }
+    .mm-av img { width: 100%; height: 100%; object-fit: cover; }
+    .mm-who h2 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
+    .mm-who p { margin: 2px 0 0; font-size: 13px; color: #5B6478; }
+    .mm-x { margin-left: auto; width: 44px; height: 44px; border-radius: 12px; border: 0; background: #F2F4F8; cursor: pointer; color: #1B2A4A; flex: none; font-size: 15px; }
+    .mm-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 14px 0 4px; }
+    .mm-facts div { background: #F6F7FA; border-radius: 14px; padding: 8px 10px; }
+    .mm-facts small { display: block; font-size: 11.5px; color: #5B6478; }
+    .mm-facts b { font-size: 15px; }
+    .mm-lbl { display: block; font-size: 13.5px; font-weight: 700; margin: 12px 0 6px; }
+    .mm-in { width: 100%; min-height: 48px; border: 1.5px solid #E3E7EE; border-radius: 14px; padding: 10px 12px; font: inherit; font-size: 16px; color: #1B2A4A; background: #fff; box-sizing: border-box; }
+    textarea.mm-in { resize: none; }
+    .mm-price { display: flex; align-items: center; gap: 10px; border: 1.5px solid #E3E7EE; border-radius: 16px; padding: 6px; }
+    .mm-price button { width: 44px; height: 44px; border-radius: 12px; border: 0; background: #F2F4F8; font-size: 22px; font-weight: 700; color: #1B2A4A; cursor: pointer; flex: none; }
+    .mm-price button.p { background: #FF6B35; color: #fff; }
+    .mm-price input { flex: 1; min-width: 0; border: 0; outline: 0; text-align: center; font: 700 22px/1 'Hind Siliguri', system-ui, sans-serif; color: #C2410C; background: transparent; }
+    .mm-small { margin: 6px 0 0; font-size: 12.5px; line-height: 1.5; color: #5B6478; }
+    .mm-cta { width: 100%; min-height: 54px; margin-top: 16px; border: 0; border-radius: 16px; background: #FF6B35; color: #fff; font: inherit; font-size: 17px; font-weight: 700; cursor: pointer; box-shadow: 0 8px 20px rgba(255,107,53,.3); display: flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; }
+    .mm-cta.n { background: #1B2A4A; box-shadow: none; }
+    .mm-ghost { width: 100%; min-height: 50px; margin-top: 10px; border: 1.5px solid #E3E7EE; border-radius: 16px; background: #fff; color: #3B4458; font: inherit; font-size: 15.5px; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; text-decoration: none; }
+    .mm-state { text-align: center; padding: 10px 4px 2px; }
+    .mm-state h3 { margin: 12px 0 4px; font-size: 20px; }
+    .mm-state p { margin: 0; font-size: 14px; line-height: 1.6; color: #5B6478; }
+    .mm-pulse { width: 84px; height: 84px; margin: 0 auto; border-radius: 50%; background: #FFF1E9; color: #FF6B35; font-size: 30px; display: flex; align-items: center; justify-content: center; position: relative; }
+    .mm-pulse::before { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 3px solid #FF6B35; animation: mmpl 1.4s ease-out infinite; }
+    @keyframes mmpl { from { transform: scale(.8); opacity: 1; } to { transform: scale(1.35); opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { .mm-pulse::before { animation: none; } }
+    .mm-bad { width: 84px; height: 84px; margin: 0 auto; border-radius: 50%; background: #F2F4F8; color: #5B6478; font-size: 32px; display: flex; align-items: center; justify-content: center; }
+    .mm-counter { margin: 14px 0 4px; background: #FFF4EC; border-radius: 18px; padding: 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .mm-counter small { display: block; font-size: 12.5px; color: #5B6478; }
+    .mm-counter s { color: #5B6478; font-size: 15px; }
+    .mm-counter b { font-size: 26px; color: #C2410C; }
+    .mm-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+    .mm-row2 .mm-cta, .mm-row2 .mm-ghost { margin-top: 0; }
+    .mm-timer { display: inline-block; margin-top: 8px; font-size: 13px; font-weight: 700; color: #C2410C; background: #FFF1E9; border-radius: 999px; padding: 3px 12px; }
+    .mm-tip { margin-top: 14px; background: #EEF4FF; border-radius: 16px; padding: 12px 14px; display: flex; gap: 10px; align-items: flex-start; text-align: left; }
+    .mm-tip i { color: #1D4ED8; margin-top: 3px; }
+    .mm-tip p { margin: 0; font-size: 13.5px; line-height: 1.55; color: #1E3A8A; }
+  </style>
+
+  <script>
+    import { supabase } from '../lib/supabase.js';
+    import { loadLeaflet, mapRetryBox, removeMapRetryBox } from '../lib/leafletLoader.js';
+    import { addBaseMap } from '../lib/baseMap.js';
+    import { addFeniOverlay, upazilaColor } from '../lib/feniOverlay.js';
+    import { UPAZILAS, loadFeniGeo, getLabelPoints, getFeniBounds, findAreaAt } from '../data/feniAreas.js';
+    import { getCurrentPosition } from '../lib/native-bridge.js';
+
+    const $ = (id) => document.getElementById(id);
+    const bn = (n) => String(n).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]);
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const toast = (m, t) => { if (window.showToast) window.showToast(m, t || 'error'); };
+    const enNum = (s) => Number(String(s || '').replace(/[০-৯]/g, (d) => '০১২৩৪৫৬৭৮৯'.indexOf(d)).replace(/[^\d.]/g, ''));
+    const safeUrl = (u) => (/^https:\/\//.test(u || '') ? String(u).replace(/["'<>\s]/g, '') : '');
+    const MAX_FAILS = 5;
+    const REFRESH_MS = 30000;
+    const POLL_MS = 4000;
+
+    const V_IC = (name) => (/মোটর/.test(name) ? 'fa-motorcycle' : /পিকআপ/.test(name) ? 'fa-truck-pickup' : /মাইক্রো/.test(name) ? 'fa-van-shuttle' : 'fa-car-side');
+    const K_IC = {
+      electrician: 'fa-bolt', plumber: 'fa-faucet-drip', 'pump-motor': 'fa-gear', painter: 'fa-paint-roller', mason: 'fa-trowel-bricks',
+      carpenter: 'fa-hammer', 'ac-fridge': 'fa-snowflake', 'mobile-tv': 'fa-tv', cleaning: 'fa-broom', cook: 'fa-utensils',
+      driver: 'fa-car-side', 'day-labour': 'fa-person-digging', gardener: 'fa-seedling',
+    };
+    const kIcon = (c) => K_IC[c.slug] || (/ক্যামেরা/.test(c.name_bn || '') ? 'fa-video' : 'fa-screwdriver-wrench');
+
+    let L, map, geo, ov, layer, cntLayer, meLayer;
+    let session = null, profile = null;
+    let mode = 'ride', cat = '', people = [];
+    let vtypes = [], kcats = [], areas = [], counts = { ride: {}, hero: {} };
+    let zoomedUp = null, selId = null, fails = 0;
+    let me = null; // {lat,lng}
+    let pickMode = null; // কলব্যাক — লোকেশন না পেলে ম্যাপে ট্যাপ করে জায়গা
+    let refreshT = 0, pollT = 0, tickT = 0;
+    let pending = null; // {kind:'ride'|'hero', id, person, price, expiresAt}
+
+    // ---------- ফিল্টার ----------
+    function catList() { return mode === 'ride' ? vtypes.map((v) => ({ id: v.id, name: v.name_bn, ic: V_IC(v.name_bn) })) : kcats.map((c) => ({ id: c.id, name: c.name_bn, ic: kIcon(c) })); }
+    function renderChips() {
+      const box = $('mmChips');
+      box.textContent = '';
+      const cnt = counts[mode] || {};
+      catList().forEach((c) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'mm-chip';
+        b.setAttribute('aria-pressed', String(cat === c.id));
+        const ic = document.createElement('span'); ic.className = 'mm-chip-ic';
+        const i = document.createElement('i'); i.className = 'fas ' + c.ic; i.setAttribute('aria-hidden', 'true'); ic.appendChild(i);
+        const sm = document.createElement('small'); sm.textContent = cnt[c.id] ? bn(cnt[c.id]) : '·';
+        b.append(ic, document.createTextNode(c.name + ' '), sm);
+        b.addEventListener('click', () => pick(c.id));
+        box.appendChild(b);
+      });
+    }
+    async function loadCounts() {
+      const [r, k] = await Promise.all([supabase.rpc('local_ride_map_counts'), supabase.rpc('kh_map_counts')]);
+      counts = { ride: (r && r.data) || {}, hero: (k && k.data) || {} };
+      renderChips();
+    }
+    function setMode(m) {
+      if (pending) return toast('আগে চলমান অনুরোধ শেষ করুন');
+      mode = m; cat = ''; people = []; closeSheet();
+      $('mmTRide').setAttribute('aria-pressed', String(m === 'ride'));
+      $('mmTHero').setAttribute('aria-pressed', String(m === 'hero'));
+      $('mmHintT').textContent = m === 'ride' ? 'কোন বাহন লাগবে?' : 'কী কাজের হিরো লাগবে?';
+      $('mmHint').hidden = false;
+      $('mmLegend').hidden = true;
+      $('mmSub').textContent = 'কাছে কে আছে, ম্যাপে দেখুন';
+      renderChips();
+      draw();
+      fitAll();
+    }
+    async function pick(id) {
+      if (pending) return toast('আগে চলমান অনুরোধ শেষ করুন');
+      cat = id; closeSheet();
+      renderChips();
+      $('mmHint').hidden = true;
+      await fetchPeople();
+    }
+    async function fetchPeople() {
+      clearTimeout(refreshT);
+      if (!cat) return;
+      const c = catList().find((x) => x.id === cat);
+      const { data, error } = mode === 'ride'
+        ? await supabase.rpc('local_ride_map_drivers', { p_vehicle_type_id: cat })
+        : await supabase.rpc('kh_map_workers', { p_category_id: cat });
+      if (error) { toast('ম্যাপের তথ্য আনা যায়নি, আবার চেষ্টা করুন'); return; }
+      people = (Array.isArray(data) ? data : []).map((p) => {
+        const a = geo ? findAreaAt(Number(p.lat), Number(p.lng), geo) : null;
+        return { ...p, lat: Number(p.lat), lng: Number(p.lng), up: a ? a.upazilaId : null, unionBn: a ? a.unionBn : '' };
+      });
+      $('mmLegend').hidden = false;
+      $('mmLegendT').textContent = people.length ? bn(people.length) + ' জন ' + (c ? c.name : '') + ' এখন অনলাইন' : 'এই মুহূর্তে কেউ অনলাইন নেই';
+      draw();
+      if (!people.length && !pending) showNoOne(c);
+      if (document.visibilityState === 'visible') refreshT = setTimeout(fetchPeople, REFRESH_MS);
+    }
+
+    // ---------- আঁকা: দূরে = উপজেলার সংখ্যা, কাছে = ক্লাস্টার/পিন ----------
+    function districtZoom() { return map.getBoundsZoom(getFeniBounds(geo, 0)); }
+    function fitAll() {
+      if (!map || !geo) return;
+      zoomedUp = null; $('mmHome').hidden = true;
+      map.flyToBounds(getFeniBounds(geo, 0), { paddingTopLeft: [16, 190], paddingBottomRight: [16, 50], duration: 0.6 });
+    }
+    function draw() {
+      if (!map || !layer) return;
+      layer.clearLayers(); cntLayer.clearLayers();
+      if (!cat || !geo) return;
+      const z = map.getZoom();
+      const fz = districtZoom();
+      if (z < fz + 0.6) { zoomedUp = null; $('mmHome').hidden = true; }
+      if (!zoomedUp && z < fz + 1) {
+        const lp = getLabelPoints(geo).upazilas;
+        const c0 = catList().find((x) => x.id === cat);
+        $('mmSub').textContent = (c0 ? c0.name : '') + ' · উপজেলায় ট্যাপ করুন';
+        UPAZILAS.forEach((u) => {
+          if (!lp[u.id]) return;
+          const n = people.filter((p) => p.up === u.id).length;
+          const el = `<div class="mm-cnt${n ? '' : ' zero'}" style="--c:${upazilaColor(u.id)}" role="button" aria-label="${esc(u.name)}: ${bn(n)} জন">${n ? '<i></i>' : ''}${bn(n)}</div>`;
+          const m = L.marker(lp[u.id], { icon: L.divIcon({ className: '', iconSize: null, html: el }), keyboard: true }).addTo(cntLayer);
+          m.on('click', () => { zoomedUp = u.id; $('mmHome').hidden = false; ov.flyToUpazila(u.id); });
+        });
+        return;
+      }
+      const cc = catList().find((x) => x.id === cat);
+      $('mmSub').textContent = (cc ? cc.name : '') + ' · আইকনে ট্যাপ করুন';
+      const cell = z >= 14 ? 0 : 64;
+      const groups = [];
+      people.forEach((p) => {
+        const pt = map.latLngToLayerPoint([p.lat, p.lng]);
+        const g = cell && groups.find((x) => Math.abs(x.pt.x - pt.x) < cell && Math.abs(x.pt.y - pt.y) < cell);
+        if (g) g.list.push(p); else groups.push({ pt, list: [p] });
+      });
+      const ic = (catList().find((x) => x.id === cat) || {}).ic || 'fa-location-dot';
+      groups.forEach((g) => {
+        if (g.list.length > 1) {
+          const ll = map.layerPointToLatLng(g.pt);
+          const m = L.marker(ll, { icon: L.divIcon({ className: '', iconSize: [40, 40], html: `<div class="mm-clu" role="button" aria-label="${bn(g.list.length)} জন">${bn(g.list.length)}</div>` }) }).addTo(layer);
+          m.on('click', () => map.flyTo(ll, Math.min(map.getZoom() + 1.6, 16), { duration: 0.5 }));
+        } else {
+          const p = g.list[0];
+          const m = L.marker([p.lat, p.lng], { icon: L.divIcon({ className: '', iconSize: [34, 34], html: `<div class="mm-pin${selId === p.id ? ' sel' : ''}" role="button" aria-label="${esc(p.name)}"><i class="fas ${ic}" aria-hidden="true"></i></div>` }) }).addTo(layer);
+          m.on('click', () => openPerson(p));
+        }
+      });
+    }
+    function showMe() {
+      if (!meLayer || !me) return;
+      meLayer.clearLayers();
+      L.marker([me.lat, me.lng], { icon: L.divIcon({ className: '', iconSize: [18, 18], html: '<div class="mm-me" aria-label="আপনি"></div>' }), interactive: false }).addTo(meLayer);
+    }
+    const kmTo = (p) => {
+      if (!me) return null;
+      const R = 6371, r = Math.PI / 180;
+      const dLat = (p.lat - me.lat) * r, dLng = (p.lng - me.lng) * r;
+      const a = Math.sin(dLat / 2) ** 2 + Math.cos(me.lat * r) * Math.cos(p.lat * r) * Math.sin(dLng / 2) ** 2;
+      return 2 * R * Math.asin(Math.sqrt(a));
+    };
+
+    // ---------- শিট ----------
+    function openSheet(html) {
+      $('mmBody').innerHTML = html;
+      $('mmSheet').hidden = false;
+      $('mmBg').hidden = false;
+      const x = $('mmX'); if (x) x.onclick = () => (pending ? withdraw() : closeSheet());
+    }
+    function closeSheet() {
+      if (pending) return;
+      $('mmSheet').hidden = true; $('mmBg').hidden = true;
+      selId = null; draw();
+    }
+    function head(p) {
+      const d = kmTo(p);
+      const pu = safeUrl(p.photo_url);
+      const av = pu ? `<img src="${esc(pu)}" alt="">` : esc(String(p.name || '?').trim().charAt(0));
+      return `<div class="mm-who"><span class="mm-av">${av}</span><div><h2>${esc(p.name)}</h2><p>${esc(p.unionBn || '')}${d != null ? ' · ' + bn(d.toFixed(1)) + ' কিমি দূরে' : ''}</p></div><button type="button" class="mm-x" id="mmX" aria-label="বন্ধ করুন">✕</button></div>`;
+    }
+    function fallbackLink() {
+      return mode === 'ride'
+        ? { href: '/ride', label: 'লোকাল রাইড রিকোয়েস্ট দিন', tip: 'রাইড রিকোয়েস্ট দিলে আপনার এলাকার সব অনলাইন ড্রাইভার একসাথে দেখবে, যে রাজি সে অফার দেবে।' }
+        : { href: '/kajer-hero/request' + (cat ? '?cat=' + encodeURIComponent(cat) : ''), label: 'কাজটা লিখে রিকোয়েস্ট দিন', tip: 'কাজ লিখে রিকোয়েস্ট দিলে এই কাজের সব হিরো দেখবে, যারা রাজি তারা দাম জানাবে।' };
+    }
+    function showNoOne(c) {
+      const f = fallbackLink();
+      openSheet(`<div class="mm-who"><div><h2>এখন কেউ অনলাইন নেই</h2><p>${esc(c ? c.name : '')}</p></div><button type="button" class="mm-x" id="mmX" aria-label="বন্ধ করুন">✕</button></div>
+        <div class="mm-tip"><i class="fas fa-lightbulb" aria-hidden="true"></i><p>${esc(f.tip)}</p></div>
+        <a class="mm-cta" href="${f.href}">${esc(f.label)}</a>`);
+    }
+    function showLimitHint(msg) {
+      const f = fallbackLink();
+      openSheet(`<div class="mm-state"><div class="mm-bad"><i class="fas fa-hand" aria-hidden="true"></i></div><h3>${esc(msg || 'এবার একটু অন্যভাবে চেষ্টা করুন')}</h3><p>${esc(f.tip)}</p></div>
+        <a class="mm-cta" href="${f.href}">${esc(f.label)}</a><button type="button" class="mm-ghost" id="mmClose">ম্যাপে ফিরুন</button>`);
+      $('mmClose').onclick = closeSheet;
+    }
+
+    function openPerson(p) {
+      if (pending) return;
+      if (fails >= MAX_FAILS) return showLimitHint('৫ জনকে পাঠিয়েও মেলেনি');
+      selId = p.id; draw();
+      const ride = mode === 'ride';
+      const c = catList().find((x) => x.id === cat);
+      const sug = ride ? 100 : (p.min_charge || p.rate_hour || p.rate_day || 300);
+      const rateTxt = ride ? (p.trips ? bn(p.trips) + 'টি ট্রিপ' : 'নতুন') : (p.rate_hour ? '৳' + bn(p.rate_hour) + '/ঘণ্টা' : p.rate_day ? '৳' + bn(p.rate_day) + '/দিন' : '—');
+      openSheet(head(p) + `
+        <div class="mm-facts"><div><small>রেটিং</small><b>${p.rating ? '★ ' + bn(p.rating) : 'নতুন'}</b></div><div><small>${ride ? 'অভিজ্ঞতা' : 'রেট'}</small><b>${esc(rateTxt)}</b></div><div><small>অবস্থা</small><b style="color:#15803D">অনলাইন</b></div></div>
+        <label class="mm-lbl" for="mmQ1">${ride ? 'কোথায় যাবেন?' : 'কী কাজ করাবেন?'}<span class="required-mark">*</span></label>
+        ${ride ? '<input class="mm-in" id="mmQ1" maxlength="200" placeholder="যেমন: মহিপাল বাসস্ট্যান্ড" required>' : '<textarea class="mm-in" id="mmQ1" rows="2" maxlength="600" placeholder="যেমন: রান্নাঘরের ২টা সুইচবোর্ড বদলাতে হবে" required></textarea>'}
+        ${ride ? '' : '<label class="mm-lbl" for="mmAddr">বাড়ি/রোড<span class="required-mark">*</span></label><input class="mm-in" id="mmAddr" maxlength="200" placeholder="বাড়ি, রোড, কাছের পরিচিত জায়গা" required>'}
+        ${!ride && !(profile && profile.phone) ? '<label class="mm-lbl" for="mmPhone">আপনার মোবাইল নম্বর<span class="required-mark">*</span></label><input class="mm-in" id="mmPhone" inputmode="tel" maxlength="16" placeholder="01XXXXXXXXX" required>' : ''}
+        <label class="mm-lbl" for="mmQ2">আপনার প্রস্তাবিত দাম<span class="required-mark">*</span></label>
+        <div class="mm-price"><button type="button" id="mmPm" aria-label="কমান">−</button><input id="mmQ2" inputmode="numeric" value="${bn(sug)}" aria-label="দাম"><button type="button" class="p" id="mmPp" aria-label="বাড়ান">+</button></div>
+        <p class="mm-small">আপনার লোকেশন অনুরোধের সাথে যাবে। ${ride ? 'চালক' : 'হিরো'} দেখবেন গ্রহণ করলে।</p>
+        <button type="button" class="mm-cta" id="mmSend">অনুরোধ পাঠান</button>`);
+      const step = ride ? 10 : 50;
+      const getP = () => enNum($('mmQ2').value) || 0;
+      $('mmPm').onclick = () => { $('mmQ2').value = bn(Math.max(step, getP() - step)); };
+      $('mmPp').onclick = () => { $('mmQ2').value = bn(getP() + step); };
+      $('mmSend').onclick = () => send(p);
+    }
+
+    function ensureMe() {
+      return new Promise((resolve) => {
+        if (me) return resolve(me);
+        getCurrentPosition((pos) => {
+          const lat = pos.coords.latitude, lng = pos.coords.longitude;
+          if (geo && !findAreaAt(lat, lng, geo)) { resolve(null); return; }
+          me = { lat, lng }; showMe(); resolve(me);
+        }, () => resolve(null), { enableHighAccuracy: true, timeout: 9000 });
+      });
+    }
+    function askMapPoint() {
+      return new Promise((resolve) => {
+        $('mmSheet').hidden = true; $('mmBg').hidden = true; $('mmPick').hidden = false;
+        pickMode = (ll) => { pickMode = null; $('mmPick').hidden = true; me = { lat: ll.lat, lng: ll.lng }; showMe(); $('mmSheet').hidden = false; $('mmBg').hidden = false; resolve(me); };
+      });
+    }
+    function areaIdAt(pt) {
+      const a = geo ? findAreaAt(pt.lat, pt.lng, geo) : null;
+      if (!a) return { id: null };
+      const up = UPAZILAS.find((u) => u.id === a.upazilaId);
+      const row = areas.find((x) => x.name === a.union && (!up || x.upazila === up.name)) || areas.find((x) => x.name === a.union);
+      return { id: row ? row.id : null, label: (a.unionBn || '') + (up ? ', ' + up.name : '') };
+    }
+
+    const ERR = {
+      DIRECT_LIMIT: 'এক ঘণ্টায় ৫টার বেশি সরাসরি অনুরোধ পাঠানো যায় না',
+      TOO_MANY_OPEN: 'আপনার একটি রাইড এখন চলছে, আগে সেটা শেষ করুন',
+      DRIVER_NOT_AVAILABLE: 'এই ড্রাইভার এখন অনলাইনে নেই, আরেকজনকে বাছুন',
+      SERVICE_PAUSED: 'লোকাল রাইড এখন সাময়িক বন্ধ',
+      PICKUP_AREA_REQUIRED: 'আপনার এলাকা পাওয়া যায়নি, ম্যাপে আপনার জায়গায় ট্যাপ করুন',
+      DROP_REQUIRED: 'কোথায় যাবেন লিখুন',
+      FARE_INVALID: 'ভাড়া ঠিকভাবে লিখুন',
+    };
+    async function send(p) {
+      const ride = mode === 'ride';
+      const q1 = ($('mmQ1').value || '').trim();
+      const price = Math.round(enNum($('mmQ2').value));
+      if (ride && q1.length < 2) { toast('কোথায় যাবেন লিখুন'); $('mmQ1').focus(); return; }
+      if (!ride && q1.length < 5) { toast('কী কাজ করাবেন একটু লিখুন'); $('mmQ1').focus(); return; }
+      if (!price || price < 1) { toast('দাম লিখুন'); $('mmQ2').focus(); return; }
+      const addr = ride ? '' : ($('mmAddr').value || '').trim();
+      if (!ride && addr.length < 3) { toast('বাড়ি/রোডের ঠিকানা লিখুন'); $('mmAddr').focus(); return; }
+      const phone = ride ? '' : (($('mmPhone') && $('mmPhone').value) || (profile && profile.phone) || '').trim();
+      if (!ride && !/^(\+?88)?01[3-9]\d{8}$/.test(phone.replace(/[\s-]/g, ''))) { toast('সঠিক মোবাইল নম্বর দিন'); if ($('mmPhone')) $('mmPhone').focus(); return; }
+      const btn = $('mmSend');
+      btn.disabled = true; btn.textContent = 'পাঠানো হচ্ছে…';
+      let pt = await ensureMe();
+      if (!pt) { toast('লোকেশন পাওয়া যায়নি, ম্যাপে আপনার জায়গায় ট্যাপ করুন', 'warning'); pt = await askMapPoint(); }
+      const area = areaIdAt(pt);
+      if (!area.id) { btn.disabled = false; btn.textContent = 'অনুরোধ পাঠান'; toast('ফেনীর ভেতরে আপনার জায়গা বাছুন'); return; }
+      const res = ride
+        ? await supabase.rpc('local_ride_create_direct', { p_driver_id: p.id, p_pickup_area_id: area.id, p_pickup_text: area.label, p_pickup_lat: pt.lat, p_pickup_lng: pt.lng, p_drop_area_id: null, p_drop_text: q1, p_fare: price, p_note: null })
+        : await supabase.rpc('kh_book_map', { p_worker_id: p.id, p_description: q1, p_price: price, p_union_id: area.id, p_address: addr, p_lat: pt.lat, p_lng: pt.lng, p_phone: phone });
+      if (!btn.isConnected) return;
+      btn.disabled = false; btn.textContent = 'অনুরোধ পাঠান';
+      if (res.error) {
+        const m = String(res.error.message || '');
+        if (m.includes('DIRECT_LIMIT')) return showLimitHint(ERR.DIRECT_LIMIT);
+        const k = Object.keys(ERR).find((x) => m.includes(x));
+        toast(k ? ERR[k] : (/[ঀ-৿]/.test(m) ? m : 'অনুরোধ পাঠানো যায়নি, আবার চেষ্টা করুন'));
+        if (!k && !/[ঀ-৿]/.test(m) && window.SFReportError) window.SFReportError({ kind: 'api_fail', action: ride ? 'local_ride_create_direct' : 'kh_book_map', title: 'ম্যাজিক ম্যাপ: অনুরোধ ব্যর্থ', message: m });
+        return;
+      }
+      pending = { kind: ride ? 'ride' : 'hero', id: res.data, person: p, price, expiresAt: Date.now() + (ride ? 120 : 600) * 1000 };
+      waiting();
+    }
+
+    // ---------- অপেক্ষা / পাল্টা দাম ----------
+    function stopPoll() { clearTimeout(pollT); clearInterval(tickT); }
+    function waiting() {
+      const p = pending.person, ride = pending.kind === 'ride';
+      openSheet(head(p) + `<div class="mm-state"><div class="mm-pulse"><i class="fas ${ride ? 'fa-car-side' : 'fa-helmet-safety'}" aria-hidden="true"></i></div>
+        <h3>${esc(p.name)}-কে পাঠানো হয়েছে</h3><p>আপনার প্রস্তাব ৳${bn(pending.price)}। ${ride ? 'চালক' : 'হিরো'} গ্রহণ করতে পারেন বা একবার পাল্টা দাম দিতে পারেন।</p>
+        <span class="mm-timer" id="mmTm"></span></div><button type="button" class="mm-ghost" id="mmCancel">অনুরোধ তুলে নিন</button>`);
+      $('mmCancel').onclick = withdraw;
+      const tick = () => {
+        const left = Math.max(0, Math.round((pending.expiresAt - Date.now()) / 1000));
+        const el = $('mmTm'); if (el) el.textContent = 'উত্তরের অপেক্ষা ' + bn(Math.floor(left / 60)) + ':' + bn(String(left % 60).padStart(2, '0'));
+      };
+      stopPoll(); tick(); tickT = setInterval(tick, 1000);
+      poll();
+    }
+    async function poll() {
+      if (!pending) return;
+      try {
+        if (pending.kind === 'ride') {
+          const { data } = await supabase.rpc('local_ride_trip', { p_request_id: pending.id });
+          if (data) {
+            if (data.status === 'confirmed') return done('/ride/trip?id=' + encodeURIComponent(pending.id));
+            if (data.status === 'cancelled') return failed('এবার যেতে পারছেন না');
+            if (data.status === 'expired' || (data.status !== 'open')) return failed('সময়মতো উত্তর দেননি');
+            const offer = (data.offers || [])[0];
+            if (offer && !pending.counter) { pending.counter = { id: offer.id, price: Number(offer.price) }; pending.expiresAt = data.expires_at ? new Date(data.expires_at).getTime() : Date.now() + 180000; return countered(); }
+          }
+        } else {
+          const { data } = await supabase.from('kh_bookings').select('status, counter_price, expires_at').eq('id', pending.id).maybeSingle();
+          if (data) {
+            if (data.status === 'accepted') return done('/kajer-hero/bookings?open=' + encodeURIComponent(pending.id));
+            if (data.status === 'rejected' || data.status === 'cancelled') return failed('এবার কাজটা নিতে পারছেন না');
+            if (data.status === 'expired' || (data.expires_at && new Date(data.expires_at).getTime() < Date.now() && data.status === 'requested')) return failed('সময়মতো উত্তর দেননি');
+            if (data.status === 'countered' && !pending.counter) { pending.counter = { price: data.counter_price }; pending.expiresAt = new Date(data.expires_at).getTime(); return countered(); }
+          }
+        }
+      } catch (_) { /* নেট ধীর: পরের বার */ }
+      if (Date.now() > pending.expiresAt + 15000) return failed('সময়মতো উত্তর দেননি');
+      pollT = setTimeout(poll, POLL_MS);
+    }
+    function countered() {
+      const p = pending.person;
+      openSheet(head(p) + `<div class="mm-counter"><div><small>আপনার প্রস্তাব</small><s>৳${bn(pending.price)}</s></div><div style="text-align:right"><small>${esc(p.name)}-এর পাল্টা দাম</small><b>৳${bn(pending.counter.price)}</b></div></div>
+        <p class="mm-small">পাল্টা দাম একবারই দেওয়া যায়। বাতিল করলে অন্য কাউকে পাঠাতে পারবেন।</p>
+        <span class="mm-timer" id="mmTm"></span>
+        <div class="mm-row2"><button type="button" class="mm-ghost" id="mmRj">বাতিল</button><button type="button" class="mm-cta" id="mmAc">গ্রহণ করুন</button></div>`);
+      $('mmRj').onclick = withdraw;
+      $('mmAc').onclick = async () => {
+        const b = $('mmAc'); b.disabled = true; b.textContent = 'অপেক্ষা করুন…';
+        const r = pending.kind === 'ride'
+          ? await supabase.rpc('local_ride_customer_accept_offer', { p_offer_id: pending.counter.id })
+          : await supabase.rpc('kh_decide_counter', { p_booking_id: pending.id, p_accept: true });
+        if (r.error) { b.disabled = false; b.textContent = 'গ্রহণ করুন'; toast(/[ঀ-৿]/.test(r.error.message) ? r.error.message : 'গ্রহণ করা যায়নি, সময় শেষ হয়ে থাকতে পারে'); return; }
+        done(pending.kind === 'ride' ? '/ride/trip?id=' + encodeURIComponent(pending.id) : '/kajer-hero/bookings?open=' + encodeURIComponent(pending.id));
+      };
+      clearInterval(tickT);
+      const tick = () => { const left = Math.max(0, Math.round((pending.expiresAt - Date.now()) / 1000)); const el = $('mmTm'); if (el) el.textContent = 'সিদ্ধান্তের সময় ' + bn(Math.floor(left / 60)) + ':' + bn(String(left % 60).padStart(2, '0')); };
+      tick(); tickT = setInterval(tick, 1000);
+      clearTimeout(pollT); pollT = setTimeout(poll, POLL_MS);
+    }
+    async function withdraw() {
+      if (!pending) return closeSheet();
+      const cur = pending;
+      stopPoll();
+      const r = cur.kind === 'ride'
+        ? await supabase.rpc('local_ride_direct_withdraw', { p_request_id: cur.id })
+        : await supabase.rpc('kh_decide_counter', { p_booking_id: cur.id, p_accept: false });
+      if (r.error && !/NOT_AVAILABLE|খোলা নেই/.test(r.error.message || '')) { toast('বন্ধ করা যায়নি, আবার চেষ্টা করুন'); poll(); return; }
+      pending = null;
+      fails += 1;
+      if (fails >= MAX_FAILS) return showLimitHint('৫ জনকে পাঠিয়েও মেলেনি');
+      closeSheet();
+    }
+    function failed(why) {
+      const p = pending.person;
+      stopPoll();
+      pending = null;
+      fails += 1;
+      if (fails >= MAX_FAILS) return showLimitHint('৫ জনকে পাঠিয়েও মেলেনি');
+      const f = fallbackLink();
+      openSheet(head(p) + `<div class="mm-state"><div class="mm-bad"><i class="fas fa-user-clock" aria-hidden="true"></i></div><h3>${esc(p.name)} ${esc(why)}</h3><p>ম্যাপ থেকে আরেকজনকে বেছে নতুন অনুরোধ পাঠান।</p></div>
+        <button type="button" class="mm-cta n" id="mmAgain">আরেকজনকে বাছুন</button><a class="mm-ghost" href="${f.href}">${esc(f.label)}</a>`);
+      $('mmAgain').onclick = () => { closeSheet(); fetchPeople(); };
+      const x = $('mmX'); if (x) x.onclick = closeSheet;
+    }
+    function done(url) {
+      stopPoll();
+      pending = null;
+      toast('কনফার্ম হয়েছে ✓', 'success');
+      location.href = url;
+    }
+
+    // ---------- শুরু ----------
+    async function initMap() {
+      try { await loadLeaflet(); L = window.L; removeMapRetryBox($('mmMap')); } catch (_) { mapRetryBox($('mmMap'), initMap); return; }
+      if (map) return;
+      map = L.map('mmMap', { zoomControl: false, attributionControl: true, zoomSnap: 0.25 });
+      map.setView([23.0159, 91.3976], 10);
+      addBaseMap(L, map, { poi: false }).catch(() => {});
+      layer = L.layerGroup().addTo(map); cntLayer = L.layerGroup().addTo(map); meLayer = L.layerGroup().addTo(map);
+      try {
+        geo = await loadFeniGeo();
+        ov = await addFeniOverlay(L, map, { geo, labels: false, freePan: true });
+        map.fitBounds(getFeniBounds(geo, 0), { paddingTopLeft: [16, 190], paddingBottomRight: [16, 50] });
+      } catch (_) { geo = null; }
+      map.on('zoomend', draw);
+      map.on('click', (e) => { if (pickMode) pickMode(e.latlng); });
+    }
+
+    async function init() {
+      const s = await supabase.auth.getSession();
+      session = s.data.session;
+      if (!session) {
+        if (window.openAuthModal) window.openAuthModal('login');
+        supabase.auth.onAuthStateChange((ev, ss) => { if (ss) location.reload(); });
+      }
+      await initMap();
+      if (!session) {
+        openSheet(`<div class="mm-state"><div class="mm-pulse"><i class="fas fa-map-location-dot" aria-hidden="true"></i></div><h3>লগইন করুন</h3><p>কাছের অনলাইন ড্রাইভার ও কাজের হিরো দেখতে লগইন করতে হবে।</p></div><button type="button" class="mm-cta" id="mmLogin">লগইন করুন</button>`);
+        $('mmLogin').onclick = () => window.openAuthModal && window.openAuthModal('login');
+        return;
+      }
+      const [v, k, a, pr] = await Promise.all([
+        supabase.from('local_ride_vehicle_types').select('id, name_bn').eq('is_active', true).order('sort_order'),
+        supabase.from('kh_categories').select('id, name_bn, slug').eq('is_active', true).order('sort_order'),
+        supabase.from('local_areas').select('id, name, name_bn, upazila').eq('is_active', true),
+        supabase.from('profiles').select('phone').eq('id', session.user.id).maybeSingle(),
+      ]);
+      vtypes = v.data || []; kcats = k.data || []; areas = a.data || []; profile = pr.data || null;
+      const params = new URLSearchParams(location.search);
+      if (params.get('mode') === 'hero') mode = 'hero';
+      setMode(mode);
+      loadCounts();
+      setInterval(() => { if (document.visibilityState === 'visible') loadCounts(); }, 60000);
+      ensureMe();
+      // পাল্টা দামের নোটিফিকেশন থেকে এলে (?kh=)
+      const kh = params.get('kh');
+      if (kh) {
+        const { data: b } = await supabase.from('kh_bookings').select('id, status, proposed_price, counter_price, expires_at, worker_id').eq('id', kh).maybeSingle();
+        if (b && b.status === 'countered') {
+          const { data: w } = await supabase.rpc('kh_public_worker', { p_id: b.worker_id });
+          setMode('hero');
+          pending = { kind: 'hero', id: b.id, person: { id: b.worker_id, name: (w && w.display_name) || 'হিরো', photo_url: w && w.photo_url, lat: 0, lng: 0 }, price: b.proposed_price, counter: { price: b.counter_price }, expiresAt: new Date(b.expires_at).getTime() };
+          countered();
+        } else if (b && b.status === 'accepted') {
+          location.replace('/kajer-hero/bookings?open=' + encodeURIComponent(b.id));
+        }
+      }
+    }
+
+    $('mmTRide').addEventListener('click', () => setMode('ride'));
+    $('mmTHero').addEventListener('click', () => setMode('hero'));
+    $('mmHome').addEventListener('click', () => { closeSheet(); fitAll(); });
+    $('mmBg').addEventListener('click', () => { if (!pending) closeSheet(); });
+    $('mmBack').addEventListener('click', () => { if (pending) return toast('আগে চলমান অনুরোধ শেষ করুন'); if (history.length > 1) history.back(); else location.href = '/'; });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') { if (cat && !pending) fetchPeople(); if (pending) { clearTimeout(pollT); poll(); } }
+      else clearTimeout(refreshT);
+    });
+    init();
+  </script>
+</BaseLayout>

@@ -13,6 +13,7 @@ export const categoryColors = {
   job: '#16A34A',
   repair: '#F59E0B',
   'kajer-hero': '#EA580C',
+  'magic-map': '#2563EB',
   'car-rental': '#8B5CF6',
   courier: '#FF6B35',
   ride: '#6366F1',
