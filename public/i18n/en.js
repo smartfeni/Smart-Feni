@@ -4967,4 +4967,12 @@ window.SF_I18N_EN = {
 "অনুরোধ পাঠাতে আপনার লোকেশন লাগবে": "Your location is needed to send a request",
 "লোকেশন সেট হয়েছে ✓ অনুরোধ পাঠানো হচ্ছে": "Location set ✓ Sending request",
 "লোকেশন সেট হয়েছে ✓": "Location set ✓",
+"{} জন অনলাইন": "{} online",
+"{} জন অফলাইন (ধূসর)": "{} offline (grey)",
+"অফলাইনেও ম্যাপে থাকব": "Show me on the map even when offline",
+"অ্যাপ বন্ধ থাকলেও যাত্রী ম্যাপে আপনাকে ধূসর দেখবে ও অনুরোধ পাঠাতে পারবে (নোটিফিকেশন আসবে)": "Even with the app closed, riders see you in grey on the map and can send requests (you'll get a notification)",
+"অ্যাপ বন্ধ থাকলেও কাস্টমার ধূসর পিনে দেখবে ও অনুরোধ পাঠাতে পারবে (৩০ মিনিটে উত্তর দিতে হবে)": "Even with the app closed, customers see your grey pin and can send requests (reply within 30 minutes)",
+"অফলাইনেও যাত্রীরা ম্যাপে আপনাকে দেখবে": "Riders will see you on the map even when offline",
+"অফলাইনে ম্যাপে দেখাবে না": "You won't be shown on the map when offline",
+"অফলাইনেও কাস্টমাররা ম্যাপে আপনাকে দেখবে": "Customers will see you on the map even when offline",
 };

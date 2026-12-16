@@ -71,6 +71,7 @@ import Skeleton from '../../components/ui/Skeleton.astro';
       <div class="pkl-map" id="pklMap"></div>
       <button type="button" class="pk-btn pk-line pkl-gps" id="pklGps"><i class="fas fa-location-crosshairs" aria-hidden="true"></i> এখনকার জায়গা নিন</button>
       <p class="pke-hint" id="pklArea" data-no-i18n></p>
+      <label class="pkl-off"><input type="checkbox" id="pklOff"> <span><b>অফলাইনেও ম্যাপে থাকব</b><small>অ্যাপ বন্ধ থাকলেও কাস্টমার ধূসর পিনে দেখবে ও অনুরোধ পাঠাতে পারবে (৩০ মিনিটে উত্তর দিতে হবে)</small></span></label>
       <button type="button" class="pk-btn pke-save" id="pklSave">লোকেশন সেভ করুন</button>
     </section>
     <div class="pke-bg" id="pkeBg" hidden></div>
@@ -120,6 +121,10 @@ import Skeleton from '../../components/ui/Skeleton.astro';
     .pk-loc { margin-bottom: 8px; }
     .pk-loc.need { border-color: #FF6B35; background: rgba(255,107,53,.22); }
     .pkl-map { height: 300px; border-radius: 16px; overflow: hidden; background: #EEF1F6; }
+    .pkl-off { display: flex; gap: 10px; align-items: flex-start; background: #F6F7FA; border-radius: 14px; padding: 10px 12px; cursor: pointer; }
+    .pkl-off input { width: 20px; height: 20px; margin-top: 2px; accent-color: #FF6B35; flex: none; }
+    .pkl-off b { display: block; font-size: 14px; }
+    .pkl-off small { display: block; font-size: 12px; color: #5B6478; font-weight: 500; line-height: 1.5; }
     .pkl-gps { justify-content: center; width: 100%; min-height: 46px; }
     .pkl-pin { width: 30px; height: 30px; border-radius: 50% 50% 50% 0; background: #FF6B35; transform: rotate(-45deg); border: 3px solid #fff; box-shadow: 0 4px 10px rgba(27,42,74,.3); }
     .pk-price { margin: 8px 0 0; background: #FFF4EC; border-radius: 12px; padding: 10px 12px; display: flex; justify-content: space-between; align-items: center; font-size: 13.5px; }
@@ -545,7 +550,7 @@ import Skeleton from '../../components/ui/Skeleton.astro';
     async function init() {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) { location.replace(proLoginUrl('/pro/kajer-hero')); return; }
-      const { data: w } = await supabase.from('kh_workers').select('id, status, card_on, jobs_done, review_count, avg_rating, rejection_reason, rate_hour, rate_day, min_charge, bio, lat, lng').eq('profile_id', session.user.id).maybeSingle();
+      const { data: w } = await supabase.from('kh_workers').select('id, status, card_on, jobs_done, review_count, avg_rating, rejection_reason, rate_hour, rate_day, min_charge, bio, lat, lng, map_offline').eq('profile_id', session.user.id).maybeSingle();
       $('pkLoading').hidden = true;
       // কাজের হিরো না হলে এখানে ঢোকার কথাই নয় (Pro-র রোল তালিকায় আসে না) → Pro হোমে
       if (!w || (w.status !== 'approved' && w.status !== 'suspended' && w.status !== 'pending')) { leaveRolePage(); return; }
@@ -724,6 +729,7 @@ import Skeleton from '../../components/ui/Skeleton.astro';
     }
     async function openLoc() {
       $('pklBg').hidden = false; $('pklSheet').hidden = false;
+      $('pklOff').checked = me.map_offline !== false;
       document.body.style.overflow = 'hidden';
       if (!lMap) {
         try {
@@ -740,6 +746,13 @@ import Skeleton from '../../components/ui/Skeleton.astro';
       } else setTimeout(() => lMap.invalidateSize(), 60);
       lAreaText();
     }
+    $('pklOff').addEventListener('change', async (e) => {
+      const want = e.target.checked;
+      const { error } = await supabase.rpc('kh_set_map_offline', { p_on: want });
+      if (error) { e.target.checked = !want; toast(errText(error)); return; }
+      me.map_offline = want;
+      toast(want ? 'অফলাইনেও কাস্টমাররা ম্যাপে আপনাকে দেখবে' : 'অফলাইনে ম্যাপে দেখাবে না', 'success');
+    });
     function closeLoc() { $('pklBg').hidden = true; $('pklSheet').hidden = true; document.body.style.overflow = ''; }
     $('pkLocBtn').addEventListener('click', openLoc);
     $('pklClose').addEventListener('click', closeLoc);

@@ -49,6 +49,9 @@ import Skeleton from '../../components/ui/Skeleton.astro';
           </button>
         </div>
 
+        <!-- ম্যাজিক ম্যাপ: অফলাইনেও ম্যাপে থাকা (ধূসর পিন, শেষ লোকেশন) -->
+        <label class="pl-mapoff" id="plMapOffRow" hidden><input type="checkbox" id="plMapOff"> <span><b>অফলাইনেও ম্যাপে থাকব</b><small>অ্যাপ বন্ধ থাকলেও যাত্রী ম্যাপে আপনাকে ধূসর দেখবে ও অনুরোধ পাঠাতে পারবে (নোটিফিকেশন আসবে)</small></span></label>
+
         <!-- ম্যাজিক ম্যাপ: যাত্রী ম্যাপে আপনাকে বেছে সরাসরি পাঠানো অনুরোধ (শুধু আপনি দেখেন) -->
         <div id="plDirect" class="pl-direct" hidden></div>
 
@@ -98,6 +101,11 @@ import Skeleton from '../../components/ui/Skeleton.astro';
     .pl-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
     .pl-title { font-size: 19px; font-weight: 700; margin: 0; display: flex; align-items: center; gap: 8px; }
     .pl-title i { color: #FF6B35; }
+    .pl-mapoff { display: flex; gap: 10px; align-items: flex-start; background: #fff; border-radius: 14px; padding: 10px 12px; margin: 0 0 12px; box-shadow: 0 1px 4px rgba(27,42,74,.06); cursor: pointer; }
+    .pl-mapoff[hidden] { display: none; }
+    .pl-mapoff input { width: 20px; height: 20px; margin-top: 2px; accent-color: #FF6B35; flex: none; }
+    .pl-mapoff b { display: block; font-size: 14px; }
+    .pl-mapoff small { display: block; font-size: 12px; color: #5B6478; line-height: 1.5; }
     .pl-direct { margin: 0 0 14px; display: flex; flex-direction: column; gap: 10px; }
     .pl-direct[hidden] { display: none; }
     .pl-dcard { background: #fff; border: 2px solid #FF6B35; border-radius: 18px; padding: 14px; box-shadow: 0 8px 22px rgba(255,107,53,.16); }
@@ -284,7 +292,7 @@ import Skeleton from '../../components/ui/Skeleton.astro';
     async function loadMe(uid) {
       const { data, error } = await supabase
         .from('local_ride_drivers')
-        .select('id, status, is_online, vehicle_number, local_ride_vehicle_types(name_bn, area_scope), local_ride_driver_areas(position, local_areas(id, name_bn, upazila)), local_ride_driver_upazilas(upazila)')
+        .select('id, status, is_online, map_offline, vehicle_number, local_ride_vehicle_types(name_bn, area_scope), local_ride_driver_areas(position, local_areas(id, name_bn, upazila)), local_ride_driver_upazilas(upazila)')
         .eq('user_id', uid)
         .maybeSingle();
       if (error) return { error };
@@ -293,7 +301,7 @@ import Skeleton from '../../components/ui/Skeleton.astro';
       const areas = (data.local_ride_driver_areas || []).slice().sort((a, b) => a.position - b.position)
         .map((x) => one(x.local_areas)).filter(Boolean);
       const vt = one(data.local_ride_vehicle_types);
-      return { me: { id: data.id, is_online: !!data.is_online, vehicle: [(vt && vt.name_bn) || '', data.vehicle_number || ''].filter(Boolean).join(' · '), areas, scope: (vt && vt.area_scope === 'upazila') ? 'upazila' : 'union', upazilas: (data.local_ride_driver_upazilas || []).map((u) => u.upazila).filter(Boolean) } };
+      return { me: { id: data.id, is_online: !!data.is_online, map_offline: data.map_offline !== false, vehicle: [(vt && vt.name_bn) || '', data.vehicle_number || ''].filter(Boolean).join(' · '), areas, scope: (vt && vt.area_scope === 'upazila') ? 'upazila' : 'union', upazilas: (data.local_ride_driver_upazilas || []).map((u) => u.upazila).filter(Boolean) } };
     }
 
     function paintHead() {
@@ -808,6 +816,15 @@ import Skeleton from '../../components/ui/Skeleton.astro';
       seen.forEach((u) => { const o = document.createElement('option'); o.value = u; o.textContent = u; $('plUpazila').appendChild(o); });
       paintHead();
       paintAreaTabs();
+      $('plMapOffRow').hidden = false;
+      $('plMapOff').checked = me.map_offline;
+      $('plMapOff').addEventListener('change', async (e) => {
+        const want = e.target.checked;
+        const { error } = await supabase.rpc('local_ride_set_map_offline', { p_on: want });
+        if (error) { e.target.checked = !want; toast(errText(error)); return; }
+        me.map_offline = want;
+        toast(want ? 'অফলাইনেও যাত্রীরা ম্যাপে আপনাকে দেখবে' : 'অফলাইনে ম্যাপে দেখাবে না', 'success');
+      });
       showMain('plMain');
       await refresh(true);
       // লাইভ লোকেশন: অনলাইন বা চলমান ট্রিপে থাকলে (যাত্রী ম্যাপে গাড়ি দেখেন)

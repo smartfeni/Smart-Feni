@@ -16,6 +16,9 @@
 // লোকেশন (SF, ১৬ ডিসে সন্ধ্যা): শুরুতে চাওয়া হয় না; "অনুরোধ পাঠান" চাপলে অটো লোকেশন, না পেলে/অনুমতি না দিলে/
 // জেলার বাইরে হলে ম্যাপে পিন ("এখানেই আমি") — তারপর অনুরোধ নিজেই যায়। লোকেশন ছাড়া অনুরোধ যায় না। সেশনে মনে থাকে।
 // "কেউ নেই"/হিন্ট শিট নন-মোডাল: পেছনের ম্যাপ ও উপরের ফিল্টার চাপা যায়।
+// অফলাইন (SF ok, ১৬ ডিসে): অনলাইন না থাকা ড্রাইভার (৩ দিনে অ্যাপ খুলেছে) ও হিরো (৭ দিনে) ধূসর পিনে; শেষ দেখা সময়সহ।
+// তাদেরও অনুরোধ পাঠানো যায় — উত্তরের সময় রাইড ১০ মিনিট, হিরো ৩০ মিনিট; রাজি হলে ড্রাইভার নিজে অনলাইন হয়।
+// পরপর ৩টা অনুরোধে সাড়া না দিলে ২৪ ঘণ্টা অফলাইন তালিকায় আসে না। ড্রাইভার/হিরো Pro থেকে "অফলাইনেও ম্যাপে থাকব" বন্ধ করতে পারে।
 // ============================================================
 export const prerender = false;
 import BaseLayout from '../components/layout/BaseLayout.astro';
@@ -105,6 +108,12 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     .mm-clu { width: 40px; height: 40px; border-radius: 50%; background: #1B2A4A; color: #fff; font: 700 15px/1 'Hind Siliguri', system-ui, sans-serif; display: flex; align-items: center; justify-content: center; border: 3px solid #fff; box-shadow: 0 4px 12px rgba(27,42,74,.3); cursor: pointer; }
     .mm-pin { width: 34px; height: 34px; border-radius: 50%; background: #fff; border: 2.5px solid #FF6B35; color: #FF6B35; display: flex; align-items: center; justify-content: center; box-shadow: 0 3px 10px rgba(27,42,74,.25); cursor: pointer; position: relative; font-size: 14px; transition: transform .15s; }
     .mm-pin.sel { background: #FF6B35; color: #fff; transform: scale(1.18); }
+    .mm-pin.off { border-color: #A0A8B6; color: #8A93A6; background: #F1F3F6; width: 30px; height: 30px; font-size: 12px; box-shadow: 0 2px 6px rgba(27,42,74,.15); }
+    .mm-pin.off::after { display: none; }
+    .mm-pin.off.sel { background: #5B6478; color: #fff; border-color: #5B6478; }
+    .mm-cnt small { font-size: 12px; color: #8A93A6; font-weight: 600; }
+    .mm-offnote { margin: 10px 0 0; background: #F2F4F8; border-radius: 14px; padding: 10px 12px; font-size: 13px; line-height: 1.55; color: #3B4458; display: flex; gap: 8px; }
+    .mm-offnote i { color: #8A93A6; margin-top: 3px; }
     .mm-pin::after { content: ''; position: absolute; right: -2px; bottom: -2px; width: 10px; height: 10px; border-radius: 50%; background: #16A34A; border: 2px solid #fff; }
     .mm-mechip { position: absolute; left: 50%; transform: translateX(-50%); top: calc(176px + env(safe-area-inset-top)); z-index: 590; max-width: calc(100% - 32px); min-height: 36px; border: 0; border-radius: 999px; background: #fff; color: #1B2A4A; font: inherit; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; padding: 0 12px; box-shadow: 0 4px 14px rgba(27,42,74,.16); cursor: pointer; white-space: nowrap; }
     .mm-mechip[hidden], .mm-cpin[hidden], .mm-loc[hidden], #mmLocBusy[hidden], #mmLocPin[hidden] { display: none; }
@@ -178,6 +187,13 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     const enNum = (s) => Number(String(s || '').replace(/[০-৯]/g, (d) => '০১২৩৪৫৬৭৮৯'.indexOf(d)).replace(/[^\d.]/g, ''));
     const safeUrl = (u) => (/^https:\/\//.test(u || '') ? String(u).replace(/["'<>\s]/g, '') : '');
     const MAX_FAILS = 5;
+    function seenAgo(iso) {
+      const m = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+      if (m < 60) return bn(m) + ' মিনিট আগে';
+      const h = Math.round(m / 60);
+      if (h < 24) return bn(h) + ' ঘণ্টা আগে';
+      return bn(Math.round(h / 24)) + ' দিন আগে';
+    }
     const REFRESH_MS = 30000;
     const POLL_MS = 4000;
 
@@ -268,15 +284,19 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       if (!cat) return;
       const c = catList().find((x) => x.id === cat);
       const { data, error } = mode === 'ride'
-        ? await supabase.rpc('local_ride_map_drivers', { p_vehicle_type_id: cat })
-        : await supabase.rpc('kh_map_workers', { p_category_id: cat });
+        ? await supabase.rpc('local_ride_map_drivers', { p_vehicle_type_id: cat, p_include_offline: true })
+        : await supabase.rpc('kh_map_workers', { p_category_id: cat, p_include_offline: true });
       if (error) { toast('ম্যাপের তথ্য আনা যায়নি, আবার চেষ্টা করুন'); return; }
       people = (Array.isArray(data) ? data : []).map((p) => {
         const a = geo ? findAreaAt(Number(p.lat), Number(p.lng), geo) : null;
         return { ...p, lat: Number(p.lat), lng: Number(p.lng), up: a ? a.upazilaId : null, unionBn: a ? a.unionBn : '' };
       });
       $('mmLegend').hidden = false;
-      $('mmLegendT').textContent = people.length ? bn(people.length) + ' জন ' + (c ? c.name : '') + ' এখন অনলাইন' : 'এই মুহূর্তে কেউ অনলাইন নেই';
+      const onN = people.filter((x) => x.online !== false).length;
+      const offN = people.length - onN;
+      $('mmLegendT').textContent = people.length
+        ? bn(onN) + ' জন অনলাইন' + (offN ? ' · ' + bn(offN) + ' জন অফলাইন (ধূসর)' : '')
+        : 'এই মুহূর্তে কাউকে পাওয়া যায়নি';
       draw();
       if (!people.length && !pending) showNoOne(c);
       if (document.visibilityState === 'visible') refreshT = setTimeout(fetchPeople, REFRESH_MS);
@@ -302,8 +322,9 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
         $('mmSub').textContent = (c0 ? c0.name : '') + ' · উপজেলায় ট্যাপ করুন';
         UPAZILAS.forEach((u) => {
           if (!lp[u.id]) return;
-          const n = people.filter((p) => p.up === u.id).length;
-          const el = `<div class="mm-cnt${n ? '' : ' zero'}" style="--c:${upazilaColor(u.id)}" role="button" aria-label="${esc(u.name)}: ${bn(n)} জন">${n ? '<i></i>' : ''}${bn(n)}</div>`;
+          const n = people.filter((p) => p.up === u.id && p.online !== false).length;
+          const off = people.filter((p) => p.up === u.id && p.online === false).length;
+          const el = `<div class="mm-cnt${n || off ? '' : ' zero'}" style="--c:${upazilaColor(u.id)}" role="button" aria-label="${esc(u.name)}: ${bn(n)} জন অনলাইন, ${bn(off)} জন অফলাইন">${n ? '<i></i>' : ''}${bn(n)}${off ? '<small>+' + bn(off) + '</small>' : ''}</div>`;
           const m = L.marker(lp[u.id], { icon: L.divIcon({ className: '', iconSize: null, html: el }), keyboard: true }).addTo(cntLayer);
           m.on('click', () => { zoomedUp = u.id; $('mmHome').hidden = false; ov.flyToUpazila(u.id); });
         });
@@ -326,7 +347,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
           m.on('click', () => map.flyTo(ll, Math.min(map.getZoom() + 1.6, 16), { duration: 0.5 }));
         } else {
           const p = g.list[0];
-          const m = L.marker([p.lat, p.lng], { icon: L.divIcon({ className: '', iconSize: [34, 34], html: `<div class="mm-pin${selId === p.id ? ' sel' : ''}" role="button" aria-label="${esc(p.name)}"><i class="fas ${ic}" aria-hidden="true"></i></div>` }) }).addTo(layer);
+          const m = L.marker([p.lat, p.lng], { icon: L.divIcon({ className: '', iconSize: [34, 34], html: `<div class="mm-pin${p.online === false ? ' off' : ''}${selId === p.id ? ' sel' : ''}" role="button" aria-label="${esc(p.name)}${p.online === false ? ' (অফলাইন)' : ''}"><i class="fas ${ic}" aria-hidden="true"></i></div>` }) }).addTo(layer);
           m.on('click', () => openPerson(p));
         }
       });
@@ -389,7 +410,8 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       const sug = ride ? 100 : (p.min_charge || p.rate_hour || p.rate_day || 300);
       const rateTxt = ride ? (p.trips ? bn(p.trips) + 'টি ট্রিপ' : 'নতুন') : (p.rate_hour ? '৳' + bn(p.rate_hour) + '/ঘণ্টা' : p.rate_day ? '৳' + bn(p.rate_day) + '/দিন' : '—');
       openSheet(head(p) + `
-        <div class="mm-facts"><div><small>রেটিং</small><b>${p.rating ? '★ ' + bn(p.rating) : 'নতুন'}</b></div><div><small>${ride ? 'অভিজ্ঞতা' : 'রেট'}</small><b>${esc(rateTxt)}</b></div><div><small>অবস্থা</small><b style="color:#15803D">অনলাইন</b></div></div>
+        <div class="mm-facts"><div><small>রেটিং</small><b>${p.rating ? '★ ' + bn(p.rating) : 'নতুন'}</b></div><div><small>${ride ? 'অভিজ্ঞতা' : 'রেট'}</small><b>${esc(rateTxt)}</b></div><div><small>অবস্থা</small>${p.online === false ? '<b style="color:#5B6478">অফলাইন</b>' : '<b style="color:#15803D">অনলাইন</b>'}</div></div>
+        ${p.online === false ? `<div class="mm-offnote"><i class="fas fa-moon" aria-hidden="true"></i><span>অফলাইন${p.last_seen ? ' · শেষ দেখা ' + esc(seenAgo(p.last_seen)) : ''}। অনুরোধ পাঠালে ফোনে নোটিফিকেশন যাবে, উত্তর দিতে একটু দেরি হতে পারে (${ride ? '১০' : '৩০'} মিনিট পর্যন্ত)।</span></div>` : ''}
         <label class="mm-lbl" for="mmQ1">${ride ? 'কোথায় যাবেন?' : 'কী কাজ করাবেন?'}<span class="required-mark">*</span></label>
         ${ride ? '<input class="mm-in" id="mmQ1" maxlength="200" placeholder="যেমন: মহিপাল বাসস্ট্যান্ড" required>' : '<textarea class="mm-in" id="mmQ1" rows="2" maxlength="600" placeholder="যেমন: রান্নাঘরের ২টা সুইচবোর্ড বদলাতে হবে" required></textarea>'}
         ${ride ? '' : '<label class="mm-lbl" for="mmAddr">বাড়ি/রোড<span class="required-mark">*</span></label><input class="mm-in" id="mmAddr" maxlength="200" placeholder="বাড়ি, রোড, কাছের পরিচিত জায়গা" required>'}
@@ -507,7 +529,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
         if (!k && !/[ঀ-৿]/.test(m) && window.SFReportError) window.SFReportError({ kind: 'api_fail', action: ride ? 'local_ride_create_direct' : 'kh_book_map', title: 'ম্যাজিক ম্যাপ: অনুরোধ ব্যর্থ', message: m });
         return;
       }
-      pending = { kind: ride ? 'ride' : 'hero', id: res.data, person: p, price, expiresAt: Date.now() + (ride ? 120 : 600) * 1000 };
+      pending = { kind: ride ? 'ride' : 'hero', id: res.data, person: p, price, expiresAt: Date.now() + (p.online === false ? (ride ? 600 : 1800) : (ride ? 120 : 600)) * 1000 };
       waiting();
     }
 
