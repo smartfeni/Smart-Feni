@@ -163,7 +163,14 @@ import Skeleton from '../../components/ui/Skeleton.astro';
     .pl-chip[aria-pressed="true"] { border-color: #FF6B35; background: #FFF6F1; }
     .pl-hint { margin: 10px 0 0; font-size: 12.5px; color: #5B6B86; line-height: 1.5; }
     .pl-done { opacity: .7; }
-  </style>
+    .pl-mapbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
+  .pl-mapbtn { min-height: 36px; padding: 0 12px; border-radius: 12px; border: 0; background: #EEF2FB; color: #2F6FED; font: inherit; font-size: 13px; font-weight: 700; display: inline-flex; align-items: center; text-decoration: none; cursor: pointer; }
+  .pl-mapbtn:first-child { background: #F2F4F7; color: #1B2A4A; }
+  .pl-minimap { position: relative; height: 180px; border-radius: 16px; overflow: hidden; margin: 6px 0; background: #EEF0E8; }
+  .pl-minimap[hidden] { display: none; }
+  .pl-mapinfo { margin: 0 0 6px; font-size: 13px; font-weight: 700; color: #1B2A4A; }
+  .pl-mapinfo[hidden] { display: none; }
+</style>
 
   <script>
     import { supabase } from '../../lib/supabase.js';
@@ -328,6 +335,59 @@ import Skeleton from '../../components/ui/Skeleton.astro';
       else me.areas.forEach((a) => mk(a.name_bn, a.id));
     }
 
+    // রিকোয়েস্ট কার্ডে মিনি-ম্যাপ (ডিজাইন স্ক্রিন ৭, ডিসে ২০২৬): শেয়ার্ড ম্যাপে পিকআপ (সবুজ) → গন্তব্য (নেভি) রুট,
+    // দূরত্ব, আর পিকআপ/গন্তব্যে নেভিগেট বাটন। ম্যাপ খোলা থাকলে ফিড রিফ্রেশেও খোলা থাকে (mapOpen)।
+    const mapOpen = new Set();
+    function addMiniMap(card, r) {
+      const pLat = Number(r.pickup_lat), pLng = Number(r.pickup_lng), dLat = Number(r.drop_lat), dLng = Number(r.drop_lng);
+      const hasP = r.pickup_lat != null && isFinite(pLat) && isFinite(pLng);
+      const hasD = r.drop_lat != null && isFinite(dLat) && isFinite(dLng);
+      if (!hasP && !hasD) return;
+      const bar = el('div', 'pl-mapbar');
+      const tg = el('button', 'pl-mapbtn', mapOpen.has(r.id) ? 'ম্যাপ বন্ধ ▴' : '🗺️ রুট দেখুন'); tg.type = 'button';
+      bar.appendChild(tg);
+      [[hasP, pLat, pLng, 'পিকআপে নেভিগেট'], [hasD, dLat, dLng, 'গন্তব্যে নেভিগেট']].forEach(([ok, a, b, t]) => {
+        if (!ok) return;
+        const u = navUrl(a, b); if (!u) return;
+        const l = el('a', 'pl-mapbtn nav', t); l.href = u; l.target = '_blank'; l.rel = 'noopener';
+        bar.appendChild(l);
+      });
+      card.appendChild(bar);
+      const box = el('div', 'pl-minimap'); box.hidden = !mapOpen.has(r.id);
+      const info = el('p', 'pl-mapinfo');
+      card.append(box, info);
+      info.hidden = true;
+      let built = false;
+      async function build() {
+        if (built) return; built = true;
+        try {
+          const [{ createSFMap, sfIcon }, kit] = await Promise.all([import('../../lib/sfMap.js'), import('../../lib/rideMapKit.js')]);
+          const c = hasP ? [pLat, pLng] : [dLat, dLng];
+          const sfm = await createSFMap(box, { center: c, zoom: 14, poi: false, overlay: false, mapOptions: { attributionControl: false } });
+          const { L, map } = sfm;
+          const pts = [];
+          if (hasP) { L.marker([pLat, pLng], { icon: sfIcon.pickup(L), interactive: false }).addTo(map); pts.push([pLat, pLng]); }
+          if (hasD) { L.marker([dLat, dLng], { icon: sfIcon.drop(L), interactive: false }).addTo(map); pts.push([dLat, dLng]); }
+          if (hasP && hasD) {
+            const rt = await kit.getRoute({ lat: pLat, lng: pLng }, { lat: dLat, lng: dLng });
+            const solid = rt.source === 'osrm' && rt.line && rt.line.length > 2;
+            const ln = L.polyline(solid ? rt.line : pts, solid ? { color: '#1B2A4A', weight: 5, opacity: 0.9 } : { color: '#1B2A4A', weight: 3, dashArray: '8 8' }).addTo(map);
+            map.fitBounds(ln.getBounds(), { padding: [24, 24], maxZoom: 16 });
+            info.textContent = kit.kmText(rt.km) + (rt.source === 'osrm' ? ' রাস্তায়' : '') + ' · ~' + bn(rt.min) + ' মিনিট';
+            info.hidden = false;
+          }
+        } catch (_) { box.textContent = 'ম্যাপ লোড হয়নি'; }
+      }
+      tg.addEventListener('click', () => {
+        const open = box.hidden;
+        box.hidden = !open;
+        if (open) mapOpen.add(r.id); else mapOpen.delete(r.id);
+        tg.textContent = open ? 'ম্যাপ বন্ধ ▴' : '🗺️ রুট দেখুন';
+        if (open) build();
+      });
+      if (!box.hidden) build();
+    }
+
     function reqCard(r) {
       const card = el('div', 'pl-card');
       const row = el('div', 'pl-row');
@@ -346,6 +406,7 @@ import Skeleton from '../../components/ui/Skeleton.astro';
       if (r.drop_area_name) dt.appendChild(el('small', null, r.drop_area_name));
       d.appendChild(dt); route.appendChild(d);
       card.appendChild(route);
+      addMiniMap(card, r);
 
       const meta = el('div', 'pl-meta');
       meta.appendChild(el('span', 'pl-tag', bn(r.passengers) + ' জন'));
