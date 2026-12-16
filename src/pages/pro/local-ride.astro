@@ -40,7 +40,7 @@ import Skeleton from '../../components/ui/Skeleton.astro';
 
         <div class="pl-head">
           <div class="pl-head-txt">
-            <h1 class="pl-title"><i class="fas fa-van-shuttle"></i> লোকাল ড্রাইভার</h1>
+            <h1 class="pl-title">লোকাল ড্রাইভার</h1>
             <p class="pl-sub" id="plSub"></p>
           </div>
           <button type="button" class="pl-switch" id="plOnline" role="switch" aria-checked="false" aria-label="অনলাইন">
@@ -48,6 +48,9 @@ import Skeleton from '../../components/ui/Skeleton.astro';
             <span class="pl-switch-l" id="plOnlineL">অফলাইন</span>
           </button>
         </div>
+
+        <!-- ম্যাজিক ম্যাপ: যাত্রী ম্যাপে আপনাকে বেছে সরাসরি পাঠানো অনুরোধ (শুধু আপনি দেখেন) -->
+        <div id="plDirect" class="pl-direct" hidden></div>
 
         <div class="pl-tabs" role="tablist">
           <button type="button" class="pl-tab active" data-tab="feed">রিকোয়েস্ট</button>
@@ -95,6 +98,13 @@ import Skeleton from '../../components/ui/Skeleton.astro';
     .pl-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
     .pl-title { font-size: 19px; font-weight: 700; margin: 0; display: flex; align-items: center; gap: 8px; }
     .pl-title i { color: #FF6B35; }
+    .pl-direct { margin: 0 0 14px; display: flex; flex-direction: column; gap: 10px; }
+    .pl-direct[hidden] { display: none; }
+    .pl-dcard { background: #fff; border: 2px solid #FF6B35; border-radius: 18px; padding: 14px; box-shadow: 0 8px 22px rgba(255,107,53,.16); }
+    .pl-dhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    .pl-dbadge { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: #C2410C; background: #FFF1E9; border-radius: 999px; padding: 4px 10px; }
+    .pl-dtimer { font-size: 13px; font-weight: 700; color: #1B2A4A; }
+    .pl-dwho { margin: 0 0 6px; font-size: 14px; color: #3B4458; }
     .pl-sub { margin: 2px 0 0; font-size: 13px; color: #5B6B86; font-weight: 600; }
     .pl-switch { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px 0 6px; border-radius: 999px; border: 1.5px solid #D5DCE8; background: #fff; cursor: pointer; font-family: inherit; flex: none; }
     .pl-knob { width: 28px; height: 28px; border-radius: 50%; background: #B7C2D8; transition: background .15s; }
@@ -370,6 +380,67 @@ import Skeleton from '../../components/ui/Skeleton.astro';
       return card;
     }
 
+    // ===== ম্যাজিক ম্যাপ: সরাসরি অনুরোধ =====
+    let directData = [], directSig = '';
+    function dLeft(exp) {
+      const s = Math.max(0, Math.round((new Date(exp).getTime() - Date.now()) / 1000));
+      return bn(Math.floor(s / 60)) + ':' + bn(String(s % 60).padStart(2, '0'));
+    }
+    function directCard(r) {
+      const card = el('div', 'pl-dcard');
+      const h = el('div', 'pl-dhead');
+      const b = el('span', 'pl-dbadge'); b.appendChild(icon('fas fa-map-location-dot')); b.appendChild(document.createTextNode(' আপনাকে সরাসরি'));
+      const tm = el('span', 'pl-dtimer', dLeft(r.expires_at)); tm.dataset.exp = r.expires_at;
+      h.append(b, tm); card.appendChild(h);
+      if (r.customer_name) card.appendChild(el('p', 'pl-dwho', 'যাত্রী: ' + r.customer_name));
+      const route = el('div', 'pl-route');
+      const p = el('div', 'pl-pt'); p.appendChild(icon('fas fa-circle-dot'));
+      const pt = el('span'); pt.appendChild(document.createTextNode(r.pickup_text || r.pickup_area || ''));
+      p.appendChild(pt); route.appendChild(p);
+      const d = el('div', 'pl-pt'); d.appendChild(icon('fas fa-location-dot'));
+      d.appendChild(el('span', null, r.drop_text || '')); route.appendChild(d);
+      card.appendChild(route);
+      const meta = el('div', 'pl-meta');
+      meta.appendChild(el('span', 'pl-tag', 'যাত্রীর প্রস্তাব'));
+      meta.appendChild(el('span', 'pl-fare', '৳' + bn(Math.round(Number(r.fare)))));
+      card.appendChild(meta);
+      if (r.note) card.appendChild(el('p', 'pl-note', r.note));
+      if (r.my_offer != null) {
+        card.appendChild(el('p', 'pl-mine', 'আপনার পাল্টা দাম ৳' + bn(Math.round(Number(r.my_offer))) + ' — যাত্রীর উত্তরের অপেক্ষা'));
+        return card;
+      }
+      const acts = el('div', 'pl-acts');
+      const ok = el('button', 'pl-btn pl-ok', '৳' + bn(Math.round(Number(r.fare))) + '-এ রাজি'); ok.type = 'button';
+      ok.addEventListener('click', () => act(ok, () => supabase.rpc('local_ride_driver_accept', { p_request_id: r.id }), 'ট্রিপ কনফার্ম হয়েছে ✓', () => setTab('trips')));
+      const other = el('button', 'pl-btn pl-line', 'পাল্টা দাম'); other.type = 'button';
+      acts.append(ok, other);
+      acts.appendChild(moreMenuButton([{ label: 'অনুরোধ ফিরিয়ে দিন', sub: 'যাত্রী জানবেন, অন্য কাউকে পাঠাতে পারবেন', danger: true, onClick: () => { if (busy) return; act(other, () => supabase.rpc('local_ride_direct_decline', { p_request_id: r.id }), 'ফিরিয়ে দেওয়া হয়েছে'); } }], 'আরও অপশন'));
+      card.appendChild(acts);
+      const inWrap = el('div', 'pl-offer-in' + (offerOpen.has(r.id) ? ' on' : ''));
+      const inp = document.createElement('input');
+      inp.type = 'number'; inp.inputMode = 'numeric'; inp.min = '1'; inp.max = '100000'; inp.placeholder = 'আপনার দাম (৳) · একবারই দেওয়া যায়';
+      const send = el('button', 'pl-btn pl-pri', 'পাঠান'); send.type = 'button';
+      inWrap.append(inp, send); card.appendChild(inWrap);
+      other.addEventListener('click', () => { offerOpen.add(r.id); inWrap.classList.add('on'); inp.focus(); });
+      send.addEventListener('click', () => {
+        const price = Math.round(Number(inp.value));
+        if (!price || price < 1 || price > 100000) { toast('দাম ঠিকভাবে লিখুন'); inp.focus(); return; }
+        act(send, () => supabase.rpc('local_ride_driver_offer', { p_request_id: r.id, p_price: price }), 'পাল্টা দাম পাঠানো হয়েছে ✓', () => offerOpen.delete(r.id));
+      });
+      return card;
+    }
+    function renderDirect() {
+      const box = $('plDirect');
+      const ae = document.activeElement;
+      if (ae && ae.tagName === 'INPUT' && box.contains(ae)) return;
+      box.textContent = '';
+      directData.forEach((r) => box.appendChild(directCard(r)));
+      box.hidden = !directData.length;
+    }
+    setInterval(() => {
+      document.querySelectorAll('.pl-dtimer[data-exp]').forEach((x) => { x.textContent = dLeft(x.dataset.exp); });
+    }, 1000);
+
     function renderFeed() {
       const box = $('plFeed');
       // টাইপ করা দামের ইনপুট ফোকাসে থাকলে রিফ্রেশে আঁকা হবে না
@@ -596,14 +667,20 @@ import Skeleton from '../../components/ui/Skeleton.astro';
     // ===== রিফ্রেশ =====
     async function refresh(force) {
       if (!me) return;
-      const [f, t] = await Promise.all([
+      const [f, t, dm] = await Promise.all([
         supabase.rpc('local_ride_driver_feed', me.scope === 'upazila' ? { p_area_id: null, p_upazila: areaFilter } : { p_area_id: areaFilter, p_upazila: null }),
         supabase.rpc('local_ride_driver_trips'),
+        supabase.rpc('local_ride_direct_inbox'),
       ]);
       if (!f.error) {
         const list = Array.isArray(f.data) ? f.data : [];
         const sig = JSON.stringify(list);
         if (force || sig !== feedSig) { feedSig = sig; feedData = list; if (curTab === 'feed') renderFeed(); }
+      }
+      if (dm && !dm.error) {
+        const list = Array.isArray(dm.data) ? dm.data : [];
+        const sig = JSON.stringify(list);
+        if (force || sig !== directSig) { directSig = sig; directData = list; renderDirect(); }
       }
       if (!t.error) {
         const list = Array.isArray(t.data) ? t.data : [];
@@ -739,6 +816,7 @@ import Skeleton from '../../components/ui/Skeleton.astro';
       try {
         const qt = new URLSearchParams(window.location.search).get('tab');
         if (qt === 'trips' || qt === 'areas' || qt === 'feed') setTab(qt);
+        if (new URLSearchParams(window.location.search).get('open') === 'direct') { setTab('feed'); window.scrollTo({ top: 0 }); }
       } catch (_) { /* উপেক্ষা */ }
       clearInterval(timer);
       timer = setInterval(() => { if (!document.hidden && !busy) refresh(false); }, POLL_MS);
