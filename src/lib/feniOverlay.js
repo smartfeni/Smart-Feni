@@ -62,12 +62,13 @@ const CSS = `
 .fo-up:active{transform:translate(-50%,-50%) scale(.95)}
 .fo-up i{width:10px;height:10px;border-radius:50%;background:var(--c);box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 22%,transparent)}
 .fo-un{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;pointer-events:none;
-  font:600 11px/1.2 'Hind Siliguri','Noto Sans Bengali',system-ui,sans-serif;color:var(--c);letter-spacing:.1px;
-  text-shadow:0 0 2px #fff,0 0 3px #fff,0 0 5px #fff,0 1px 0 #fff;transition:opacity .2s,font-size .2s}
+  font:600 11.5px/1.2 'Hind Siliguri','Noto Sans Bengali',system-ui,sans-serif;color:#3B4458;letter-spacing:.1px;
+  text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff;transition:opacity .2s}
+[data-sf-sat] .fo-un{color:#fff;text-shadow:0 0 3px #000,0 0 3px #000}
 .fo-un.on{transform:translate(-50%,45%);color:#fff;background:var(--c);padding:3px 9px;border-radius:999px;text-shadow:none;box-shadow:0 2px 8px rgba(0,0,0,.22)}
 .fo-z1 .fo-un{opacity:0}
 .fo-z3 .fo-up{opacity:0;pointer-events:none}
-.fo-z3 .fo-un{font-size:13px}
+.fo-z3 .fo-un{font-size:12px}
 `;
 function injectCss() {
   if (document.getElementById('fo-css')) return;
@@ -127,7 +128,8 @@ export async function addFeniOverlay(L, map, opts = {}) {
 
   const baseStyle = (en) => {
     const c = upazilaColor(getUnionUpazilaId(en));
-    return { pane: 'foFill', stroke: true, color: deepen(c), weight: 1, opacity: 0.55, dashArray: '3 4', fill: true, fillColor: c, fillOpacity: 0.13 };
+    // ইউনিয়নের বর্ডার হালকা সরু দাগে, ফিল খুব হালকা (SF, ১৬ ডিসে: মিনিমাল)
+    return { pane: 'foFill', stroke: true, color: '#8A93A6', weight: 0.8, opacity: 0.45, dashArray: '2 4', fill: true, fillColor: c, fillOpacity: 0.06 };
   };
   const selStyle = (en) => {
     const c = upazilaColor(getUnionUpazilaId(en));
