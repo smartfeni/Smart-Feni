@@ -701,7 +701,7 @@ const PRO_SOUND_FLAG = 'sf_pro_sound_channel_v2';
 const ADMIN_SOUND_CHANNEL = { id: 'sf_admin_alert_v1', name: '🔔 জরুরি অ্যাডমিন সতর্কতা', description: 'নতুন অর্ডার, ডিসপিউট, Messenger, অগ্রিম যাচাই ইত্যাদি যেখানে সাথে সাথে কাজ দরকার', importance: 5, visibility: 1, vibration: true, sound: 'admin_alert.mp3' };
 const ADMIN_SOUND_FLAG = 'sf_admin_sound_channel_v1';
 
-import { isProApp, isAdminApp, proPath, scopedAppPath } from './proApp.js';
+import { isProApp, isAdminApp, proPath, scopedAppPath, APP_SCOPED_URL_RE, ADMIN_FLAG_KEY } from './proApp.js';
 
 // একই নোটিফিকেশনের ট্যাপ বারবার প্রসেস না করার জন্য (শেষ ৭ দিনের হ্যান্ডেল হওয়া আইডি মনে রাখে)
 const TAP_SEEN_KEY = 'sf_notif_tap_seen_v1';
@@ -818,6 +818,12 @@ function handleNotificationTap(event) {
       target = `/?promo=${encodeURIComponent(guestPromoId)}`;
     } else {
       target = url.pathname + url.search;
+    }
+    // মেইন অ্যাপে Pro/অ্যাডমিনের লিংক খুলবে না (mainAppGuard.js বার্তা দেখায়)। Pro ও অ্যাডমিন অ্যাপে অপরিবর্তিত।
+    let adminApp = false;
+    try { adminApp = localStorage.getItem(ADMIN_FLAG_KEY) === '1'; } catch (_) { adminApp = false; }
+    if (!document.documentElement.hasAttribute('data-pro-app') && !adminApp && APP_SCOPED_URL_RE.test(url.pathname)) {
+      target = '/?scoped=' + encodeURIComponent(url.pathname);
     }
 
     if (document.documentElement.hasAttribute('data-pro-app')) setPendingTap(tapKey, target);

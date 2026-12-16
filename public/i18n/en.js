@@ -4959,4 +4959,9 @@ window.SF_I18N_EN = {
 "লোকেশনের অনুমতি পাওয়া যায়নি। ম্যাপ সরিয়ে পিনটা আপনার জায়গায় আনুন।": "Location permission denied. Move the map to put the pin at your location.",
 "আপনার লোকেশন ফেনী জেলার বাইরে। সার্ভিস নিতে ফেনীর ভেতরে যেখানে সেবা লাগবে সেখানে পিন বসান।": "Your location is outside Feni. To use the service, drop a pin inside Feni where you need it.",
 "ম্যাপ সরিয়ে পিনটা নতুন জায়গায় আনুন, তারপর \"এখানেই আমি\" চাপুন।": "Move the map to put the pin at the new place, then tap \"I'm here\".",
+"এটা অ্যাডমিন অ্যাপের পাতা": "This page is for the Admin app",
+"এটা Smart Feni Pro অ্যাপের কাজ": "This is done in the Smart Feni Pro app",
+"এই কাজটা অ্যাডমিন অ্যাপে খুলুন।": "Open this in the Admin app.",
+"ক্লাব, দোকান, রাইডার, ড্রাইভার ও হিরোর কাজ Smart Feni Pro অ্যাপে হয়। Pro অ্যাপে খুলুন।": "Club, shop, rider, driver and hero work is done in the Smart Feni Pro app. Open it in the Pro app.",
+"Pro অ্যাপ পান": "Get the Pro app",
 };
