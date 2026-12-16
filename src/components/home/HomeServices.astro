@@ -87,22 +87,32 @@ const toItem = (c: any, extra: Partial<Item> = {}): Item => ({
 const courierCat = categories.find((c: any) => c.slug === 'courier');
 
 // ---------- part="now": দিনের সময় অনুযায়ী ----------
-const NOW: Record<string, { qdWhy: string; rest: [string, string][] }> = {
-  morning: { qdWhy: 'সকালের বাজার বাসায়', rest: [['doctor-directory', 'আজকের সিরিয়াল এখনই নিন'], ['tuition', 'টিউটর বা স্টুডেন্ট খুঁজুন']] },
-  noon: { qdWhy: 'দুপুরের খাবার আনিয়ে নিন', rest: [['job', 'আজকের নতুন চাকরির খবর'], [khPublic ? 'kajer-hero' : 'repair', 'দক্ষ কারিগর ডাকুন']] },
-  evening: { qdWhy: 'সন্ধ্যার নাস্তা ও বাজার', rest: [['local-ride', 'বাড়ি ফেরার সিএনজি, অটো'], ['sports', 'আজ কোথায় কী হচ্ছে']] },
-  night: { qdWhy: 'রাতের দরকারি জিনিস', rest: [['blood', 'জরুরি রক্তের দরকারে'], ['doctor-directory', 'চেম্বার ও সময় দেখুন']] },
-};
-// লেআউট (SF, ২৮ নভে): কুইক ডেলিভারি (বা কুরিয়ার ফলব্যাক) এক লাইনে পুরো চওড়া, বাকি ২টা পরের লাইনে পাশাপাশি
-const nowLists = Object.entries(NOW).map(([slot, cfg]) => {
-  const top: Item[] = [toItem(qdCat, { cls: 'qd-entry', why: cfg.qdWhy })];
-  if (courierCat) top.push(toItem(courierCat, { cls: 'qd-fallback', hidden: true, why: 'কুরিয়ার ও ডেলিভারি' }));
-  const pair: Item[] = [];
-  cfg.rest.forEach(([s, why]) => {
+// SF (১৬ ডিসে ২০২৬): শুধু এই ৬টা রোটেট করে — কুইক ডেলিভারি, লোকাল রাইড, কাজের হিরো, ডাক্তার, ব্লাড ডোনার, বাসা ভাড়া।
+// কুইক ডেলিভারি রাত ৮টা থেকে সকাল ১০টা পর্যন্ত দেখায় না (index.astro-র স্ক্রিপ্ট data-qd="off" বসায়)।
+// সকালের স্লট (৫–১২) তাই দুই রকম: qd = false (৫–১০) আর qd = true (১০–১২)।
+// প্রথমটা পুরো চওড়া, বাকি ২টা পাশাপাশি। কাজের হিরো বন্ধ থাকলে (kajer_hero_public) তার জায়গায় লোকাল রাইড/বাসা ভাড়া।
+const KH = khPublic ? 'kajer-hero' : 'housing';
+const NOW: { slot: string; qd: boolean; qdWhy?: string; items: [string, string][] }[] = [
+  { slot: 'morning', qd: false, items: [['doctor-directory', 'আজকের সিরিয়াল এখনই নিন'], ['local-ride', 'অফিস-স্কুলে যেতে সিএনজি, অটো'], [KH, 'মিস্ত্রি বা কারিগর ডাকুন']] },
+  { slot: 'morning', qd: true, qdWhy: 'সকালের বাজার বাসায়', items: [['doctor-directory', 'আজকের সিরিয়াল এখনই নিন'], ['housing', 'নতুন বাসা ভাড়ার খবর']] },
+  { slot: 'noon', qd: true, qdWhy: 'দুপুরের খাবার আনিয়ে নিন', items: [[KH, 'দক্ষ কারিগর ডাকুন'], ['housing', 'বাসা খুঁজুন বা ভাড়া দিন']] },
+  { slot: 'evening', qd: true, qdWhy: 'সন্ধ্যার নাস্তা ও বাজার', items: [['local-ride', 'বাড়ি ফেরার সিএনজি, অটো'], ['blood', 'জরুরি রক্তের দরকারে']] },
+  { slot: 'night', qd: false, items: [['local-ride', 'রাতে বাড়ি ফেরার গাড়ি'], ['blood', 'জরুরি রক্তের দরকারে'], ['doctor-directory', 'চেম্বার ও সময় দেখুন']] },
+];
+const nowLists = NOW.map((cfg) => {
+  const list: Item[] = [];
+  cfg.items.forEach(([s, why]) => {
     const c = bySlug(s);
-    if (c && !c.hidden) pair.push(toItem(c, { why }));
+    if (c && !c.hidden && !list.some((x) => x.slug === c.slug)) list.push(toItem(c, { why }));
   });
-  return { slot, top, pair };
+  let top: Item[];
+  if (cfg.qd) {
+    top = [toItem(qdCat, { cls: 'qd-entry', why: cfg.qdWhy })];
+    if (courierCat) top.push(toItem(courierCat, { cls: 'qd-fallback', hidden: true, why: 'কুরিয়ার ও ডেলিভারি' }));
+  } else {
+    top = list.splice(0, 1);
+  }
+  return { slot: cfg.slot, qd: cfg.qd, top, pair: list.slice(0, 2) };
 });
 
 // ---------- part="grid": সব সেবা ----------
@@ -124,7 +134,7 @@ all.push(...general);
   <div class="hs hs-now">
     <h2 class="hs-now-title">এখন যা লাগতে পারে</h2>
     {nowLists.map((l) => (
-      <div class={`hs-now-list hs-now-${l.slot}`}>
+      <div class={`hs-now-list hs-now-${l.slot} ${l.qd ? 'qd-yes' : 'qd-no'}`}>
         {l.top.map((it) => (
           <a href={it.href} class={`hs-now-row ${it.cls}`} hidden={it.hidden} data-category-id={it.id} data-category-name={it.name}>
             {it.img ? <img class="hs-img" src={it.img} alt="" loading="eager" decoding="async" /> : <span class="hs-noimg"><i class={`fas ${it.icon}`} aria-hidden="true"></i></span>}
@@ -246,6 +256,8 @@ all.push(...general);
   .home-t[data-slot='noon'] .hs-now-noon,
   .home-t[data-slot='evening'] .hs-now-evening,
   .home-t[data-slot='night'] .hs-now-night { display: flex; }
+  /* কুইক ডেলিভারি রাত ৮টা–সকাল ১০টা নেই (data-qd="off", index.astro) */
+  .home-t[data-qd='off'] .hs-now-list.qd-yes, .home-t:not([data-qd='off']) .hs-now-list.qd-no { display: none !important; }
   .hs-now-row { display: flex; align-items: center; gap: 12px; min-height: 72px; box-sizing: border-box; padding: 7px 10px 7px 7px; border-radius: 20px; background: var(--hs-row); color: var(--hs-ink); text-decoration: none; -webkit-tap-highlight-color: transparent; transition: background-color 0.15s ease; }
   .hs-now-row:active { background: var(--hs-row-press); }
   .hs-now-row .hs-img, .hs-now-row .hs-noimg { width: 64px; height: 64px; border-radius: 16px; flex: none; background: #fff; }
