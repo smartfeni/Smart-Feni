@@ -5,7 +5,11 @@
 // ২) গন্তব্য: উপজেলা + ইউনিয়ন বাধ্যতামূলক (ঘর থেকে বা ম্যাপে ইউনিয়নে চেপে); দূরত্ব = পিকআপ → ইউনিয়নের মাঝখান
 // ৩) গাড়ি: আইকন, আনুমানিক সিট, অনলাইন আছে কিনা (RPC local_ride_availability, ধরন পিছু); যাত্রী সংখ্যা
 // ৪) ভাড়া: সাজেস্টেড (calc_delivery_fare, শুধু ডিফল্ট) ± বদলানো, নোট, সারাংশ → RPC local_ride_create (আগের একই)
-// DB বদল নেই। ড্রপ লোকেশন = ইউনিয়নের মাঝখান (drop_loc_source 'manual')। জমার পর /ride/trip?id= (লাইভ স্ক্রিন)।
+// ডিসে ২০২৬ (SF ok, Uber/Pathao স্টাইল): ড্রপও ম্যাপে ঠিক পিন (ম্যাপ সরালে বদলায়, ইউনিয়ন নিজে বসে, খোঁজার ঘর);
+// স্যাটেলাইট ভিউ বোতাম; আমাদের জায়গার নাম (location_suggestions) জুম ১৫+-এ; পিনের নিচে "X-এর কাছে";
+// দূরত্ব রাস্তা ধরে (/api/route, OSRM; না হলে সোজা × ১.৫) ও রুটের লাইন; সাজেস্টেড ভাড়া গাড়ি অনুযায়ী
+// (local_ride_fare_settings, কার্ডে দেখায়; একাধিক বাছলে সবচেয়ে কম)। হেল্পার: src/lib/rideMapKit.js
+// জমার পর /ride/trip?id= (লাইভ স্ক্রিন)।
 // ধাপ বদলে history.pushState — ফোনের ব্যাক বাটনে আগের ধাপ। খসড়া sessionStorage-এ (sf_ride_draft)।
 // পুরনো /local-ride-request এখন এখানে রিডাইরেক্ট করে।
 // ইউজার/ডিবির লেখা সব textContent।
@@ -40,6 +44,11 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     </a>
 
     <div class="rd-droptop" id="rdDropTop" hidden>
+      <div class="rd-search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="search" id="rdDSearch" placeholder="জায়গা খুঁজুন: বাজার, স্কুল, হাসপাতাল…" autocomplete="off" aria-label="গন্তব্য খুঁজুন" />
+      </div>
+      <div class="rd-sres" id="rdDRes" hidden></div>
       <div class="rd-sel-row">
         <label class="rd-sel">উপজেলা <span class="required-mark">*</span>
           <select id="rdDUpa" required><option value="">বাছুন</option></select>
@@ -48,9 +57,10 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
           <select id="rdDUni" required><option value="">বাছুন</option></select>
         </label>
       </div>
-      <p class="rd-hint">ম্যাপে ইউনিয়নে চাপলেও এই ঘর নিজে বসে যাবে</p>
+      <p class="rd-hint">ম্যাপ সরিয়ে পিনটা নামার জায়গায় আনুন, ইউনিয়ন নিজে বসে যাবে</p>
     </div>
 
+    <button type="button" class="rd-sat" id="rdSat" aria-label="স্যাটেলাইট ভিউ" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg></button>
     <button type="button" class="rd-locate" id="rdLocate" aria-label="আমার লোকেশন"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
 
     <!-- ধাপ ১: পিকআপ -->
@@ -90,6 +100,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
         <span>
           <small>গন্তব্য</small>
           <b id="rdDName">ইউনিয়ন বাছুন</b>
+          <em class="rd-dnear" id="rdDNear"></em>
         </span>
         <span class="rd-dest-km">
           <b id="rdDKm"></b>
@@ -180,7 +191,27 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     .rd.dragging .rd-pin { transform: translate(-50%, calc(-100% - 10px)); }
     .rd-pin-tag { background: #1B2A4A; color: #fff; font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 12px; margin-bottom: 6px; white-space: nowrap; }
     .rd-pin-dot { width: 14px; height: 6px; border-radius: 50%; background: rgba(27,42,74,.25); margin-top: -2px; }
-    .rd:not([data-step="1"]) .rd-pin, .rd:not([data-step="1"]) .rd-locate { display: none; }
+    .rd[data-step="3"] .rd-pin, .rd[data-step="4"] .rd-pin, .rd[data-step="3"] .rd-locate, .rd[data-step="4"] .rd-locate, .rd[data-step="4"] .rd-sat { display: none; }
+    .rd[data-step="2"] .rd-pin { top: 52%; }
+    .rd[data-step="2"] .rd-pin path { fill: #1B2A4A; }
+    .rd[data-step="2"] .rd-pin-tag { background: #FF6B35; }
+    .rd-sat { position: absolute; right: 14px; z-index: 6; bottom: 418px; width: 48px; height: 48px; border-radius: 24px; background: var(--sf-glass-bg); -webkit-backdrop-filter: var(--sf-glass-blur); backdrop-filter: var(--sf-glass-blur); border: 1px solid var(--sf-glass-edge); box-shadow: var(--sf-glass-shadow); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+    .rd-sat svg { width: 22px; height: 22px; fill: none; stroke: #1B2A4A; stroke-width: 2; stroke-linejoin: round; }
+    .rd-sat[aria-pressed="true"] { background: #1B2A4A; }
+    .rd-sat[aria-pressed="true"] svg { stroke: #fff; }
+    .rd[data-step="2"] .rd-locate { bottom: 250px; }
+    .rd[data-step="2"] .rd-sat { bottom: 308px; }
+    .rd[data-step="3"] .rd-sat { bottom: auto; top: calc(70px + env(safe-area-inset-top)); }
+    .rd-search { display: flex; align-items: center; gap: 8px; height: 48px; border-radius: 14px; background: #fff; border: 1.5px solid #E2E6EE; padding: 0 12px; }
+    .rd-search svg { width: 18px; height: 18px; fill: none; stroke: #5A6E85; stroke-width: 2.2; stroke-linecap: round; flex: none; }
+    .rd-search input { flex: 1; min-width: 0; border: 0; outline: 0; font: inherit; font-size: 15.5px; color: #1B2A4A; background: transparent; }
+    .rd-sres { background: #fff; border-radius: 14px; box-shadow: 0 8px 24px rgba(27,42,74,.14); max-height: 240px; overflow-y: auto; }
+    .rd-sres button { display: flex; flex-direction: column; width: 100%; text-align: left; padding: 10px 14px; border: 0; border-bottom: 1px solid #F1F3F6; background: #fff; font: inherit; color: #1B2A4A; cursor: pointer; }
+    .rd-sres button b { font-size: 14.5px; }
+    .rd-sres button small { font-size: 12px; color: #5A6E85; }
+    .rd-sres p { margin: 0; padding: 12px 14px; font-size: 13.5px; color: #5A6E85; }
+    .rd-dnear { display: block; font-style: normal; font-size: 12.5px; color: #5A6E85; font-weight: 500; }
+    .rd-v-fare { margin-left: auto; font-weight: 700; font-size: 15px; color: #C2410C; white-space: nowrap; padding-left: 8px; }
     .rd-top { position: absolute; top: 0; left: 0; right: 0; z-index: 8; padding: calc(12px + env(safe-area-inset-top)) 14px 0; display: flex; gap: 10px; align-items: center; }
     .rd-active { position: absolute; z-index: 8; left: 14px; right: 14px; top: calc(66px + env(safe-area-inset-top)); display: flex; align-items: center; gap: 10px; padding: 9px 10px 9px 14px; border-radius: 18px; text-decoration: none; color: #1B2A4A; background: var(--sf-glass-strong-bg); -webkit-backdrop-filter: var(--sf-glass-blur); backdrop-filter: var(--sf-glass-blur); border: 1.5px solid rgba(22,163,74,.55); box-shadow: var(--sf-glass-shadow); }
     .rd:not([data-step="1"]) .rd-active { display: none; }
@@ -305,6 +336,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     import { getCurrentPosition } from '../lib/native-bridge.js';
     import { fetchDeliveryFare } from '../lib/fareCalc.js';
     import { fetchNearby, etaMinutes, carIcon } from '../lib/rideLive.js';
+    import { bindSatButton, addPlaceLabels, nearestPlace, getRoute, estimateRoute, loadFareSettings, fareFor, searchPlaces } from '../lib/rideMapKit.js';
     import { FENI_CENTER, bn, estimateTrip, kmLabel, unionEnOf, upazilaBnOfUnionEn, pickupIcon, dropIcon, vehicleMeta } from '../lib/rideMap.js';
 
     const $ = (id) => document.getElementById(id);
@@ -327,10 +359,13 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     let step = 1;
     const st = {
       pLat: null, pLng: null, pAreaId: '', pManual: false, pLand: '',
-      dAreaId: '', dLand: '',
+      dAreaId: '', dLand: '', dLat: null, dLng: null, dManual: false,
       types: [], pax: 1, fare: null, note: '',
     };
     let suggest = null;
+    let route = null;        // { km, min, line, source } — পিকআপ→ড্রপ রাস্তা
+    let routeKey = '';
+    let fares = {};          // vehicle_type_id → ভাড়ার সেটিং
     let ov = null, pMarker = null, dMarker = null, line = null;
     let carMarkers = [], nearT = null, nearAt = 0;
     const avail = {};
@@ -344,6 +379,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     function load() { try { Object.assign(st, JSON.parse(sessionStorage.getItem(DRAFT_KEY) || '{}')); } catch (_) {} }
 
     function dropPoint() {
+      if (st.dLat != null && st.dLng != null) return { lat: st.dLat, lng: st.dLng };
       const a = areaById(st.dAreaId);
       if (!a || !labels) return null;
       const en = unionEnOf(a.name_bn);
@@ -369,7 +405,24 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       const d = dropPoint();
       const p = pickupPoint();
       if (!d || !p) return null;
-      return estimateTrip(p.lat, p.lng, d.lat, d.lng);
+      if (route && routeKey === keyOf(p, d)) return route;
+      return estimateRoute(p, d);
+    }
+    const keyOf = (p, d) => [p.lat, p.lng, d.lat, d.lng].map((v) => Math.round(v * 1e4)).join(',');
+    let routeT = 0;
+    function scheduleRoute() {
+      clearTimeout(routeT);
+      routeT = setTimeout(async () => {
+        const p = pickupPoint(), d = dropPoint();
+        if (!p || !d) return;
+        const k = keyOf(p, d);
+        if (route && routeKey === k) return;
+        const r = await getRoute(p, d);
+        if (keyOf(pickupPoint() || p, dropPoint() || d) !== k) return;
+        route = r; routeKey = k;
+        if (step === 2) paintDrop();
+        if (step === 3) { renderVehicles(true); if (map) drawForStep(); }
+      }, 700);
     }
 
     // ---------- সিলেক্ট ----------
@@ -399,6 +452,9 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       $('rd').dataset.step = String(n);
       [1, 2, 3, 4].forEach((i) => { $('rdS' + i).hidden = i !== n; });
       $('rdDropTop').hidden = n !== 2;
+      if (n !== 2) dropViewSet = false;
+      if (n === 2) $('rdPinTag').textContent = 'এখানে নামবেন';
+      else if (n === 1) paintPickup();
       paintDots();
       if (push) history.pushState({ rdStep: n }, '', location.pathname + location.search);
       if (map) setTimeout(() => drawForStep(), 30);
@@ -429,26 +485,55 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       if (step !== 1) clearCars();
       if (step === 1) {
         map.dragging.enable();
-        if (st.pLat != null) map.setView([st.pLat, st.pLng], Math.max(map.getZoom(), 15), { animate: false });
+        if (st.pLat != null) centerOnPin(st.pLat, st.pLng, Math.max(map.getZoom(), 15));
         return;
       }
       const pp = pickupPoint();
       if (pp) pMarker = L.marker([pp.lat, pp.lng], { icon: pickupIcon(L), interactive: false }).addTo(map);
+      if (step === 2) {
+        // ড্রপ: মাঝের স্থির পিন (ম্যাপ সরালে বদলায়) — আগের ড্রপ থাকলে সেখানে, নইলে পিকআপের কাছে
+        const d0 = dropPoint();
+        const c = d0 || pp;
+        if (c && !dropViewSet) { dropViewSet = true; centerOnPin(c.lat, c.lng, d0 ? 16 : 14); }
+        return;
+      }
       const d = dropPoint();
       if (d) {
         dMarker = L.marker([d.lat, d.lng], { icon: dropIcon(L), interactive: false }).addTo(map);
-        if (pp) line = L.polyline([[pp.lat, pp.lng], [d.lat, d.lng]], { color: '#1B2A4A', weight: 3, dashArray: '8 8', interactive: false }).addTo(map);
+        const tr = trip();
+        if (pp) {
+          const solid = tr && tr.source === 'osrm' && tr.line && tr.line.length > 2;
+          line = L.polyline(solid ? tr.line : [[pp.lat, pp.lng], [d.lat, d.lng]], solid
+            ? { color: '#1B2A4A', weight: 5, opacity: 0.85, interactive: false }
+            : { color: '#1B2A4A', weight: 3, dashArray: '8 8', interactive: false }).addTo(map);
+        }
       }
       const pts = [];
       if (pp) pts.push([pp.lat, pp.lng]);
       if (d) pts.push([d.lat, d.lng]);
-      if (pts.length === 2) map.fitBounds(pts, Object.assign({ maxZoom: 15 }, sheetPad()));
-      else if (step === 2 && geo) map.fitBounds(getFeniBounds(geo), sheetPad());
+      if (line && pts.length === 2) map.fitBounds(line.getBounds(), Object.assign({ maxZoom: 16 }, sheetPad()));
+      else if (pts.length === 2) map.fitBounds(pts, Object.assign({ maxZoom: 15 }, sheetPad()));
     }
 
+    // পিনের ডগা (স্ক্রিনে ৩৮%/৫২% উচ্চতায়) = আসল লোকেশন। আগে ম্যাপের মাঝখান (৫০%) নেওয়া হতো —
+    // পিন আর লোকেশনের মধ্যে ~১০০ পিক্সেল (জুম ১৬-এ প্রায় ২০০ মিটার) ফারাক হতো (ডিসে ২০২৬ ঠিক করা)।
+    function pinPoint() {
+      const size = map.getSize();
+      const pin = $('rdPin');
+      const top = pin ? parseFloat(getComputedStyle(pin).top) : NaN;
+      const y = Number.isFinite(top) && top > 0 ? top - 4 : size.y / 2;
+      return L.point(size.x / 2, y);
+    }
+    function pinLatLng() { return map.containerPointToLatLng(pinPoint()); }
+    function centerOnPin(lat, lng, zoom) {
+      map.setView([lat, lng], zoom, { animate: false });
+      const size = map.getSize();
+      const dy = size.y / 2 - pinPoint().y;
+      if (Math.abs(dy) > 1) map.panBy([0, dy], { animate: false });
+    }
     function updatePickupFromMap() {
       if (step !== 1) return;
-      const c = map.getCenter();
+      const c = pinLatLng();
       st.pLat = Math.round(c.lat * 1e6) / 1e6;
       st.pLng = Math.round(c.lng * 1e6) / 1e6;
       if (!st.pManual && geo) {
@@ -459,6 +544,46 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       paintPickup();
       save();
       scheduleNearby();
+      pickupNear();
+    }
+
+    let dropViewSet = false;
+    let dropNearT = 0;
+    function updateDropFromMap() {
+      if (step !== 2 || !map) return;
+      const c = pinLatLng();
+      st.dLat = Math.round(c.lat * 1e6) / 1e6;
+      st.dLng = Math.round(c.lng * 1e6) / 1e6;
+      if (geo) {
+        const hit = findAreaAt(c.lat, c.lng, geo);
+        const a = hit ? findArea(hit.upazilaName, hit.unionBn) : null;
+        if (!st.dManual || (a && a.id !== st.dAreaId)) { st.dManual = false; setDropArea(a ? a.id : ''); }
+      }
+      paintDrop(); save(); scheduleRoute();
+      clearTimeout(dropNearT);
+      $('rdDNear').textContent = '';
+      dropNearT = setTimeout(async () => {
+        const np = await nearestPlace(st.dLat, st.dLng);
+        if (step === 2) $('rdDNear').textContent = np ? '📍 ' + np.name + '-এর কাছে' : '';
+      }, 500);
+    }
+    function setDropArea(id) {
+      st.dAreaId = id || '';
+      const a = areaById(st.dAreaId);
+      if (a) { $('rdDUpa').value = a.upazila; fillUnions($('rdDUni'), a.upazila, a.id); }
+      $('rdDUpa').classList.toggle('picked', !!a);
+      $('rdDUni').classList.toggle('picked', !!a);
+      styleUnions();
+    }
+    let pickNearT = 0;
+    function pickupNear() {
+      clearTimeout(pickNearT);
+      pickNearT = setTimeout(async () => {
+        if (st.pLat == null || step !== 1) return;
+        const np = await nearestPlace(st.pLat, st.pLng);
+        const a = areaById(st.pAreaId);
+        if (np && a && !st.pLand) $('rdPSub').textContent = '📍 ' + np.name + '-এর কাছে · ' + a.upazila;
+      }, 500);
     }
 
     // ---------- আশেপাশের গাড়ি (ধাপ ১) ----------
@@ -495,11 +620,11 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       if (a) {
         $('rdPName').textContent = (st.pLand || a.name_bn);
         $('rdPSub').textContent = (st.pLand ? a.name_bn + ' · ' : 'ইউনিয়ন · ') + a.upazila;
-        $('rdPinTag').textContent = 'এখান থেকে উঠবেন';
+        if (step === 1) $('rdPinTag').textContent = 'এখান থেকে উঠবেন';
       } else {
         $('rdPName').textContent = st.pLat == null ? 'লোকেশন খোঁজা হচ্ছে…' : 'ফেনী জেলার বাইরে';
         $('rdPSub').textContent = st.pLat == null ? '' : 'পিন ফেনীর ভেতরে আনুন, অথবা "বদলান" চেপে ইউনিয়ন বাছুন';
-        $('rdPinTag').textContent = 'পিন ফেনীর ভেতরে আনুন';
+        if (step === 1) $('rdPinTag').textContent = 'পিন ফেনীর ভেতরে আনুন';
       }
       $('rdNext1').disabled = !a || st.pLat == null;
       if (!$('rdPSel').hidden && a) {
@@ -522,7 +647,10 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       map = L.map('rdMap', { zoomControl: false, attributionControl: true }).setView(start, st.pLat != null ? 16 : 13);
       addBaseMap(L, map, { poi: true }).catch(() => {});
       map.on('movestart', () => { if (step === 1) $('rd').classList.add('dragging'); });
-      map.on('moveend', () => { $('rd').classList.remove('dragging'); updatePickupFromMap(); });
+      map.on('movestart', () => { if (step === 2) $('rd').classList.add('dragging'); });
+      map.on('moveend', () => { $('rd').classList.remove('dragging'); updatePickupFromMap(); updateDropFromMap(); });
+      bindSatButton(L, map, $('rdSat'));
+      addPlaceLabels(L, map);
       try {
         geo = await loadFeniGeo();
         labels = getLabelPoints(geo);
@@ -530,7 +658,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
         ov = await addFeniOverlay(L, map, {
           geo,
           onAreaTap: (hit) => {
-            if (step !== 2 || !hit) return;
+            if (true || step !== 2 || !hit) return; // ডিসে ২০২৬: ড্রপ এখন স্থির পিনে, ইউনিয়নে চাপলে পিন লাফায় না
             const en = hit.union;
             const upa = en ? upazilaBnOfUnionEn(en) : '';
             const a = en ? areas.find((x) => unionEnOf(x.name_bn) === en && (!upa || x.upazila === upa)) : null;
@@ -552,7 +680,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
           return;
         }
         st.pManual = false;
-        if (map) map.setView([lat, lng], 17);
+        if (map) centerOnPin(lat, lng, 17);
       }, () => {
         if (!silent) toast('লোকেশন পাওয়া যায়নি। ম্যাপ সরিয়ে পিন বসান।', 'warning');
         if (st.pLat == null && map && geo) fitFullFeni(map, geo, sheetPad());
@@ -561,22 +689,23 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     }
 
     // ---------- ধাপ ২: গন্তব্য ----------
+    // হাতে ইউনিয়ন বাছলে (ঘর থেকে বা ম্যাপে ইউনিয়নে চাপলে) পিন সেই ইউনিয়নের মাঝে চলে যায়
     function pickDrop(areaId) {
-      st.dAreaId = areaId || '';
+      setDropArea(areaId);
       const a = areaById(st.dAreaId);
-      if (a) { $('rdDUpa').value = a.upazila; fillUnions($('rdDUni'), a.upazila, a.id); }
-      $('rdDUpa').classList.toggle('picked', !!a);
-      $('rdDUni').classList.toggle('picked', !!a);
+      st.dManual = !!a;
+      const en = a && unionEnOf(a.name_bn);
+      const pt = en && labels && labels.unions[en];
+      if (pt && map && step === 2) centerOnPin(pt[0], pt[1], 15);
       paintDrop();
       save();
-      if (map) drawForStep();
     }
     function paintDrop() {
       const a = areaById(st.dAreaId);
-      $('rdDName').textContent = a ? a.name_bn + ', ' + a.upazila : 'ইউনিয়ন বাছুন';
+      $('rdDName').textContent = a ? (st.dLand ? st.dLand + ' · ' : '') + a.name_bn + ', ' + a.upazila : (st.dLat != null ? 'ফেনী জেলার বাইরে — পিন ভেতরে আনুন' : 'ইউনিয়ন বাছুন');
       const t = trip();
       $('rdDKm').textContent = t ? kmLabel(t.km) : '';
-      $('rdDMin').textContent = t ? 'আনুমানিক ' + bn(t.min) + ' মিনিট' : '';
+      $('rdDMin').textContent = t ? (t.source === 'osrm' ? 'রাস্তায় ' : 'আনুমানিক ') + bn(t.min) + ' মিনিট' : '';
       $('rdNext2').disabled = !a;
     }
 
@@ -622,7 +751,10 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
           else if (avail[k] === false) sm.appendChild(mk('span', 'off', 'এখন কেউ অনলাইন নেই'));
           tx.appendChild(sm);
           const ck = mk('span', 'rd-v-check'); ck.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>';
-          b.append(ic, tx, ck);
+          const f = t ? fareFor(t.km, fares[ty.id]) : null;
+          b.append(ic, tx);
+          if (f) b.appendChild(mk('span', 'rd-v-fare', '~৳' + bn(f)));
+          b.appendChild(ck);
           b.addEventListener('click', () => {
             const i = st.types.indexOf(ty.id);
             if (i >= 0) st.types.splice(i, 1); else st.types.push(ty.id);
@@ -662,12 +794,17 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       $('rdNote').value = st.note || '';
       if (st.fare) $('rdFare').value = String(st.fare);
       if (suggest == null) {
-        const dp = dropPoint();
-        const r = dp && st.pLat != null ? await fetchDeliveryFare({ pickup: { lat: st.pLat, lng: st.pLng }, drop: dp, dropUnion: da ? da.name_bn : null, skipPromo: true }) : null;
-        suggest = r && r.enabled && r.fare ? Math.round(r.fare) : 0;
+        // গাড়ি অনুযায়ী (রাস্তার দূরত্বে); একাধিক গাড়ি বাছলে সবচেয়ে কম। সেটিং না থাকলে আগের ডেলিভারি হিসাব।
+        const list = t ? st.types.map((id) => fareFor(t.km, fares[id])).filter(Boolean) : [];
+        if (list.length) suggest = Math.min(...list);
+        else {
+          const dp = dropPoint();
+          const r = dp && st.pLat != null ? await fetchDeliveryFare({ pickup: { lat: st.pLat, lng: st.pLng }, drop: dp, dropUnion: da ? da.name_bn : null, skipPromo: true }) : null;
+          suggest = r && r.enabled && r.fare ? Math.round(r.fare) : 0;
+        }
       }
       if (suggest) {
-        $('rdFareHint').textContent = 'সাজেস্টেড ভাড়া ৳' + bn(suggest) + ' · ড্রাইভার চাইলে অন্য দাম অফার করবেন';
+        $('rdFareHint').textContent = 'সাজেস্টেড ভাড়া ৳' + bn(suggest) + (t ? ' (' + kmLabel(t.km) + ')' : '') + ' · ড্রাইভার চাইলে অন্য দাম অফার করবেন';
         if (!$('rdFare').value) { $('rdFare').value = String(suggest); st.fare = suggest; }
       } else {
         $('rdFareHint').textContent = 'যে ভাড়া দিতে চান লিখুন · ড্রাইভার চাইলে অন্য দাম অফার করবেন';
@@ -713,7 +850,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
           p_drop_text: (st.dLand ? st.dLand + ', ' : '') + da.name_bn + ', ' + da.upazila,
           p_drop_lat: dp ? dp.lat : null,
           p_drop_lng: dp ? dp.lng : null,
-          p_drop_loc_source: 'manual',
+          p_drop_loc_source: st.dLat != null ? 'map' : 'manual',
           p_vehicle_type_ids: st.types,
           p_passengers: st.pax,
           p_fare: fare,
@@ -767,7 +904,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       if (pt0) {
         st.pLat = Math.round(pt0[0] * 1e6) / 1e6;
         st.pLng = Math.round(pt0[1] * 1e6) / 1e6;
-        if (map) map.setView(pt0, 15, { animate: false });
+        if (map) centerOnPin(pt0[0], pt0[1], 15);
       }
       paintPickup(); save();
     });
@@ -780,9 +917,35 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     $('rdDUni').addEventListener('change', () => pickDrop($('rdDUni').value));
     $('rdDLand').addEventListener('input', (e) => { st.dLand = e.target.value.trim().slice(0, 120); save(); });
     $('rdNext2').addEventListener('click', () => {
-      if (!st.dAreaId) { toast('গন্তব্যের উপজেলা ও ইউনিয়ন বাছুন'); return; }
+      if (!st.dAreaId) { toast('পিনটা ফেনী জেলার ভেতরে নামার জায়গায় আনুন'); return; }
       suggest = null;
+      scheduleRoute();
       showStep(3, true);
+    });
+    // গন্তব্য খোঁজা (নিজেদের জায়গার তালিকা)
+    let sT = 0;
+    $('rdDSearch').addEventListener('input', (e) => {
+      clearTimeout(sT);
+      const q = e.target.value.trim();
+      const box = $('rdDRes');
+      if (q.length < 2) { box.hidden = true; return; }
+      sT = setTimeout(async () => {
+        const list = await searchPlaces(q);
+        box.textContent = '';
+        box.hidden = false;
+        if (!list.length) { box.appendChild(mk('p', null, 'পাওয়া যায়নি — ম্যাপ সরিয়ে পিন বসান')); return; }
+        list.slice(0, 8).forEach((r) => {
+          const b = mk('button'); b.type = 'button';
+          b.append(mk('b', null, r.name), mk('small', null, r.upazila || ''));
+          b.addEventListener('click', () => {
+            box.hidden = true; $('rdDSearch').value = r.name;
+            st.dLand = st.dLand || r.name; $('rdDLand').value = st.dLand;
+            st.dManual = false;
+            if (map) centerOnPin(r.lat, r.lng, 17);
+          });
+          box.appendChild(b);
+        });
+      }, 300);
     });
     $('rdPaxMinus').addEventListener('click', () => { if (st.pax > 1) { st.pax--; $('rdPax').textContent = bn(st.pax); save(); } });
     $('rdPaxPlus').addEventListener('click', () => { if (st.pax < 20) { st.pax++; $('rdPax').textContent = bn(st.pax); save(); } });
@@ -844,12 +1007,14 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       if (t.error || a.error) { toast('তথ্য লোড করা যায়নি, পেজটা আবার খুলুন'); return; }
       types = t.data || [];
       areas = a.data || [];
+      loadFareSettings().then((f) => { fares = f || {}; if (step === 3) renderVehicles(true); }).catch(() => {});
       st.types = st.types.filter((id) => types.some((x) => x.id === id));
       fillUpazilas($('rdPUpa'));
       fillUpazilas($('rdDUpa'));
       $('rdPLand').value = st.pLand || '';
       $('rdDLand').value = st.dLand || '';
-      if (st.dAreaId && areaById(st.dAreaId)) pickDrop(st.dAreaId); else paintDrop();
+      if (st.dAreaId && areaById(st.dAreaId)) setDropArea(st.dAreaId);
+      paintDrop();
       if (map) updatePickupFromMap(); else paintPickup();
     }
     init();
