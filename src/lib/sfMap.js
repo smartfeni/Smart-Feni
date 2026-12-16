@@ -44,6 +44,12 @@ function injectCss() {
     '.sf-seg button{height:32px;border:0;border-radius:16px;background:transparent;padding:0 12px;font:700 13px/1 "Hind Siliguri",system-ui,sans-serif;color:#5B6478;cursor:pointer}',
     '.sf-seg button[aria-pressed="true"]{background:#1B2A4A;color:#fff}',
     '.sf-drop-pin{filter:drop-shadow(0 4px 6px rgba(0,0,0,.3))}',
+    '.sf-cpin{position:absolute;left:50%;top:50%;z-index:650;pointer-events:none;display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-100%);transition:transform .15s}',
+    '.sf-cpin.up{transform:translate(-50%,calc(-100% - 10px))}',
+    '.sf-cpin svg{filter:drop-shadow(0 4px 6px rgba(0,0,0,.28))}',
+    '.sf-cpin b{background:#1B2A4A;color:#fff;font:700 12.5px/1.2 "Hind Siliguri",system-ui,sans-serif;padding:6px 11px;border-radius:12px;margin-bottom:5px;white-space:nowrap;box-shadow:0 4px 12px rgba(0,0,0,.2)}',
+    '.sf-cpin b:empty{display:none}',
+    '.sf-cpin i{width:14px;height:5px;border-radius:50%;background:rgba(0,0,0,.28);margin-top:-2px}',
   ].join('');
   document.head.appendChild(st);
 }
@@ -107,6 +113,40 @@ export function sfDecorate(L, map, opts = {}) {
   // ভিউ না থাকা ম্যাপে (আগে L.map, পরে fitBounds) জায়গার নাম লেয়ার প্রথম ভিউয়ের পর
   if (opts.placeLabels !== false) { if (map._loaded) addPlaceLabels(L, map); else map.once('load', () => addPlaceLabels(L, map)); }
   return { base, setSat: (on) => toggleSatellite(L, map, !!on) };
+}
+
+// ---------- মাঝের স্থির পিন (SF, ১৭ ডিসে: সব জায়গায় টেনে-সরানো পিনের বদলে) ----------
+// ম্যাপ সরালে পিনের ডগা = ম্যাপের মাঝখান। ইউজার ম্যাপ ছুঁয়ে/টেনে/জুম করার পর থেকে প্রতি moveend-এ onChange(center)।
+// প্রোগ্রাম্যাটিক মুভে (খোলার সময়) onChange আসে না যতক্ষণ না ইউজার একবার ছোঁয়; opts.armed=true দিলে শুরু থেকেই।
+export function sfCenterPin(L, map, opts = {}) {
+  injectCss();
+  const box = map.getContainer();
+  const el = document.createElement('div');
+  el.className = 'sf-cpin';
+  el.setAttribute('aria-hidden', 'true');
+  const tag = document.createElement('b');
+  tag.textContent = opts.label || '';
+  const color = opts.color || '#FF6B35';
+  el.appendChild(tag);
+  el.insertAdjacentHTML('beforeend', `<svg width="38" height="48" viewBox="0 0 44 56"><path d="M22 54c0 0 18-19.5 18-32A18 18 0 0 0 4 22c0 12.5 18 32 18 32z" fill="${esc(color)}" stroke="#fff" stroke-width="3"/><circle cx="22" cy="22" r="7" fill="#fff"/></svg><i></i>`);
+  box.appendChild(el);
+  let armed = !!opts.armed;
+  const arm = () => { armed = true; };
+  box.addEventListener('touchstart', arm, { passive: true });
+  box.addEventListener('mousedown', arm);
+  box.addEventListener('wheel', arm, { passive: true });
+  map.on('movestart', () => el.classList.add('up'));
+  map.on('moveend', () => {
+    el.classList.remove('up');
+    if (armed && typeof opts.onChange === 'function') opts.onChange(map.getCenter());
+  });
+  map._sfCenterPin = el;
+  return {
+    el,
+    arm,
+    setLabel(t) { tag.textContent = t || ''; },
+    center: () => map.getCenter(),
+  };
 }
 
 // ---------- ম্যাপ/স্যাটেলাইট টগল (ডিজাইনের মতো, সব ম্যাপে একই) ----------
