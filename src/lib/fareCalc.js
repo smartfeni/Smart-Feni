@@ -16,7 +16,7 @@ function toNum(v) {
 
 // pickup/drop: { lat, lng } অথবা null। dropUnion: বাংলা ইউনিয়নের নাম (ওভাররাইডের জন্য)।
 // রিটার্ন: { enabled, fare, km, basis, source, enforceFloor } অথবা null
-export async function fetchDeliveryFare({ pickup, drop, dropUnion }) {
+export async function fetchDeliveryFare({ pickup, drop, dropUnion, skipPromo = false }) {
   try {
     const { data, error } = await supabase.rpc('calc_delivery_fare', {
       p_pickup_lat: pickup ? toNum(pickup.lat) : null,
@@ -25,6 +25,7 @@ export async function fetchDeliveryFare({ pickup, drop, dropUnion }) {
       p_drop_lng: drop ? toNum(drop.lng) : null,
       p_drop_union: dropUnion || null,
       p_category: 'delivery',
+      p_skip_promo: skipPromo === true,
     });
     if (error || !data) return null;
     return {
