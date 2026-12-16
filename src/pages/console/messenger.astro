@@ -24,6 +24,11 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     </div>
     <div class="ms-deny" id="msDeny" hidden>এই পেজ দেখার অনুমতি নেই।</div>
     <div class="ms-off" id="msOff" hidden>বট এখন বন্ধ আছে। মেসেজ এখানে জমা হচ্ছে, কিন্তু বট কাস্টমারকে উত্তর দিচ্ছে না।</div>
+    <label class="ms-bot" id="msBot" hidden>
+      <span class="ms-bot-t"><b>AI অটো রিপ্লাই</b><small id="msBotSub">চালু থাকলে বট নিজে কাস্টমারকে উত্তর দেয়</small></span>
+      <input type="checkbox" id="msBotSw" role="switch" aria-label="AI অটো রিপ্লাই চালু/বন্ধ" />
+      <i class="ms-sw" aria-hidden="true"></i>
+    </label>
     <div class="ms-main" id="msMain" hidden>
       <div class="ms-tabs" id="msTabs" role="tablist" aria-label="Messenger"></div>
       <div id="msSearch"></div>
@@ -71,6 +76,17 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
 <style is:global>
   .ms-sub { margin: 2px 0 0; }
   .ms-main { display: flex; flex-direction: column; gap: 10px; }
+  .ms-bot { display: flex; align-items: center; gap: 12px; background: #fff; border: 1px solid #E5E9F0; border-radius: 16px; padding: 12px 14px; cursor: pointer; position: relative; }
+  .ms-bot[hidden] { display: none; }
+  .ms-bot-t { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+  .ms-bot-t b { font-size: 15px; }
+  .ms-bot-t small { font-size: 12.5px; color: #5B6478; }
+  .ms-bot input { position: absolute; opacity: 0; pointer-events: none; }
+  .ms-sw { width: 48px; height: 28px; border-radius: 14px; background: #CBD3DF; position: relative; flex: none; transition: background .2s; }
+  .ms-sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 11px; background: #fff; transition: left .2s; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+  .ms-bot input:checked + .ms-sw { background: #16A34A; }
+  .ms-bot input:checked + .ms-sw::after { left: 23px; }
+  .ms-bot input:disabled + .ms-sw { opacity: .5; }
   .ms-off { background: #FFF4E0; color: #8A4B00; border: 1px solid #F5D9A8; border-radius: 14px; padding: 10px 14px; font-size: 13.5px; }
   .ms-deny { font-weight: 600; color: #1B2A4A; }
   .ms-tabs[hidden] { display: none; }
@@ -622,7 +638,12 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       supabase.from('site_settings').select('value').eq('key', 'messenger_bot_enabled').maybeSingle(),
     ]);
     if (cv.error) { $('msList').textContent = ''; $('msList').appendChild(el('div', 'ms-empty', 'লোড করা যায়নি। একটু পরে আবার চেষ্টা করুন।')); return; }
-    $('msOff').hidden = !!set.error || !!(set.data && set.data.value === 'true');
+    const botOn = !!(set.data && set.data.value === 'true');
+    $('msOff').hidden = !!set.error || botOn;
+    // AI অটো রিপ্লাই সুইচ (RPC admin_set_messenger_bot, manual_orders.manage)
+    $('msBot').hidden = !canManage || !!set.error;
+    $('msBotSw').checked = botOn;
+    $('msBotSub').textContent = botOn ? 'চালু: বট নিজে কাস্টমারকে উত্তর দিচ্ছে' : 'বন্ধ: মেসেজ জমা হচ্ছে, প্রতিনিধি উত্তর দেবেন';
     convs = cv.data || [];
     const ids = convs.map((c) => c.id);
     const [ms, os] = await Promise.all([
@@ -657,5 +678,16 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     if (kbOnly) { st.tab = 'kb'; st.open = null; syncUrl(); $('msSub').textContent = 'বট যে প্রশ্নোত্তর আর মেনুর ছবি থেকে উত্তর দেয়'; render(); return; }
     load();
     setInterval(() => { if (document.visibilityState === 'visible' && st.tab !== 'kb' && !document.activeElement?.closest?.('.ms-reply')) load(); }, 30000);
+  });
+  $('msBotSw').addEventListener('change', async (e) => {
+    const sw = e.target, on = sw.checked;
+    if (!confirm(on ? 'AI অটো রিপ্লাই চালু করবেন? বট নিজে কাস্টমারকে উত্তর দেবে।' : 'AI অটো রিপ্লাই বন্ধ করবেন? মেসেজ জমা হবে, প্রতিনিধিকে উত্তর দিতে হবে।')) { sw.checked = !on; return; }
+    sw.disabled = true;
+    const { error } = await supabase.rpc('admin_set_messenger_bot', { p_on: on });
+    sw.disabled = false;
+    if (error) { sw.checked = !on; toast(error.code === '42501' ? 'এই সুইচ বদলানোর অনুমতি নেই' : 'বদলানো যায়নি, আবার চেষ্টা করুন', 'error'); return; }
+    $('msOff').hidden = on;
+    $('msBotSub').textContent = on ? 'চালু: বট নিজে কাস্টমারকে উত্তর দিচ্ছে' : 'বন্ধ: মেসেজ জমা হচ্ছে, প্রতিনিধি উত্তর দেবেন';
+    toast(on ? 'AI অটো রিপ্লাই চালু হয়েছে' : 'AI অটো রিপ্লাই বন্ধ হয়েছে');
   });
 </script>
