@@ -135,16 +135,22 @@ export function sfCenterPin(L, map, opts = {}) {
   box.addEventListener('touchstart', arm, { passive: true });
   box.addEventListener('mousedown', arm);
   box.addEventListener('wheel', arm, { passive: true });
+  // opts.minZoom: এর কম জুমে পিন বসে না, লেখায় "আরো জুম করুন" (জেলা/উপজেলা ভিউতে ভুল পিন ঠেকাতে)
+  const minZ = opts.minZoom || 0;
+  const paintTag = () => { tag.textContent = minZ && map.getZoom() < minZ ? (opts.zoomLabel || 'আরো জুম করে পিন বসান') : (opts.label || ''); };
   map.on('movestart', () => el.classList.add('up'));
   map.on('moveend', () => {
     el.classList.remove('up');
+    paintTag();
+    if (minZ && map.getZoom() < minZ) return;
     if (armed && typeof opts.onChange === 'function') opts.onChange(map.getCenter());
   });
+  if (map._loaded) paintTag(); else map.once('load', paintTag);
   map._sfCenterPin = el;
   return {
     el,
     arm,
-    setLabel(t) { tag.textContent = t || ''; },
+    setLabel(t) { opts.label = t || ''; paintTag(); },
     center: () => map.getCenter(),
   };
 }
