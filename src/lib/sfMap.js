@@ -86,6 +86,17 @@ export const sfIcon = {
   },
 };
 
+// ---------- আগে থেকে বানানো ম্যাপে শেয়ার্ড লেয়ার (যেসব কম্পোনেন্ট নিজে L.map বানায় ও নিজের ওভারলে আঁকে) ----------
+// বেস ম্যাপ + স্যাটেলাইট পছন্দ + (opts.placeLabels !== false হলে) জায়গার নাম। সিঙ্ক্রোনাস।
+export function sfDecorate(L, map, opts = {}) {
+  injectCss();
+  const base = addBaseMap(L, map, { poi: opts.poi !== false }).catch(() => null);
+  if (opts.sat !== false && satPreferred()) toggleSatellite(L, map, true);
+  // ভিউ না থাকা ম্যাপে (আগে L.map, পরে fitBounds) জায়গার নাম লেয়ার প্রথম ভিউয়ের পর
+  if (opts.placeLabels !== false) { if (map._loaded) addPlaceLabels(L, map); else map.once('load', () => addPlaceLabels(L, map)); }
+  return { base, setSat: (on) => toggleSatellite(L, map, !!on) };
+}
+
 // ---------- ম্যাপ ----------
 export async function createSFMap(el, opts = {}) {
   const box = typeof el === 'string' ? document.getElementById(el) : el;
@@ -100,9 +111,7 @@ export async function createSFMap(el, opts = {}) {
   injectCss();
   const map = L.map(box, Object.assign({ zoomControl: false, attributionControl: true, zoomSnap: 0.25 }, opts.mapOptions || {}));
   map.setView(opts.center || SF_FENI_CENTER, opts.zoom || 13);
-  const base = addBaseMap(L, map, { poi: opts.poi !== false }).catch(() => null);
-  if (opts.sat !== false && satPreferred()) toggleSatellite(L, map, true);
-  if (opts.placeLabels !== false) addPlaceLabels(L, map);
+  const { base } = sfDecorate(L, map, opts);
 
   let geo = null, ov = null;
   if (opts.overlay !== false) {
