@@ -40,6 +40,10 @@ function injectCss() {
     '.sf-ic-per.off{background:#9AA3B2;width:34px;height:34px;font-size:13px}',
     '.sf-ic-per.off img{filter:grayscale(1);opacity:.75}',
     '.sf-ic-per.sel{transform:scale(1.2);box-shadow:0 0 0 4px rgba(255,107,53,.35),0 4px 12px rgba(0,0,0,.3)}',
+    '.sf-seg{display:flex;gap:2px;height:40px;box-sizing:border-box;padding:4px;border-radius:20px;background:#fff;box-shadow:0 4px 14px rgba(27,42,74,.18);font-family:"Hind Siliguri",system-ui,sans-serif}',
+    '.sf-seg button{height:32px;border:0;border-radius:16px;background:transparent;padding:0 12px;font:700 13px/1 "Hind Siliguri",system-ui,sans-serif;color:#5B6478;cursor:pointer}',
+    '.sf-seg button[aria-pressed="true"]{background:#1B2A4A;color:#fff}',
+    '.sf-drop-pin{filter:drop-shadow(0 4px 6px rgba(0,0,0,.3))}',
   ].join('');
   document.head.appendChild(st);
 }
@@ -53,6 +57,14 @@ export const sfIcon = {
   pickup(L) {
     injectCss();
     return L.divIcon({ className: '', iconSize: [22, 22], iconAnchor: [11, 11], html: '<div class="sf-ic-pick"></div>' });
+  },
+  // জায়গা বাছাইয়ের পিন (কমলা, ডিজাইনের মতো) — টেনে সরানো মার্কারেও
+  pick(L) {
+    injectCss();
+    return L.divIcon({
+      className: 'sf-drop-pin', iconSize: [36, 46], iconAnchor: [18, 44],
+      html: '<svg width="36" height="46" viewBox="0 0 44 56" aria-hidden="true"><path d="M22 54c0 0 18-19.5 18-32A18 18 0 0 0 4 22c0 12.5 18 32 18 32z" fill="#FF6B35" stroke="#fff" stroke-width="3"/><circle cx="22" cy="22" r="7" fill="#fff"/></svg>',
+    });
   },
   drop(L) {
     return L.divIcon({
@@ -95,6 +107,33 @@ export function sfDecorate(L, map, opts = {}) {
   // ভিউ না থাকা ম্যাপে (আগে L.map, পরে fitBounds) জায়গার নাম লেয়ার প্রথম ভিউয়ের পর
   if (opts.placeLabels !== false) { if (map._loaded) addPlaceLabels(L, map); else map.once('load', () => addPlaceLabels(L, map)); }
   return { base, setSat: (on) => toggleSatellite(L, map, !!on) };
+}
+
+// ---------- ম্যাপ/স্যাটেলাইট টগল (ডিজাইনের মতো, সব ম্যাপে একই) ----------
+// position: Leaflet কোণ ('topright' ইত্যাদি); offset: {top,right,bottom,left} px (উপরের বার এড়াতে)
+export function sfSatToggle(L, map, opts = {}) {
+  injectCss();
+  const Ctl = L.Control.extend({
+    options: { position: opts.position || 'topright' },
+    onAdd() {
+      const box = L.DomUtil.create('div', 'sf-seg');
+      box.setAttribute('role', 'group');
+      box.setAttribute('aria-label', 'ম্যাপের ধরন');
+      const off = opts.offset || {};
+      ['top', 'right', 'bottom', 'left'].forEach((k) => { if (off[k] != null) box.style['margin' + k[0].toUpperCase() + k.slice(1)] = off[k] + 'px'; });
+      const bm = L.DomUtil.create('button', '', box); bm.type = 'button'; bm.textContent = 'ম্যাপ';
+      const bs = L.DomUtil.create('button', '', box); bs.type = 'button'; bs.textContent = 'স্যাটেলাইট';
+      const paint = () => { const on = satPreferred(); bm.setAttribute('aria-pressed', String(!on)); bs.setAttribute('aria-pressed', String(on)); };
+      bm.addEventListener('click', () => { toggleSatellite(L, map, false); paint(); });
+      bs.addEventListener('click', () => { toggleSatellite(L, map, true); paint(); });
+      L.DomEvent.disableClickPropagation(box);
+      paint();
+      return box;
+    },
+  });
+  const c = new Ctl();
+  map.addControl(c);
+  return c;
 }
 
 // ---------- ম্যাপ ----------

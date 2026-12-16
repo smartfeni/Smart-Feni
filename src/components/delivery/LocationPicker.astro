@@ -237,7 +237,7 @@ const {
   import { getCurrentPosition } from '../../lib/native-bridge.js';
   import { supabase } from '../../lib/supabase.js';
   import { loadLeaflet as sfLoadLeaflet, mapRetryBox, removeMapRetryBox } from '../../lib/leafletLoader.js';
-  import { sfDecorate } from '../../lib/sfMap.js';
+  import { sfDecorate, sfSatToggle, sfIcon } from '../../lib/sfMap.js';
   import { getFreshToken } from '../../lib/authToken.js';
   import {
     UPAZILAS,
@@ -467,6 +467,14 @@ const {
       progUntil = Date.now() + ms;
     }
 
+    // ইউনিয়নের নাম: বাজারের নামের মতো মিনিমাল লেখা (সাদা হ্যালো); বাছা ইউনিয়ন হলে আগের মতো রঙিন চিপ (SF, ১৬ ডিসে)
+    function unionLabel(text: string, color: string, mode: string) {
+      if (mode === 'selected') return chipIcon(text, color, 11, 0.85, true);
+      return L.divIcon({
+        className: '', iconSize: [0, 0], iconAnchor: [0, 0],
+        html: '<div style="position:absolute;left:0;top:0;transform:translate(-50%,-50%);white-space:nowrap;pointer-events:none;font:600 ' + (mode === 'dim' ? 10.5 : 11.5) + 'px/1.2 \'Hind Siliguri\',system-ui,sans-serif;color:#3B4458;opacity:' + (mode === 'dim' ? 0.7 : 1) + ';text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff">' + esc(text) + '</div>',
+      });
+    }
     function chipIcon(text: string, color: string, size: number, alpha: number, active = false) {
       return L.divIcon({
         className: '',
@@ -500,9 +508,10 @@ const {
         return { stroke: true, color: '#155E75', weight: 3.5, opacity: 1, dashArray: null, fill: true, fillColor: color, fillOpacity: 0.16 };
       }
       if (mode === 'dim') {
-        return { stroke: true, color: BORDER_COLORS.union, weight: 1, opacity: 0.4, dashArray: '4 4', fill: true, fillColor: color, fillOpacity: 0.02 };
+        return { stroke: true, color: '#8A93A6', weight: 0.8, opacity: 0.35, dashArray: '2 4', fill: true, fillColor: color, fillOpacity: 0.02 };
       }
-      return { stroke: true, color: BORDER_COLORS.union, weight: 1.6, opacity: 0.95, dashArray: null, fill: true, fillColor: color, fillOpacity: 0.12 };
+      // ইউনিয়নের বর্ডার হালকা সরু দাগে (শেয়ার্ড ম্যাপের মতো)
+      return { stroke: true, color: '#8A93A6', weight: 0.8, opacity: 0.5, dashArray: '2 4', fill: true, fillColor: color, fillOpacity: 0.08 };
     }
 
     function drawFeniOverlay() {
@@ -585,7 +594,7 @@ const {
         if (pt) {
           unChips[name] = L.marker(pt, {
             pane: 'lpLabels', interactive: false, keyboard: false,
-            icon: chipIcon(getUnionBn(name), upazilaColor(upId), 10, 0.78),
+            icon: unionLabel(getUnionBn(name), upazilaColor(upId), 'normal'),
           });
         }
       });
@@ -627,7 +636,7 @@ const {
           areaGroup.addLayer(unLayers[name]);
           if (unChips[name]) {
             unChips[name].setIcon(
-              chipIcon(getUnionBn(name), upazilaColor(view.up), mode === 'dim' ? 9 : 11, mode === 'dim' ? 0.6 : 0.85, mode === 'selected')
+              unionLabel(getUnionBn(name), upazilaColor(view.up), mode)
             );
             areaGroup.addLayer(unChips[name]);
           }
@@ -846,11 +855,11 @@ const {
     function ensureMap() {
       if (map) return;
       map = L.map(mapEl, { zoomControl: false }).setView(FENI_CENTER, geo ? 10 : 14);
-      // শেয়ার্ড বেস (src/lib/sfMap.js): বেস ম্যাপ + স্যাটেলাইট পছন্দ; POI ও জায়গার নাম বন্ধ (নিজস্ব আশপাশের-জায়গা চিপ আছে)
-      sfDecorate(L, map, { poi: false, placeLabels: false });
+      // শেয়ার্ড বেস (src/lib/sfMap.js): বেস ম্যাপ + স্যাটেলাইট পছন্দ + শেয়ার্ড জায়গার নাম (জুম ১৫+) + ম্যাপ/স্যাটেলাইট টগল
+      sfDecorate(L, map, { poi: false });
+      sfSatToggle(L, map, { position: 'topright' });
 
       drawFeniOverlay();
-      setupPlacesLayer(); // জুম ১৫+ হলে আশপাশের জায়গার নাম-চিপ
 
       // পলিগনের বাইরে (বা geojson ছাড়া) ট্যাপ করলে আগের মতোই পিন
       map.on('click', (e: any) => {
@@ -900,7 +909,7 @@ const {
       if (marker) {
         marker.setLatLng([lat, lng]);
       } else {
-        marker = L.marker([lat, lng], { draggable: true }).addTo(map);
+        marker = L.marker([lat, lng], { draggable: true, icon: sfIcon.pick(L) }).addTo(map); // শেয়ার্ড কমলা পিন
         marker.on('dragend', () => {
           const pos = marker.getLatLng();
           handleNewPosition(pos.lat, pos.lng, false);
