@@ -4990,4 +4990,7 @@ window.SF_I18N_EN = {
 "গন্তব্য বদলান": "Change destination",
 "দূরত্ব দেখা হচ্ছে…": "Checking distance…",
 "ম্যাপ সরিয়ে পিনটা যেখানে নামবেন সেখানে আনুন, তারপর \"এখানে নামবেন\" চাপুন।": "Move the map to put the pin where you'll get off, then tap \"Drop here\".",
+"ইউনিয়ন হাতে বাছুন ▾": "Choose union manually ▾",
+"ইউনিয়ন বাছাই বন্ধ ▴": "Hide union picker ▴",
+"✏️ জায়গার নাম লিখুন (ঐচ্ছিক)": "✏️ Add place name (optional)",
 };
