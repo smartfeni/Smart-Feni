@@ -5041,4 +5041,10 @@ window.SF_I18N_EN = {
 "✏️ ড্রাইভারকে নোট": "✏️ Note to driver",
 "৳ নগদ": "৳ Cash",
 "{} খুঁজুন · ৳{}": "Find {} · ৳{}",
+"পিকআপ ঠিক আছে · গন্তব্য দিন": "Pickup is right · set destination",
+"সব ▾": "All ▾",
+"সব কাজের ক্যাটাগরি": "All job categories",
+"একটা বাছুন, কাছের লোকেরা ম্যাপে আসবে": "Pick one and nearby people will show on the map",
+"উপজেলায় চাপুন": "Tap an upazila",
+"কোন কাজের লোক লাগবে?": "Which worker do you need?",
 };

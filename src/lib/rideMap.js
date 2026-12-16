@@ -6,6 +6,7 @@
 // - ইউনিয়ন: feniAreas.js-এর বাংলা নাম ↔ geojson shapeName
 // সব লেখা বাংলা সংখ্যায় (bn)।
 // ============================================================
+import { sfIcon } from './sfMap.js';
 import { UNION_BN, UPAZILAS, getUnionUpazilaId } from '../data/feniAreas.js';
 
 export const FENI_CENTER = [23.0159, 91.3976];
@@ -42,22 +43,9 @@ export function upazilaBnOfUnionEn(en) {
 }
 
 // ---------- মার্কার ----------
-export function pickupIcon(L) {
-  return L.divIcon({
-    className: '',
-    iconSize: [26, 26],
-    iconAnchor: [13, 13],
-    html: '<div style="width:26px;height:26px;border-radius:50%;background:#1B2A4A;border:4px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.3);box-sizing:border-box"></div>',
-  });
-}
-export function dropIcon(L) {
-  return L.divIcon({
-    className: '',
-    iconSize: [34, 44],
-    iconAnchor: [17, 42],
-    html: '<svg width="34" height="44" viewBox="0 0 44 56" aria-hidden="true"><path d="M22 54c0 0 18-19.5 18-32A18 18 0 0 0 4 22c0 12.5 18 32 18 32z" fill="#FF6B35" stroke="#fff" stroke-width="3"/><circle cx="22" cy="22" r="7" fill="#fff"/></svg>',
-  });
-}
+// শেয়ার্ড পিন (src/lib/sfMap.js) — সব ম্যাপে একই: পিকআপ সবুজ বিন্দু, গন্তব্য নেভি পিন
+export function pickupIcon(L) { return sfIcon.pickup(L); }
+export function dropIcon(L) { return sfIcon.drop(L); }
 
 // ---------- গাড়ি ----------
 const V = {

@@ -6,6 +6,7 @@
 // যাত্রী: local_ride_nearby (আশেপাশের গাড়ি, পরিচয় ছাড়া), local_ride_driver_location_for_trip (নিজের ট্রিপের চালক)।
 // গাড়ির আইকন: carIcon(L, heading) — Leaflet divIcon (inline style)।
 // ============================================================
+import { sfIcon } from './sfMap.js';
 import { supabase } from './supabase.js';
 import { getCurrentPosition } from './native-bridge.js';
 
@@ -66,14 +67,5 @@ export function etaMinutes(km) {
   return Math.max(1, Math.round(((km * 1.3) / 20) * 60));
 }
 
-export function carIcon(L, heading, big) {
-  const s = big ? 40 : 28;
-  const rot = typeof heading === 'number' && !isNaN(heading) ? heading : 0;
-  return L.divIcon({
-    className: '',
-    iconSize: [s, s],
-    iconAnchor: [s / 2, s / 2],
-    html: '<div style="width:' + s + 'px;height:' + s + 'px;border-radius:50%;background:' + (big ? '#1B2A4A' : '#fff') + ';box-shadow:0 2px 8px rgba(0,0,0,.28);display:flex;align-items:center;justify-content:center;transform:rotate(' + rot + 'deg);transition:transform .6s">'
-      + '<svg width="' + (s * 0.62) + '" height="' + (s * 0.62) + '" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l6 18-6-4-6 4z" fill="' + (big ? '#FF6B35' : '#1B8A4A') + '"/></svg></div>',
-  });
-}
+// শেয়ার্ড গাড়ির পিন (src/lib/sfMap.js)
+export function carIcon(L, heading, big) { return sfIcon.car(L, heading, { big: !!big }); }

@@ -21,6 +21,11 @@
 // পরপর ৩টা অনুরোধে সাড়া না দিলে ২৪ ঘণ্টা অফলাইন তালিকায় আসে না।
 // গন্তব্যের পিন (ডিসে ২০২৬): রাইডে "ম্যাপে গন্তব্য দিন" → পিন → রাস্তার দূরত্ব (/api/route) ও গাড়ির রেটে সাজেস্টেড দাম
 // (local_ride_fare_settings); local_ride_create_direct-এ p_drop_lat/lng। হেল্পার: src/lib/rideMapKit.js ড্রাইভার/হিরো Pro থেকে "অফলাইনেও ম্যাপে থাকব" বন্ধ করতে পারে।
+// শেয়ার্ড ম্যাপ (ডিসে ২০২৬, SF ok — ক্যানভাস "স্মার্ট ফেনী শেয়ার্ড ম্যাপ" ৪, ৭–১১): ম্যাপ src/lib/sfMap.js থেকে।
+//   উপরে রাইড | হিরো, নিচে সাব-ক্যাটাগরি স্ক্রল চিপে (হিরোতে প্রথম ৫টা + শুরুতে "সব ▾" → সব ক্যাটাগরির গ্রিড শিট)।
+//   খুললেই চুপচাপ অটো লোকেশন (অনুমতি না দিলে/না পেলে কিছু চাপানো হয় না)। ক্যাটাগরি বাছা বাধ্যতামূলক (আগের মতো);
+//   বাছার পর লোকেশন ফেনীর ভেতরে থাকলে সরাসরি আশেপাশে জুম (উপজেলা/ইউনিয়ন ট্যাপ লাগে না)। ফেনী/দেশের বাইরে
+//   বা লোকেশন না থাকলে উপজেলার সংখ্যা; উপজেলায় এক চাপে সেখানকার সবাই (ক্লাস্টার/ইউনিয়ন ধাপ নেই)।
 // ============================================================
 export const prerender = false;
 import BaseLayout from '../components/layout/BaseLayout.astro';
@@ -31,15 +36,15 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     <div id="mmMap" class="mm-map" aria-label="ফেনী জেলার ম্যাপ"></div>
 
     <div class="mm-top">
-      <div class="mm-bar">
-        <button type="button" class="mm-rnd" id="mmBack" aria-label="পেছনে যান"><i class="fas fa-arrow-left" aria-hidden="true"></i></button>
-        <div class="mm-ttl"><b>ম্যাজিক ম্যাপ</b><span id="mmSub">কাছে কে আছে, ম্যাপে দেখুন</span></div>
-        <button type="button" class="mm-rnd" id="mmHome" aria-label="পুরো জেলা দেখুন" hidden><i class="fas fa-expand" aria-hidden="true"></i></button>
-      </div>
       <div class="mm-filter" id="mmFilter" role="group" aria-label="কী লাগবে">
-        <div class="mm-seg">
-          <button type="button" id="mmTRide" aria-pressed="true"><i class="fas fa-car-side" aria-hidden="true"></i>রাইড</button>
-          <button type="button" id="mmTHero" aria-pressed="false"><i class="fas fa-helmet-safety" aria-hidden="true"></i>কাজের হিরো</button>
+        <div class="mm-bar">
+          <button type="button" class="mm-rnd" id="mmBack" aria-label="পেছনে যান"><i class="fas fa-arrow-left" aria-hidden="true"></i></button>
+          <div class="mm-seg">
+            <button type="button" id="mmTRide" aria-pressed="true">রাইড</button>
+            <button type="button" id="mmTHero" aria-pressed="false">হিরো</button>
+          </div>
+          <span class="mm-sub" id="mmSub" hidden></span>
+          <button type="button" class="mm-rnd" id="mmHome" aria-label="পুরো জেলা দেখুন" hidden><i class="fas fa-expand" aria-hidden="true"></i></button>
         </div>
         <div class="mm-chips" id="mmChips"></div>
       </div>
@@ -80,22 +85,27 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     .mm-top { position: absolute; left: 0; right: 0; top: 0; z-index: 600; padding: calc(12px + env(safe-area-inset-top)) 12px 0; pointer-events: none; max-width: 640px; margin: 0 auto; }
     .mm-top > * { pointer-events: auto; }
     .mm-bar { display: flex; align-items: center; gap: 10px; }
-    .mm-rnd { width: 44px; height: 44px; border-radius: 14px; border: 0; background: #fff; color: #1B2A4A; box-shadow: 0 4px 14px rgba(27,42,74,.14); display: flex; align-items: center; justify-content: center; cursor: pointer; flex: none; font-size: 16px; }
-    .mm-rnd[hidden] { display: none; }
-    .mm-ttl { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; text-shadow: 0 0 6px #fff; }
-    .mm-ttl b { font-size: 18px; }
-    .mm-ttl span { font-size: 12.5px; color: #3B4458; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .mm-filter { margin-top: 10px; background: #fff; border-radius: 20px; box-shadow: 0 8px 24px rgba(27,42,74,.14); padding: 8px; }
-    .mm-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; background: #F2F4F8; border-radius: 14px; padding: 4px; }
-    .mm-seg button { min-height: 40px; border: 0; border-radius: 11px; background: transparent; font: inherit; font-size: 15px; font-weight: 700; color: #5B6478; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 7px; }
-    .mm-seg button[aria-pressed="true"] { background: #1B2A4A; color: #fff; }
-    .mm-chips { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x proximity; padding: 8px 2px 2px; scrollbar-width: none; }
+    .mm-rnd { width: 48px; height: 48px; border-radius: 24px; border: 0; background: #fff; color: #1B2A4A; box-shadow: 0 4px 14px rgba(27,42,74,.18); display: flex; align-items: center; justify-content: center; cursor: pointer; flex: none; font-size: 16px; }
+    .mm-rnd[hidden], .mm-sub[hidden] { display: none; }
+    #mmHome { margin-left: auto; }
+    .mm-sub { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; color: #3B4458; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 0 4px #fff, 0 0 4px #fff; }
+    .mm-seg { display: flex; gap: 2px; height: 48px; box-sizing: border-box; background: #fff; border-radius: 24px; padding: 5px; box-shadow: 0 4px 14px rgba(27,42,74,.18); flex: none; }
+    .mm-seg button { min-width: 64px; border: 0; border-radius: 19px; background: transparent; font: inherit; font-size: 15px; font-weight: 700; color: #5B6478; cursor: pointer; padding: 0 16px; }
+    .mm-seg button[aria-pressed="true"] { background: #FF6B35; color: #fff; }
+    .mm-chips { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding-inline: 12px; padding: 10px 12px 10px; margin: 0 -12px; scrollbar-width: none; }
     .mm-chips::-webkit-scrollbar { display: none; }
-    .mm-chip { flex: none; scroll-snap-align: start; min-height: 42px; padding: 0 14px 0 8px; border-radius: 999px; border: 1.5px solid #E3E7EE; background: #fff; color: #1B2A4A; font: inherit; font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 7px; cursor: pointer; }
+    .mm-chip { flex: none; scroll-snap-align: start; min-height: 40px; padding: 0 14px 0 6px; border-radius: 999px; border: 0; background: #fff; color: #1B2A4A; font: inherit; font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 7px; cursor: pointer; box-shadow: 0 4px 12px rgba(27,42,74,.16); }
     .mm-chip-ic { width: 28px; height: 28px; border-radius: 50%; background: #FFF1E9; color: #E2531F; display: flex; align-items: center; justify-content: center; font-size: 13px; }
-    .mm-chip[aria-pressed="true"] { border-color: #FF6B35; background: #FFF1E9; }
+    .mm-chip[aria-pressed="true"] { background: #1B2A4A; color: #fff; }
     .mm-chip[aria-pressed="true"] .mm-chip-ic { background: #FF6B35; color: #fff; }
     .mm-chip small { font-size: 12px; color: #5B6478; font-weight: 600; }
+    .mm-chip[aria-pressed="true"] small { color: #C9D2E3; }
+    .mm-chip.all { background: #FFF1E9; color: #C2410C; padding: 0 14px; }
+    .mm-cats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+    .mm-cats button { min-height: 84px; border-radius: 16px; border: 1.5px solid transparent; background: #F6F7F9; font: inherit; font-size: 13px; font-weight: 700; color: #1B2A4A; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px 4px; cursor: pointer; line-height: 1.25; text-align: center; }
+    .mm-cats button[aria-pressed="true"] { border-color: #FF6B35; background: #FFF1E9; }
+    .mm-cats i { width: 34px; height: 34px; border-radius: 11px; background: #FF6B35; color: #fff; display: flex; align-items: center; justify-content: center; font-size: 15px; }
+    .mm-cats small { font-size: 11.5px; color: #5B6478; font-weight: 600; }
     .mm-hint { position: absolute; left: 50%; top: 58%; transform: translate(-50%, -50%); z-index: 500; width: min(300px, 84%); background: rgba(255,255,255,.97); border-radius: 22px; padding: 18px; text-align: center; box-shadow: 0 12px 30px rgba(27,42,74,.16); pointer-events: none; }
     .mm-hint[hidden], .mm-legend[hidden], .mm-pickmsg[hidden], .mm-sheet[hidden], .mm-sheet-bg[hidden] { display: none; }
     .mm-hint b { display: block; font-size: 17px; margin: 8px 0 4px; }
@@ -117,7 +127,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     .mm-offnote { margin: 10px 0 0; background: #F2F4F8; border-radius: 14px; padding: 10px 12px; font-size: 13px; line-height: 1.55; color: #3B4458; display: flex; gap: 8px; }
     .mm-offnote i { color: #8A93A6; margin-top: 3px; }
     .mm-pin::after { content: ''; position: absolute; right: -2px; bottom: -2px; width: 10px; height: 10px; border-radius: 50%; background: #16A34A; border: 2px solid #fff; }
-    .mm-mechip { position: absolute; left: 50%; transform: translateX(-50%); top: calc(176px + env(safe-area-inset-top)); z-index: 590; max-width: calc(100% - 32px); min-height: 36px; border: 0; border-radius: 999px; background: #fff; color: #1B2A4A; font: inherit; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; padding: 0 12px; box-shadow: 0 4px 14px rgba(27,42,74,.16); cursor: pointer; white-space: nowrap; }
+    .mm-mechip { position: absolute; left: 50%; transform: translateX(-50%); top: calc(130px + env(safe-area-inset-top)); z-index: 590; max-width: calc(100% - 32px); min-height: 36px; border: 0; border-radius: 999px; background: #fff; color: #1B2A4A; font: inherit; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; padding: 0 12px; box-shadow: 0 4px 14px rgba(27,42,74,.16); cursor: pointer; white-space: nowrap; }
     #mmLocRetry[hidden], #mmDropInfo[hidden], .mm-mechip[hidden], .mm-cpin[hidden], .mm-loc[hidden], #mmLocBusy[hidden], #mmLocPin[hidden] { display: none; }
     .mm-mechip i { color: #3478F6; }
     .mm-mechip span { overflow: hidden; text-overflow: ellipsis; }
@@ -130,7 +140,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     .mm-loc h3 { margin: 12px 0 4px; font-size: 19px; }
     .mm-loc p { margin: 0; font-size: 14px; line-height: 1.6; color: #5B6478; }
     .mm-loc .mm-locarea { margin-top: 8px; font-weight: 700; color: #1B2A4A; min-height: 22px; }
-    .mm-filter.locked { opacity: .5; }
+    .mm-filter.locked { opacity: .5; pointer-events: none; }
     .mm-me { width: 18px; height: 18px; border-radius: 50%; background: #3478F6; border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(52,120,246,.2); }
     .mm-sheet-bg { position: absolute; inset: 0; z-index: 1099; background: rgba(27,42,74,.25); }
     .mm-sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1100; max-width: 640px; margin: 0 auto; background: #fff; border-radius: 26px 26px 0 0; box-shadow: 0 -10px 30px rgba(27,42,74,.18); padding: 10px 18px calc(18px + env(safe-area-inset-bottom)); max-height: 86%; overflow-y: auto; box-sizing: border-box; }
@@ -178,10 +188,9 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
 
   <script>
     import { supabase } from '../lib/supabase.js';
-    import { loadLeaflet, mapRetryBox, removeMapRetryBox } from '../lib/leafletLoader.js';
-    import { addBaseMap } from '../lib/baseMap.js';
-    import { addFeniOverlay, upazilaColor } from '../lib/feniOverlay.js';
-    import { UPAZILAS, loadFeniGeo, getLabelPoints, getFeniBounds, findAreaAt } from '../data/feniAreas.js';
+    import { createSFMap, sfIcon } from '../lib/sfMap.js';
+    import { upazilaColor } from '../lib/feniOverlay.js';
+    import { UPAZILAS, getLabelPoints, getFeniBounds, findAreaAt } from '../data/feniAreas.js';
     import { getCurrentPosition } from '../lib/native-bridge.js';
     import { getRoute, loadFareSettings, fareFor, nearestPlace, kmText } from '../lib/rideMapKit.js';
 
@@ -210,7 +219,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     };
     const kIcon = (c) => K_IC[c.slug] || (/ক্যামেরা/.test(c.name_bn || '') ? 'fa-video' : 'fa-screwdriver-wrench');
 
-    let L, map, geo, ov, layer, cntLayer, meLayer;
+    let L, map, geo, ov, layer, cntLayer, sfm = null;
     let session = null, profile = null;
     let mode = 'ride', cat = '', people = [];
     let vtypes = [], kcats = [], areas = [], counts = { ride: {}, hero: {} };
@@ -223,11 +232,44 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
 
     // ---------- ফিল্টার ----------
     function catList() { return mode === 'ride' ? vtypes.map((v) => ({ id: v.id, name: v.name_bn, ic: V_IC(v.name_bn) })) : kcats.map((c) => ({ id: c.id, name: c.name_bn, ic: kIcon(c) })); }
+    const TOP_HERO = 5; // হিরোতে চিপে প্রথম ৫টা, বাকিগুলো "সব ▾" শিটে
+    function chipList() {
+      const all = catList();
+      if (mode === 'ride' || all.length <= TOP_HERO + 1) return all;
+      const top = all.slice(0, TOP_HERO);
+      const sel = all.find((x) => x.id === cat);
+      if (sel && !top.includes(sel)) top.unshift(sel);
+      return top;
+    }
+    function openAllCats() {
+      if (pending) return toast('আগে চলমান অনুরোধ শেষ করুন');
+      const cnt = counts[mode] || {};
+      openSheet(`<div class="mm-who"><div><h2>সব কাজের ক্যাটাগরি</h2><p>একটা বাছুন, কাছের লোকেরা ম্যাপে আসবে</p></div><button type="button" class="mm-x" id="mmX" aria-label="বন্ধ করুন">✕</button></div><div class="mm-cats" id="mmCats"></div>`);
+      const box = $('mmCats');
+      catList().forEach((c) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.setAttribute('aria-pressed', String(cat === c.id));
+        const i = document.createElement('i'); i.className = 'fas ' + c.ic; i.setAttribute('aria-hidden', 'true');
+        const sm = document.createElement('small'); sm.textContent = cnt[c.id] ? bn(cnt[c.id]) + ' জন অনলাইন' : '';
+        b.append(i, document.createTextNode(c.name), sm);
+        b.addEventListener('click', () => { $('mmSheet').hidden = true; $('mmBg').hidden = true; pick(c.id); });
+        box.appendChild(b);
+      });
+    }
     function renderChips() {
       const box = $('mmChips');
       box.textContent = '';
       const cnt = counts[mode] || {};
-      catList().forEach((c) => {
+      if (mode === 'hero' && catList().length > TOP_HERO + 1) {
+        const a = document.createElement('button');
+        a.type = 'button'; a.className = 'mm-chip all';
+        a.innerHTML = '<i class="fas fa-table-cells-large" aria-hidden="true"></i>';
+        a.appendChild(document.createTextNode('সব ▾'));
+        a.addEventListener('click', openAllCats);
+        box.appendChild(a);
+      }
+      chipList().forEach((c) => {
         const b = document.createElement('button');
         b.type = 'button';
         b.className = 'mm-chip';
@@ -294,11 +336,12 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       mode = m; cat = ''; people = []; closeSheet();
       $('mmTRide').setAttribute('aria-pressed', String(m === 'ride'));
       $('mmTHero').setAttribute('aria-pressed', String(m === 'hero'));
-      $('mmHintT').textContent = m === 'ride' ? 'কোন বাহন লাগবে?' : 'কী কাজের হিরো লাগবে?';
+      $('mmHintT').textContent = m === 'ride' ? 'কোন বাহন লাগবে?' : 'কোন কাজের লোক লাগবে?';
       $('mmHint').hidden = false;
       $('mmLegend').hidden = true;
-      $('mmSub').textContent = 'কাছে কে আছে, ম্যাপে দেখুন';
+      $('mmSub').hidden = true;
       renderChips();
+      $('mmChips').scrollLeft = 0;
       draw();
       fitAll();
     }
@@ -308,9 +351,15 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       renderChips();
       $('mmHint').hidden = true;
       await fetchPeople();
-      // নিজের উপজেলায় জুম (প্রথমবার)
+      // লোকেশন ফেনীর ভেতরে থাকলে সরাসরি আশেপাশে: আমি + কাছের ৪ জন যেন দেখা যায় (উপজেলা/ইউনিয়ন ট্যাপ লাগে না)
       const a = me && geo ? findAreaAt(me.lat, me.lng, geo) : null;
-      if (a && !zoomedUp && ov) { zoomedUp = a.upazilaId; $('mmHome').hidden = false; ov.flyToUpazila(a.upazilaId); }
+      if (a && map) {
+        zoomedUp = a.upazilaId; $('mmHome').hidden = false;
+        const near = people.slice().sort((x, y) => kmTo(x) - kmTo(y)).slice(0, 4).filter((x) => kmTo(x) < 15);
+        const pts = [[me.lat, me.lng], ...near.map((x) => [x.lat, x.lng])];
+        if (pts.length > 1) map.flyToBounds(pts, { paddingTopLeft: [40, 170], paddingBottomRight: [40, 90], maxZoom: 15.5, duration: 0.6 });
+        else map.flyTo([me.lat, me.lng], 14.5, { duration: 0.6 });
+      }
     }
     async function fetchPeople() {
       clearTimeout(refreshT);
@@ -340,7 +389,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     function fitAll() {
       if (!map || !geo) return;
       zoomedUp = null; $('mmHome').hidden = true;
-      map.flyToBounds(getFeniBounds(geo, 0), { paddingTopLeft: [16, 190], paddingBottomRight: [16, 50], duration: 0.6 });
+      map.flyToBounds(getFeniBounds(geo, 0), { paddingTopLeft: [16, 150], paddingBottomRight: [16, 50], duration: 0.6 });
     }
     function draw() {
       if (!map || !layer) return;
@@ -352,20 +401,26 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       if (!zoomedUp && z < fz + 1) {
         const lp = getLabelPoints(geo).upazilas;
         const c0 = catList().find((x) => x.id === cat);
-        $('mmSub').textContent = (c0 ? c0.name : '') + ' · উপজেলায় ট্যাপ করুন';
+        $('mmSub').hidden = false;
+        $('mmSub').textContent = 'উপজেলায় চাপুন';
         UPAZILAS.forEach((u) => {
           if (!lp[u.id]) return;
           const n = people.filter((p) => p.up === u.id && p.online !== false).length;
           const off = people.filter((p) => p.up === u.id && p.online === false).length;
           const el = `<div class="mm-cnt${n || off ? '' : ' zero'}" style="--c:${upazilaColor(u.id)}" role="button" aria-label="${esc(u.name)}: ${bn(n)} জন অনলাইন, ${bn(off)} জন অফলাইন">${n ? '<i></i>' : ''}${bn(n)}${off ? '<small>+' + bn(off) + '</small>' : ''}</div>`;
           const m = L.marker(lp[u.id], { icon: L.divIcon({ className: '', iconSize: null, html: el }), keyboard: true }).addTo(cntLayer);
-          m.on('click', () => { zoomedUp = u.id; $('mmHome').hidden = false; ov.flyToUpazila(u.id); });
+          m.on('click', () => {
+            zoomedUp = u.id; $('mmHome').hidden = false;
+            const inUp = people.filter((p) => p.up === u.id);
+            if (inUp.length > 1) map.flyToBounds(inUp.map((p) => [p.lat, p.lng]), { paddingTopLeft: [40, 170], paddingBottomRight: [40, 90], maxZoom: 15, duration: 0.6 });
+            else ov.flyToUpazila(u.id);
+          });
         });
         return;
       }
-      const cc = catList().find((x) => x.id === cat);
-      $('mmSub').textContent = (cc ? cc.name : '') + ' · আইকনে ট্যাপ করুন';
-      const cell = z >= 14 ? 0 : 64;
+      $('mmSub').hidden = true;
+      // উপজেলা খোলা থাকলে সবাই আলাদা পিনে (ক্লাস্টার/ইউনিয়ন ধাপ নেই); নিজে অনেক জুম আউট করলে তবেই ক্লাস্টার
+      const cell = zoomedUp || z >= 13 ? 0 : 48;
       const groups = [];
       people.forEach((p) => {
         const pt = map.latLngToLayerPoint([p.lat, p.lng]);
@@ -380,16 +435,12 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
           m.on('click', () => map.flyTo(ll, Math.min(map.getZoom() + 1.6, 16), { duration: 0.5 }));
         } else {
           const p = g.list[0];
-          const m = L.marker([p.lat, p.lng], { icon: L.divIcon({ className: '', iconSize: [34, 34], html: `<div class="mm-pin${p.online === false ? ' off' : ''}${selId === p.id ? ' sel' : ''}" role="button" aria-label="${esc(p.name)}${p.online === false ? ' (অফলাইন)' : ''}"><i class="fas ${ic}" aria-hidden="true"></i></div>` }) }).addTo(layer);
+          const m = L.marker([p.lat, p.lng], { icon: sfIcon.person(L, { name: p.name, photo: p.photo_url, off: p.online === false, sel: selId === p.id, html: `<i class="fas ${ic}" aria-hidden="true"></i>`, label: (p.name || '') + (p.online === false ? ' (অফলাইন)' : '') }) }).addTo(layer);
           m.on('click', () => openPerson(p));
         }
       });
     }
-    function showMe() {
-      if (!meLayer || !me) return;
-      meLayer.clearLayers();
-      L.marker([me.lat, me.lng], { icon: L.divIcon({ className: '', iconSize: [18, 18], html: '<div class="mm-me" aria-label="আপনি"></div>' }), interactive: false }).addTo(meLayer);
-    }
+    function showMe() { if (sfm && me) sfm.showMe(me); }
     const kmTo = (p) => {
       if (!me) return null;
       const R = 6371, r = Math.PI / 180;
@@ -530,6 +581,17 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
         setMe(pt, 'gps');
         if (map) map.setView([pt.lat, pt.lng], Math.max(map.getZoom(), 13));
       }, () => { clearTimeout(timer); fail('লোকেশনের অনুমতি পাওয়া যায়নি। ম্যাপ সরিয়ে পিনটা আপনার জায়গায় আনুন।'); }, { enableHighAccuracy: true, timeout: 12000 });
+    }
+    // খোলার সময় চুপচাপ লোকেশন (SF, ১৬ ডিসে রাত): পেলে ও ফেনীর ভেতরে হলে সেট; না পেলে/বাইরে হলে কিছু চাপানো হয় না —
+    // তখন উপজেলার সংখ্যা দেখায়, বুকিংয়ের সময় আগের মতো অটো/পিন চাওয়া হবে।
+    function silentLocate() {
+      getCurrentPosition((pos) => {
+        if (me || locMode) return;
+        const pt = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        if (geo && !findAreaAt(pt.lat, pt.lng, geo)) return;
+        setMe(pt, 'gps');
+        if (cat && !pending) pick(cat);
+      }, () => {}, { enableHighAccuracy: true, timeout: 12000 });
     }
     function areaIdAt(pt) {
       const a = geo ? findAreaAt(pt.lat, pt.lng, geo) : null;
@@ -676,18 +738,14 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     }
 
     // ---------- শুরু ----------
+    // শেয়ার্ড বেসিক ম্যাপ (src/lib/sfMap.js)
     async function initMap() {
-      try { await loadLeaflet(); L = window.L; removeMapRetryBox($('mmMap')); } catch (_) { mapRetryBox($('mmMap'), initMap); return; }
       if (map) return;
-      map = L.map('mmMap', { zoomControl: false, attributionControl: true, zoomSnap: 0.25 });
-      map.setView([23.0159, 91.3976], 10);
-      addBaseMap(L, map, { poi: false }).catch(() => {});
-      layer = L.layerGroup().addTo(map); cntLayer = L.layerGroup().addTo(map); meLayer = L.layerGroup().addTo(map);
-      try {
-        geo = await loadFeniGeo();
-        ov = await addFeniOverlay(L, map, { geo, labels: false, freePan: true });
-        map.fitBounds(getFeniBounds(geo, 0), { paddingTopLeft: [16, 190], paddingBottomRight: [16, 50] });
-      } catch (_) { geo = null; }
+      sfm = await createSFMap($('mmMap'), { center: [23.0159, 91.3976], zoom: 10, poi: false, overlay: { labels: false, freePan: true } });
+      if (!sfm || map) return;
+      L = sfm.L; map = sfm.map; geo = sfm.geo; ov = sfm.ov;
+      layer = L.layerGroup().addTo(map); cntLayer = L.layerGroup().addTo(map);
+      if (geo) map.fitBounds(getFeniBounds(geo, 0), { paddingTopLeft: [16, 150], paddingBottomRight: [16, 50] });
       map.on('zoomend', draw);
       map.on('move', pinArea);
     }
@@ -722,6 +780,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       let saved = null;
       try { saved = JSON.parse(sessionStorage.getItem(LOC_KEY) || 'null'); } catch (_) { saved = null; }
       if (saved && saved.lat && (!geo || findAreaAt(saved.lat, saved.lng, geo))) setMe(saved, saved.src || 'saved');
+      else silentLocate();
       // পাল্টা দামের নোটিফিকেশন থেকে এলে (?kh=)
       const kh = params.get('kh');
       if (kh) {

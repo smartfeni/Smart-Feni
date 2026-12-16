@@ -53,12 +53,6 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     <!-- ধাপ ১: শুরু -->
     <section class="rd-sheet" id="rdS1">
       <div class="rd-grip"></div>
-      <button type="button" class="rd-where" id="rdWhere">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <span>গন্তব্য খুঁজুন</span>
-      </button>
-      <div class="rd-chips" id="rdChips" hidden></div>
-      <div class="rd-hr"></div>
       <div class="rd-prow">
         <i class="rd-gdot" aria-hidden="true"></i>
         <span class="rd-prow-t">
@@ -82,6 +76,12 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
           <input type="text" id="rdPLand" maxlength="120" placeholder="যেমন: মসজিদের সামনে" autocomplete="off" />
         </label>
       </div>
+      <button type="button" class="rd-where" id="rdWhere">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <span>কোথায় যাবেন?</span>
+      </button>
+      <div class="rd-chips" id="rdChips" hidden></div>
+      <button type="button" class="rd-cta" id="rdNext1">পিকআপ ঠিক আছে · গন্তব্য দিন</button>
     </section>
 
     <!-- ধাপ ২: খুঁজুন (সাদা পুরো স্ক্রিন) -->
@@ -380,17 +380,15 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
 
   <script>
     import { supabase } from '../lib/supabase.js';
-    import { loadLeaflet, mapRetryBox, removeMapRetryBox } from '../lib/leafletLoader.js';
-    import { addBaseMap } from '../lib/baseMap.js';
-    import { loadFeniGeo, findAreaAt, getLabelPoints } from '../data/feniAreas.js';
+    import { createSFMap } from '../lib/sfMap.js';
+    import { findAreaAt, getLabelPoints } from '../data/feniAreas.js';
     import { fitFullFeni } from '../lib/feniMapView.js';
-    import { addFeniOverlay } from '../lib/feniOverlay.js';
     import { fetchActiveRides, tripUrl } from '../lib/rideActive.js';
     import { limitErrorText, myLimits } from '../lib/rideLimits.js';
     import { getCurrentPosition } from '../lib/native-bridge.js';
     import { fetchDeliveryFare } from '../lib/fareCalc.js';
     import { fetchNearby, etaMinutes, carIcon } from '../lib/rideLive.js';
-    import { toggleSatellite, satPreferred, addPlaceLabels, nearestPlace, getRoute, estimateRoute, loadFareSettings, fareFor, searchPlaces } from '../lib/rideMapKit.js';
+    import { satPreferred, nearestPlace, getRoute, estimateRoute, loadFareSettings, fareFor, searchPlaces } from '../lib/rideMapKit.js';
     import { FENI_CENTER, bn, kmLabel, unionEnOf, pickupIcon, dropIcon, vehicleMeta } from '../lib/rideMap.js';
 
     const $ = (id) => document.getElementById(id);
@@ -688,6 +686,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
         if (step === 1) $('rdPinTag').textContent = 'পিন ফেনীর ভেতরে আনুন';
       }
       if (!$('rdPEdit').hidden && a) { $('rdPUpa').value = a.upazila; fillUnions($('rdPUni'), a.upazila, a.id); }
+      $('rdNext1').disabled = !a || st.pLat == null;
     }
 
     // ---------- সাম্প্রতিক চিপ (ধাপ ১) ----------
@@ -944,31 +943,20 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       $('rdSat').setAttribute('aria-label', satOn ? 'সাধারণ ম্যাপ' : 'স্যাটেলাইট ভিউ');
       $('rdSeg').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.sat === '1') === satOn)));
     }
-    function setSat(on) { satOn = !!on; if (map) toggleSatellite(L, map, satOn); paintSat(); }
+    let sfm = null;
+    function setSat(on) { satOn = !!on; if (sfm) sfm.setSat(satOn); paintSat(); }
+    // শেয়ার্ড বেসিক ম্যাপ (src/lib/sfMap.js): বেস ম্যাপ + ফেনীর সীমানা + জায়গার নাম + স্যাটেলাইট
     async function initMap() {
-      try {
-        await loadLeaflet();
-        L = window.L;
-        removeMapRetryBox($('rdMap'));
-      } catch (_) {
-        mapRetryBox($('rdMap'), initMap);
-        return;
-      }
       if (map) return;
       const start = st.pLat != null ? [st.pLat, st.pLng] : FENI_CENTER;
-      map = L.map('rdMap', { zoomControl: false, attributionControl: true }).setView(start, st.pLat != null ? 16 : 13);
-      addBaseMap(L, map, { poi: true }).catch(() => {});
+      sfm = await createSFMap($('rdMap'), { center: start, zoom: st.pLat != null ? 16 : 13, poi: true, mapOptions: { zoomSnap: 1 } });
+      if (!sfm || map) return;
+      L = sfm.L; map = sfm.map; geo = sfm.geo;
+      labels = geo ? getLabelPoints(geo) : null;
       map.on('movestart', () => { if (step === 1 || step === 3) $('rd').classList.add('dragging'); });
       map.on('moveend', () => { $('rd').classList.remove('dragging'); updatePickupFromMap(); updateDropFromMap(); });
-      if (satOn) toggleSatellite(L, map, true);
       paintSat();
-      addPlaceLabels(L, map);
       placeFloat();
-      try {
-        geo = await loadFeniGeo();
-        labels = getLabelPoints(geo);
-        await addFeniOverlay(L, map, { geo });
-      } catch (_) { geo = null; }
       if (st.dLat != null && !st.dAreaId) { const a = areaAt(st.dLat, st.dLng); st.dAreaId = a ? a.id : ''; }
       if (st.pLat == null) locate(true); else updatePickupFromMap();
       drawForStep();
@@ -1005,6 +993,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     $('rdSat').addEventListener('click', () => setSat(!satOn));
     $('rdSeg').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => setSat(b.dataset.sat === '1')));
     $('rdSPill').addEventListener('click', () => back());
+    $('rdNext1').addEventListener('click', () => $('rdWhere').click());
     $('rdWhere').addEventListener('click', () => {
       if (!st.pAreaId) { toast('আগে পিকআপ ঠিক করুন: পিন ফেনীর ভেতরে আনুন'); return; }
       $('rdQ').value = ''; $('rdQClear').hidden = true; $('rdRes').textContent = ''; $('rdResCap').hidden = true;
