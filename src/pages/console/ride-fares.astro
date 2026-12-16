@@ -1,0 +1,86 @@
+---
+// ============================================================
+// /console/ride-fares — লোকাল রাইডের সাজেস্টেড ভাড়া (গাড়ি অনুযায়ী) — ডিসে ২০২৬
+// ভাড়া = max(সর্বনিম্ন, বেস + প্রতি কিমি × রাস্তার কিমি), ১০ টাকায় রাউন্ড। যাত্রী ও ড্রাইভার বদলাতে পারে।
+// ডাটা: local_ride_fare_settings (পড়া সবার), লেখা RPC admin_set_local_ride_fare (local_ride.manage)।
+// ============================================================
+export const prerender = false;
+import ConsoleShell from '../../components/console/ConsoleShell.astro';
+---
+
+<ConsoleShell title="রাইডের ভাড়া" active="menu">
+  <div class="cs-pad rf-page">
+    <h1 class="cs-h">লোকাল রাইডের ভাড়া</h1>
+    <p class="cs-muted rf-sub">যাত্রীকে রাস্তার দূরত্ব অনুযায়ী এই হিসাবে সাজেস্টেড ভাড়া দেখানো হয়। বদলালে সাথে সাথে চালু হয়।</p>
+    <div id="cxDeny" class="cx-deny" hidden>এই পেজ দেখার অনুমতি নেই।</div>
+    <div class="rf-calc"><label>উদাহরণ দূরত্ব <input type="number" id="rfKm" value="5" min="0" max="100" step="0.5"> কিমি</label></div>
+    <div id="rfList" class="rf-list"></div>
+  </div>
+
+  <style is:global>
+    .rf-page { max-width: 720px; }
+    .rf-sub { margin: 4px 0 14px; }
+    .rf-calc { background: #fff; border: 1px solid #E7E2DA; border-radius: 14px; padding: 10px 14px; margin-bottom: 12px; font-size: 14px; }
+    .rf-calc input { width: 70px; height: 36px; border: 1px solid #E7E2DA; border-radius: 10px; padding: 0 8px; font: inherit; }
+    .rf-list { display: flex; flex-direction: column; gap: 10px; }
+    .rf-card { background: #fff; border: 1px solid #E7E2DA; border-radius: 16px; padding: 14px; }
+    .rf-card h2 { margin: 0 0 10px; font-size: 16px; display: flex; justify-content: space-between; gap: 8px; }
+    .rf-card h2 small { font-size: 13px; color: #C2410C; font-weight: 700; }
+    .rf-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .rf-grid label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: #5F6B7E; font-weight: 600; }
+    .rf-grid input { height: 44px; border: 1.5px solid #E7E2DA; border-radius: 12px; padding: 0 10px; font: inherit; font-size: 16px; color: #1B2A4A; }
+    .rf-save { margin-top: 10px; min-height: 42px; padding: 0 18px; border: 0; border-radius: 12px; background: #1B2A4A; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+  </style>
+
+  <script>
+    import { supabase } from '../../lib/supabase.js';
+    import { onConsoleReady, canOpenAdminPath } from '../../lib/consoleApp.js';
+    import { fareFor } from '../../lib/rideMapKit.js';
+
+    const $ = (id) => document.getElementById(id);
+    const bn = (v) => String(v).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]);
+    let rows = [];
+
+    function render() {
+      const km = Number($('rfKm').value) || 0;
+      const box = $('rfList');
+      box.textContent = '';
+      rows.forEach((r) => {
+        const c = document.createElement('div'); c.className = 'rf-card';
+        const h = document.createElement('h2'); h.textContent = r.name;
+        const ex = document.createElement('small'); h.appendChild(ex);
+        const g = document.createElement('div'); g.className = 'rf-grid';
+        const inp = {};
+        [['base_fare', 'বেস (৳)'], ['per_km', 'প্রতি কিমি (৳)'], ['min_fare', 'সর্বনিম্ন (৳)']].forEach(([k, lbl]) => {
+          const l = document.createElement('label'); l.textContent = lbl;
+          const i = document.createElement('input'); i.type = 'number'; i.min = '0'; i.inputMode = 'numeric'; i.value = String(r[k] ?? '');
+          i.addEventListener('input', () => paint());
+          inp[k] = i; l.appendChild(i); g.appendChild(l);
+        });
+        const paint = () => { const f = fareFor(km, { base_fare: +inp.base_fare.value, per_km: +inp.per_km.value, min_fare: +inp.min_fare.value }); ex.textContent = bn(km) + ' কিমি ≈ ৳' + bn(f || 0); };
+        paint();
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'rf-save'; b.textContent = 'সেভ করুন';
+        b.addEventListener('click', async () => {
+          b.disabled = true;
+          const { error } = await supabase.rpc('admin_set_local_ride_fare', { p_vehicle_type_id: r.id, p_base: Math.round(+inp.base_fare.value || 0), p_per_km: Math.round(+inp.per_km.value || 0), p_min: Math.round(+inp.min_fare.value || 0) });
+          b.disabled = false;
+          window.showToast(error ? 'সেভ হয়নি' + (String(error.message).includes('FORBIDDEN') ? ': অনুমতি নেই' : '') : 'সেভ হয়েছে ✓', error ? 'error' : 'success');
+        });
+        c.append(h, g, b);
+        box.appendChild(c);
+      });
+    }
+
+    onConsoleReady(async (data) => {
+      if (!canOpenAdminPath('/admin/local-rides', data)) { $('cxDeny').hidden = false; return; }
+      const [t, f] = await Promise.all([
+        supabase.from('local_ride_vehicle_types').select('id, name_bn').eq('is_active', true).order('sort_order'),
+        supabase.from('local_ride_fare_settings').select('vehicle_type_id, base_fare, per_km, min_fare'),
+      ]);
+      const fm = {}; (f.data || []).forEach((x) => { fm[x.vehicle_type_id] = x; });
+      rows = (t.data || []).map((v) => Object.assign({ id: v.id, name: v.name_bn, base_fare: 40, per_km: 15, min_fare: 60 }, fm[v.id] || {}));
+      render();
+      $('rfKm').addEventListener('input', render);
+    });
+  </script>
+</ConsoleShell>

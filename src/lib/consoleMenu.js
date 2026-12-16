@@ -157,6 +157,7 @@ export const MENU = [
     icon: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
     items: [
       { name: 'সার্ভিস, অর্ডার ও টাকার নিয়ম', desc: 'কোন সার্ভিস চালু, অটো-পাবলিশ টাইমার, রাইডারের এলাকা, কমিশন, বিকাশ/নগদ নম্বর, অগ্রিম কে নেবে', href: '/console/settings', perm: '/admin/delivery-orders', keys: 'চালু বন্ধ সুইচ টাইমার উপজেলা কমিশন বিকাশ নগদ অগ্রিম' },
+      { name: 'লোকাল রাইডের ভাড়া', desc: 'গাড়ি অনুযায়ী বেস, প্রতি কিমি ও সর্বনিম্ন ভাড়া (সাজেস্টেড)', href: '/console/ride-fares', perm: '/admin/local-rides', keys: 'সিএনজি অটো ভাড়া রেট কিমি' },
       { name: 'ডেলিভারি চার্জ', desc: 'দূরত্ব অনুযায়ী চার্জ ও নির্দিষ্ট জায়গার চার্জ', href: '/console/delivery-fare', perm: '/admin/delivery-fare', noLegacy: true, keys: 'ভাড়া চার্জ' },
       { name: 'হোমপেজ ও ক্যাটাগরি', desc: 'হোমপেজের সেকশনের ক্রম, ক্যাটাগরির সিরিয়াল', href: '/console/categories', perm: '/admin/categories', keys: 'সিরিয়াল' },
       { name: 'ছবি', desc: 'ফিচার্ড ছবি, হেডার, ক্যাটাগরির ছবি, লোগো, ছবি ছোট করা', href: '/console/images', perm: '/admin/images', keys: 'লোগো ব্যানার' },
