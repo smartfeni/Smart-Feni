@@ -13,8 +13,9 @@
 //      /ride/trip বা /kajer-hero/bookings (নম্বর, চ্যাট, লাইভ লোকেশন সেখানে আগে থেকেই আছে)।
 //   ৪) ৫ বার না পেলে (বা ঘণ্টার লিমিট / কেউ অনলাইন নেই) লোকাল রাইড বা "কাজটা লিখুন" রিকোয়েস্টের হিন্ট + বাটন।
 // ?kh=<booking id> (পাল্টা দামের নোটিফিকেশন) → সেই অনুরোধে ফিরে আসে।
-// লোকেশন আগে (SF, ১৬ ডিসে): পেজ খুললেই অটো লোকেশন; না পেলে/অনুমতি না দিলে/জেলার বাইরে হলে ম্যাপে পিন
-// বসাতে হয় ("এখানেই আমি")। লোকেশন ছাড়া বাহন/কাজ বাছা ও অনুরোধ বন্ধ। সেশনে মনে থাকে (sessionStorage)।
+// লোকেশন (SF, ১৬ ডিসে সন্ধ্যা): শুরুতে চাওয়া হয় না; "অনুরোধ পাঠান" চাপলে অটো লোকেশন, না পেলে/অনুমতি না দিলে/
+// জেলার বাইরে হলে ম্যাপে পিন ("এখানেই আমি") — তারপর অনুরোধ নিজেই যায়। লোকেশন ছাড়া অনুরোধ যায় না। সেশনে মনে থাকে।
+// "কেউ নেই"/হিন্ট শিট নন-মোডাল: পেছনের ম্যাপ ও উপরের ফিল্টার চাপা যায়।
 // ============================================================
 export const prerender = false;
 import BaseLayout from '../components/layout/BaseLayout.astro';
@@ -59,6 +60,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
         <p class="mm-locarea" id="mmLocArea" data-no-i18n></p>
         <button type="button" class="mm-cta" id="mmLocOk">এখানেই আমি</button>
         <button type="button" class="mm-ghost" id="mmLocRetry"><i class="fas fa-location-crosshairs" aria-hidden="true"></i>&nbsp;আবার অটো লোকেশন চেষ্টা করুন</button>
+        <button type="button" class="mm-ghost" id="mmLocCancel">বাতিল</button>
       </div>
     </section>
 
@@ -222,11 +224,21 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       counts = { ride: (r && r.data) || {}, hero: (k && k.data) || {} };
       renderChips();
     }
-    function needLoc() {
-      if (me) return false;
-      toast('আগে আপনার লোকেশন দিন', 'warning');
-      if (locMode !== 'busy') showPinMode();
-      return true;
+    // বুকিংয়ের সময় লোকেশন: আগে থাকলে সেটাই; না থাকলে অটো → না পেলে পিন। বাতিলে null।
+    let locResolve = null;
+    function getBookingLocation() {
+      if (me) return Promise.resolve(me);
+      return new Promise((resolve) => {
+        locResolve = resolve;
+        $('mmSheet').hidden = true; $('mmBg').hidden = true;
+        autoLocate();
+      });
+    }
+    function finishLoc(pt) {
+      const r = locResolve; locResolve = null;
+      $('mmLoc').hidden = true; $('mmCPin').hidden = true; locMode = '';
+      $('mmFilter').classList.remove('locked');
+      if (r) { $('mmSheet').hidden = false; $('mmBg').hidden = false; r(pt); }
     }
     function setMode(m) {
       if (pending) return toast('আগে চলমান অনুরোধ শেষ করুন');
@@ -243,7 +255,6 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     }
     async function pick(id) {
       if (pending) return toast('আগে চলমান অনুরোধ শেষ করুন');
-      if (needLoc()) return;
       cat = id; closeSheet();
       renderChips();
       $('mmHint').hidden = true;
@@ -334,10 +345,10 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     };
 
     // ---------- শিট ----------
-    function openSheet(html) {
+    function openSheet(html, modal = true) {
       $('mmBody').innerHTML = html;
       $('mmSheet').hidden = false;
-      $('mmBg').hidden = false;
+      $('mmBg').hidden = !modal;
       const x = $('mmX'); if (x) x.onclick = () => (pending ? withdraw() : closeSheet());
     }
     function closeSheet() {
@@ -360,12 +371,12 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       const f = fallbackLink();
       openSheet(`<div class="mm-who"><div><h2>এখন কেউ অনলাইন নেই</h2><p>${esc(c ? c.name : '')}</p></div><button type="button" class="mm-x" id="mmX" aria-label="বন্ধ করুন">✕</button></div>
         <div class="mm-tip"><i class="fas fa-lightbulb" aria-hidden="true"></i><p>${esc(f.tip)}</p></div>
-        <a class="mm-cta" href="${f.href}">${esc(f.label)}</a>`);
+        <a class="mm-cta" href="${f.href}">${esc(f.label)}</a>`, false);
     }
     function showLimitHint(msg) {
       const f = fallbackLink();
       openSheet(`<div class="mm-state"><div class="mm-bad"><i class="fas fa-hand" aria-hidden="true"></i></div><h3>${esc(msg || 'এবার একটু অন্যভাবে চেষ্টা করুন')}</h3><p>${esc(f.tip)}</p></div>
-        <a class="mm-cta" href="${f.href}">${esc(f.label)}</a><button type="button" class="mm-ghost" id="mmClose">ম্যাপে ফিরুন</button>`);
+        <a class="mm-cta" href="${f.href}">${esc(f.label)}</a><button type="button" class="mm-ghost" id="mmClose">ম্যাপে ফিরুন</button>`, false);
       $('mmClose').onclick = closeSheet;
     }
 
@@ -408,11 +419,12 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       $('mmMeChip').hidden = false;
       $('mmMeTxt').textContent = areaText(me) || 'আপনার জায়গা';
       showMe();
-      if (!cat) $('mmHint').hidden = false;
+      if (!cat && !locResolve) $('mmHint').hidden = false;
+      if (locResolve) finishLoc(me);
     }
     function showPinMode(why) {
       locMode = 'pin';
-      closeSheet();
+      if (!locResolve) closeSheet();
       $('mmHint').hidden = true;
       $('mmLoc').hidden = false; $('mmLocBusy').hidden = true; $('mmLocPin').hidden = false;
       $('mmLocWhy').textContent = why || 'ম্যাপ সরিয়ে কমলা পিনটা আপনার জায়গায় আনুন, তারপর "এখানেই আমি" চাপুন।';
@@ -477,8 +489,9 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       if (!ride && !/^(\+?88)?01[3-9]\d{8}$/.test(phone.replace(/[\s-]/g, ''))) { toast('সঠিক মোবাইল নম্বর দিন'); if ($('mmPhone')) $('mmPhone').focus(); return; }
       const btn = $('mmSend');
       btn.disabled = true; btn.textContent = 'পাঠানো হচ্ছে…';
-      const pt = me;
-      if (!pt) { btn.disabled = false; btn.textContent = 'অনুরোধ পাঠান'; needLoc(); return; }
+      const pt = await getBookingLocation();
+      if (!btn.isConnected) return;
+      if (!pt) { btn.disabled = false; btn.textContent = 'অনুরোধ পাঠান'; toast('অনুরোধ পাঠাতে আপনার লোকেশন লাগবে', 'warning'); return; }
       const area = areaIdAt(pt);
       if (!area.id) { btn.disabled = false; btn.textContent = 'অনুরোধ পাঠান'; toast('ফেনীর ভেতরে আপনার জায়গা বাছুন'); return; }
       const res = ride
@@ -632,16 +645,10 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       setMode(mode);
       loadCounts();
       setInterval(() => { if (document.visibilityState === 'visible') loadCounts(); }, 60000);
-      // লোকেশন আগে: সেশনে আগেরটা থাকলে সেটা, তবু অটো লোকেশন চেষ্টা (চুপচাপ, ব্যর্থ হলে আগেরটাই থাকে)
+      // লোকেশন শুরুতে চাওয়া হয় না (বুকিংয়ের সময়)। এই সেশনে আগে দেওয়া থাকলে সেটাই।
       let saved = null;
       try { saved = JSON.parse(sessionStorage.getItem(LOC_KEY) || 'null'); } catch (_) { saved = null; }
-      if (saved && saved.lat && (!geo || findAreaAt(saved.lat, saved.lng, geo))) {
-        setMe(saved, saved.src || 'saved');
-        getCurrentPosition((pos) => {
-          const pt = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-          if (saved.src === 'gps' && (!geo || findAreaAt(pt.lat, pt.lng, geo))) setMe(pt, 'gps');
-        }, () => {}, { enableHighAccuracy: true, timeout: 12000 });
-      } else autoLocate();
+      if (saved && saved.lat && (!geo || findAreaAt(saved.lat, saved.lng, geo))) setMe(saved, saved.src || 'saved');
       // পাল্টা দামের নোটিফিকেশন থেকে এলে (?kh=)
       const kh = params.get('kh');
       if (kh) {
@@ -660,10 +667,17 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     $('mmLocOk').addEventListener('click', () => {
       const c = map.getCenter();
       if (geo && !findAreaAt(c.lat, c.lng, geo)) { toast('পিনটা ফেনী জেলার ভেতরে আনুন'); return; }
+      const booking = !!locResolve;
       setMe({ lat: c.lat, lng: c.lng }, 'pin');
-      toast('লোকেশন সেট হয়েছে ✓ এখন কী লাগবে বাছুন', 'success');
+      toast(booking ? 'লোকেশন সেট হয়েছে ✓ অনুরোধ পাঠানো হচ্ছে' : 'লোকেশন সেট হয়েছে ✓', 'success');
     });
     $('mmLocRetry').addEventListener('click', autoLocate);
+    $('mmLocCancel').addEventListener('click', () => {
+      if (locResolve) { finishLoc(null); return; }
+      $('mmLoc').hidden = true; $('mmCPin').hidden = true; locMode = '';
+      $('mmFilter').classList.remove('locked');
+      if (!cat) $('mmHint').hidden = false;
+    });
     $('mmMeChip').addEventListener('click', () => { if (pending) return toast('আগে চলমান অনুরোধ শেষ করুন'); showPinMode('ম্যাপ সরিয়ে পিনটা নতুন জায়গায় আনুন, তারপর "এখানেই আমি" চাপুন।'); });
     $('mmTRide').addEventListener('click', () => setMode('ride'));
     $('mmTHero').addEventListener('click', () => setMode('hero'));

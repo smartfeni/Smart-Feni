@@ -4964,4 +4964,7 @@ window.SF_I18N_EN = {
 "এই কাজটা অ্যাডমিন অ্যাপে খুলুন।": "Open this in the Admin app.",
 "ক্লাব, দোকান, রাইডার, ড্রাইভার ও হিরোর কাজ Smart Feni Pro অ্যাপে হয়। Pro অ্যাপে খুলুন।": "Club, shop, rider, driver and hero work is done in the Smart Feni Pro app. Open it in the Pro app.",
 "Pro অ্যাপ পান": "Get the Pro app",
+"অনুরোধ পাঠাতে আপনার লোকেশন লাগবে": "Your location is needed to send a request",
+"লোকেশন সেট হয়েছে ✓ অনুরোধ পাঠানো হচ্ছে": "Location set ✓ Sending request",
+"লোকেশন সেট হয়েছে ✓": "Location set ✓",
 };
