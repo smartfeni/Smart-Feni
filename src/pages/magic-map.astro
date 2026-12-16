@@ -13,6 +13,8 @@
 //      /ride/trip বা /kajer-hero/bookings (নম্বর, চ্যাট, লাইভ লোকেশন সেখানে আগে থেকেই আছে)।
 //   ৪) ৫ বার না পেলে (বা ঘণ্টার লিমিট / কেউ অনলাইন নেই) লোকাল রাইড বা "কাজটা লিখুন" রিকোয়েস্টের হিন্ট + বাটন।
 // ?kh=<booking id> (পাল্টা দামের নোটিফিকেশন) → সেই অনুরোধে ফিরে আসে।
+// লোকেশন আগে (SF, ১৬ ডিসে): পেজ খুললেই অটো লোকেশন; না পেলে/অনুমতি না দিলে/জেলার বাইরে হলে ম্যাপে পিন
+// বসাতে হয় ("এখানেই আমি")। লোকেশন ছাড়া বাহন/কাজ বাছা ও অনুরোধ বন্ধ। সেশনে মনে থাকে (sessionStorage)।
 // ============================================================
 export const prerender = false;
 import BaseLayout from '../components/layout/BaseLayout.astro';
@@ -28,7 +30,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
         <div class="mm-ttl"><b>ম্যাজিক ম্যাপ</b><span id="mmSub">কাছে কে আছে, ম্যাপে দেখুন</span></div>
         <button type="button" class="mm-rnd" id="mmHome" aria-label="পুরো জেলা দেখুন" hidden><i class="fas fa-expand" aria-hidden="true"></i></button>
       </div>
-      <div class="mm-filter" role="group" aria-label="কী লাগবে">
+      <div class="mm-filter" id="mmFilter" role="group" aria-label="কী লাগবে">
         <div class="mm-seg">
           <button type="button" id="mmTRide" aria-pressed="true"><i class="fas fa-car-side" aria-hidden="true"></i>রাইড</button>
           <button type="button" id="mmTHero" aria-pressed="false"><i class="fas fa-helmet-safety" aria-hidden="true"></i>কাজের হিরো</button>
@@ -43,7 +45,22 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       <p>উপরে থেকে বাছলে ম্যাপে শুধু সেটাই দেখাবে</p>
     </div>
     <div class="mm-legend" id="mmLegend" hidden><i></i><span id="mmLegendT"></span></div>
-    <div class="mm-pickmsg" id="mmPick" hidden>আপনার জায়গায় ম্যাপে ট্যাপ করুন</div>
+    <button type="button" class="mm-mechip" id="mmMeChip" hidden><i class="fas fa-location-dot" aria-hidden="true"></i><span id="mmMeTxt" data-no-i18n></span><b>বদলান</b></button>
+    <div class="mm-cpin" id="mmCPin" hidden aria-hidden="true"><i></i></div>
+    <section class="mm-loc" id="mmLoc" aria-live="polite" hidden>
+      <div id="mmLocBusy">
+        <div class="mm-pulse"><i class="fas fa-location-crosshairs" aria-hidden="true"></i></div>
+        <h3>আপনার লোকেশন খোঁজা হচ্ছে…</h3>
+        <p>কাছের ড্রাইভার ও হিরো দেখাতে আপনার জায়গা লাগবে। অনুমতি চাইলে "Allow" দিন।</p>
+      </div>
+      <div id="mmLocPin" hidden>
+        <h3>ম্যাপে আপনার জায়গায় পিন বসান</h3>
+        <p id="mmLocWhy">ম্যাপ সরিয়ে কমলা পিনটা আপনার জায়গায় আনুন, তারপর "এখানেই আমি" চাপুন।</p>
+        <p class="mm-locarea" id="mmLocArea" data-no-i18n></p>
+        <button type="button" class="mm-cta" id="mmLocOk">এখানেই আমি</button>
+        <button type="button" class="mm-ghost" id="mmLocRetry"><i class="fas fa-location-crosshairs" aria-hidden="true"></i>&nbsp;আবার অটো লোকেশন চেষ্টা করুন</button>
+      </div>
+    </section>
 
     <div class="mm-sheet-bg" id="mmBg" hidden></div>
     <section class="mm-sheet" id="mmSheet" aria-live="polite" hidden><div class="mm-grab" aria-hidden="true"></div><div id="mmBody"></div></section>
@@ -87,6 +104,18 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     .mm-pin { width: 34px; height: 34px; border-radius: 50%; background: #fff; border: 2.5px solid #FF6B35; color: #FF6B35; display: flex; align-items: center; justify-content: center; box-shadow: 0 3px 10px rgba(27,42,74,.25); cursor: pointer; position: relative; font-size: 14px; transition: transform .15s; }
     .mm-pin.sel { background: #FF6B35; color: #fff; transform: scale(1.18); }
     .mm-pin::after { content: ''; position: absolute; right: -2px; bottom: -2px; width: 10px; height: 10px; border-radius: 50%; background: #16A34A; border: 2px solid #fff; }
+    .mm-mechip { position: absolute; left: 50%; transform: translateX(-50%); top: calc(176px + env(safe-area-inset-top)); z-index: 590; max-width: calc(100% - 32px); min-height: 36px; border: 0; border-radius: 999px; background: #fff; color: #1B2A4A; font: inherit; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px; padding: 0 12px; box-shadow: 0 4px 14px rgba(27,42,74,.16); cursor: pointer; white-space: nowrap; }
+    .mm-mechip[hidden], .mm-cpin[hidden], .mm-loc[hidden], #mmLocBusy[hidden], #mmLocPin[hidden] { display: none; }
+    .mm-mechip i { color: #3478F6; }
+    .mm-mechip span { overflow: hidden; text-overflow: ellipsis; }
+    .mm-mechip b { color: #E2531F; font-size: 12.5px; }
+    .mm-cpin { position: absolute; left: 50%; top: 50%; z-index: 560; pointer-events: none; transform: translate(-50%, -100%); }
+    .mm-cpin i { display: block; width: 34px; height: 34px; border-radius: 50% 50% 50% 0; background: #FF6B35; transform: rotate(-45deg); border: 3px solid #fff; box-shadow: 0 6px 14px rgba(27,42,74,.35); }
+    .mm-loc { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1150; max-width: 640px; margin: 0 auto; background: #fff; border-radius: 26px 26px 0 0; box-shadow: 0 -10px 30px rgba(27,42,74,.18); padding: 18px 18px calc(18px + env(safe-area-inset-bottom)); text-align: center; box-sizing: border-box; }
+    .mm-loc h3 { margin: 12px 0 4px; font-size: 19px; }
+    .mm-loc p { margin: 0; font-size: 14px; line-height: 1.6; color: #5B6478; }
+    .mm-loc .mm-locarea { margin-top: 8px; font-weight: 700; color: #1B2A4A; min-height: 22px; }
+    .mm-filter.locked { opacity: .5; }
     .mm-me { width: 18px; height: 18px; border-radius: 50%; background: #3478F6; border: 3px solid #fff; box-shadow: 0 0 0 6px rgba(52,120,246,.2); }
     .mm-sheet-bg { position: absolute; inset: 0; z-index: 1099; background: rgba(27,42,74,.25); }
     .mm-sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1100; max-width: 640px; margin: 0 auto; background: #fff; border-radius: 26px 26px 0 0; box-shadow: 0 -10px 30px rgba(27,42,74,.18); padding: 10px 18px calc(18px + env(safe-area-inset-bottom)); max-height: 86%; overflow-y: auto; box-sizing: border-box; }
@@ -164,7 +193,8 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     let vtypes = [], kcats = [], areas = [], counts = { ride: {}, hero: {} };
     let zoomedUp = null, selId = null, fails = 0;
     let me = null; // {lat,lng}
-    let pickMode = null; // কলব্যাক — লোকেশন না পেলে ম্যাপে ট্যাপ করে জায়গা
+    let locMode = '';    // '' | 'busy' | 'pin' — লোকেশন দেওয়া না হলে ফিল্টার বন্ধ
+    const LOC_KEY = 'sf_mm_loc';
     let refreshT = 0, pollT = 0, tickT = 0;
     let pending = null; // {kind:'ride'|'hero', id, person, price, expiresAt}
 
@@ -192,6 +222,12 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       counts = { ride: (r && r.data) || {}, hero: (k && k.data) || {} };
       renderChips();
     }
+    function needLoc() {
+      if (me) return false;
+      toast('আগে আপনার লোকেশন দিন', 'warning');
+      if (locMode !== 'busy') showPinMode();
+      return true;
+    }
     function setMode(m) {
       if (pending) return toast('আগে চলমান অনুরোধ শেষ করুন');
       mode = m; cat = ''; people = []; closeSheet();
@@ -207,10 +243,14 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     }
     async function pick(id) {
       if (pending) return toast('আগে চলমান অনুরোধ শেষ করুন');
+      if (needLoc()) return;
       cat = id; closeSheet();
       renderChips();
       $('mmHint').hidden = true;
       await fetchPeople();
+      // নিজের উপজেলায় জুম (প্রথমবার)
+      const a = me && geo ? findAreaAt(me.lat, me.lng, geo) : null;
+      if (a && !zoomedUp && ov) { zoomedUp = a.upazilaId; $('mmHome').hidden = false; ov.flyToUpazila(a.upazilaId); }
     }
     async function fetchPeople() {
       clearTimeout(refreshT);
@@ -354,21 +394,58 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       $('mmSend').onclick = () => send(p);
     }
 
-    function ensureMe() {
-      return new Promise((resolve) => {
-        if (me) return resolve(me);
-        getCurrentPosition((pos) => {
-          const lat = pos.coords.latitude, lng = pos.coords.longitude;
-          if (geo && !findAreaAt(lat, lng, geo)) { resolve(null); return; }
-          me = { lat, lng }; showMe(); resolve(me);
-        }, () => resolve(null), { enableHighAccuracy: true, timeout: 9000 });
-      });
+    // ---------- লোকেশন: অটো → না হলে পিন ----------
+    function areaText(pt) {
+      const a = geo ? findAreaAt(pt.lat, pt.lng, geo) : null;
+      return a ? (a.unionBn || '') + ', ' + (a.upazilaName || '') : '';
     }
-    function askMapPoint() {
-      return new Promise((resolve) => {
-        $('mmSheet').hidden = true; $('mmBg').hidden = true; $('mmPick').hidden = false;
-        pickMode = (ll) => { pickMode = null; $('mmPick').hidden = true; me = { lat: ll.lat, lng: ll.lng }; showMe(); $('mmSheet').hidden = false; $('mmBg').hidden = false; resolve(me); };
-      });
+    function setMe(pt, src) {
+      me = { lat: pt.lat, lng: pt.lng };
+      try { sessionStorage.setItem(LOC_KEY, JSON.stringify({ ...me, src })); } catch (_) { /* উপেক্ষা */ }
+      locMode = '';
+      $('mmLoc').hidden = true; $('mmCPin').hidden = true;
+      $('mmFilter').classList.remove('locked');
+      $('mmMeChip').hidden = false;
+      $('mmMeTxt').textContent = areaText(me) || 'আপনার জায়গা';
+      showMe();
+      if (!cat) $('mmHint').hidden = false;
+    }
+    function showPinMode(why) {
+      locMode = 'pin';
+      closeSheet();
+      $('mmHint').hidden = true;
+      $('mmLoc').hidden = false; $('mmLocBusy').hidden = true; $('mmLocPin').hidden = false;
+      $('mmLocWhy').textContent = why || 'ম্যাপ সরিয়ে কমলা পিনটা আপনার জায়গায় আনুন, তারপর "এখানেই আমি" চাপুন।';
+      $('mmCPin').hidden = false;
+      $('mmFilter').classList.add('locked');
+      if (map) {
+        const c = me || (geo ? null : { lat: 23.0159, lng: 91.3976 });
+        if (c) map.setView([c.lat, c.lng], 15); else map.setView(map.getCenter(), Math.max(map.getZoom(), 12.5));
+        pinArea();
+      }
+    }
+    function pinArea() {
+      if (locMode !== 'pin' || !map) return;
+      const c = map.getCenter();
+      const t = areaText({ lat: c.lat, lng: c.lng });
+      $('mmLocArea').textContent = t ? '📍 ' + t : 'ফেনী জেলার বাইরে, পিনটা ফেনীর ভেতরে আনুন';
+      $('mmLocOk').disabled = !t;
+    }
+    function autoLocate() {
+      locMode = 'busy';
+      $('mmLoc').hidden = false; $('mmLocBusy').hidden = false; $('mmLocPin').hidden = true; $('mmCPin').hidden = true;
+      $('mmFilter').classList.add('locked');
+      $('mmHint').hidden = true;
+      let done = false;
+      const fail = (why) => { if (done) return; done = true; showPinMode(why); };
+      const timer = setTimeout(() => fail('লোকেশন পাওয়া যায়নি। ম্যাপ সরিয়ে পিনটা আপনার জায়গায় আনুন।'), 15000);
+      getCurrentPosition((pos) => {
+        if (done) return; done = true; clearTimeout(timer);
+        const pt = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        if (geo && !findAreaAt(pt.lat, pt.lng, geo)) { showPinMode('আপনার লোকেশন ফেনী জেলার বাইরে। সার্ভিস নিতে ফেনীর ভেতরে যেখানে সেবা লাগবে সেখানে পিন বসান।'); return; }
+        setMe(pt, 'gps');
+        if (map) map.setView([pt.lat, pt.lng], Math.max(map.getZoom(), 13));
+      }, () => { clearTimeout(timer); fail('লোকেশনের অনুমতি পাওয়া যায়নি। ম্যাপ সরিয়ে পিনটা আপনার জায়গায় আনুন।'); }, { enableHighAccuracy: true, timeout: 12000 });
     }
     function areaIdAt(pt) {
       const a = geo ? findAreaAt(pt.lat, pt.lng, geo) : null;
@@ -400,8 +477,8 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       if (!ride && !/^(\+?88)?01[3-9]\d{8}$/.test(phone.replace(/[\s-]/g, ''))) { toast('সঠিক মোবাইল নম্বর দিন'); if ($('mmPhone')) $('mmPhone').focus(); return; }
       const btn = $('mmSend');
       btn.disabled = true; btn.textContent = 'পাঠানো হচ্ছে…';
-      let pt = await ensureMe();
-      if (!pt) { toast('লোকেশন পাওয়া যায়নি, ম্যাপে আপনার জায়গায় ট্যাপ করুন', 'warning'); pt = await askMapPoint(); }
+      const pt = me;
+      if (!pt) { btn.disabled = false; btn.textContent = 'অনুরোধ পাঠান'; needLoc(); return; }
       const area = areaIdAt(pt);
       if (!area.id) { btn.disabled = false; btn.textContent = 'অনুরোধ পাঠান'; toast('ফেনীর ভেতরে আপনার জায়গা বাছুন'); return; }
       const res = ride
@@ -527,7 +604,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
         map.fitBounds(getFeniBounds(geo, 0), { paddingTopLeft: [16, 190], paddingBottomRight: [16, 50] });
       } catch (_) { geo = null; }
       map.on('zoomend', draw);
-      map.on('click', (e) => { if (pickMode) pickMode(e.latlng); });
+      map.on('move', pinArea);
     }
 
     async function init() {
@@ -555,7 +632,16 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       setMode(mode);
       loadCounts();
       setInterval(() => { if (document.visibilityState === 'visible') loadCounts(); }, 60000);
-      ensureMe();
+      // লোকেশন আগে: সেশনে আগেরটা থাকলে সেটা, তবু অটো লোকেশন চেষ্টা (চুপচাপ, ব্যর্থ হলে আগেরটাই থাকে)
+      let saved = null;
+      try { saved = JSON.parse(sessionStorage.getItem(LOC_KEY) || 'null'); } catch (_) { saved = null; }
+      if (saved && saved.lat && (!geo || findAreaAt(saved.lat, saved.lng, geo))) {
+        setMe(saved, saved.src || 'saved');
+        getCurrentPosition((pos) => {
+          const pt = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+          if (saved.src === 'gps' && (!geo || findAreaAt(pt.lat, pt.lng, geo))) setMe(pt, 'gps');
+        }, () => {}, { enableHighAccuracy: true, timeout: 12000 });
+      } else autoLocate();
       // পাল্টা দামের নোটিফিকেশন থেকে এলে (?kh=)
       const kh = params.get('kh');
       if (kh) {
@@ -571,6 +657,14 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       }
     }
 
+    $('mmLocOk').addEventListener('click', () => {
+      const c = map.getCenter();
+      if (geo && !findAreaAt(c.lat, c.lng, geo)) { toast('পিনটা ফেনী জেলার ভেতরে আনুন'); return; }
+      setMe({ lat: c.lat, lng: c.lng }, 'pin');
+      toast('লোকেশন সেট হয়েছে ✓ এখন কী লাগবে বাছুন', 'success');
+    });
+    $('mmLocRetry').addEventListener('click', autoLocate);
+    $('mmMeChip').addEventListener('click', () => { if (pending) return toast('আগে চলমান অনুরোধ শেষ করুন'); showPinMode('ম্যাপ সরিয়ে পিনটা নতুন জায়গায় আনুন, তারপর "এখানেই আমি" চাপুন।'); });
     $('mmTRide').addEventListener('click', () => setMode('ride'));
     $('mmTHero').addEventListener('click', () => setMode('hero'));
     $('mmHome').addEventListener('click', () => { closeSheet(); fitAll(); });
