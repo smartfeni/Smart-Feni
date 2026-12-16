@@ -2,8 +2,15 @@
 // ============================================================
 // API: অ্যাডমিনের প্রমো মেসেজ — লগইন ছাড়া ইনস্টলড অ্যাপগুলোতে (গেস্ট ডিভাইস)
 //
+// কে ডাকে:
+//   (ক) Supabase থেকে private.request_guest_broadcast() (pg_net, X-Internal-Secret, { campaign_id })।
+//       কনসোলের "পাঠান" → RPC admin_send_notification → এই রুট। লেখা, ছবি ও লিংক ইতিহাসের রো
+//       (admin_notification_log) থেকে নেওয়া হয়, কতটিতে গেল সেটাও সেখানেই বসে; ফোনের সংযোগ লাগে না।
+//       কিছু না পাঠিয়ে ব্যর্থ হলে guest_status আবার 'pending' হয়, cron সর্বোচ্চ ৩ বার ডাকে।
+//   (খ) কনসোলের আগের ভার্সনের খোলা পেজ থেকে অ্যাডমিনের Bearer টোকেন দিয়ে (পুরনো পথ)।
+//
 // ফ্লো:
-//   ১) অ্যাডমিনের Bearer টোকেন যাচাই + profiles.role === 'admin' (মডারেটর না)
+//   ১) X-Internal-Secret, না হলে Bearer টোকেন + notifications.manage অনুমতি যাচাই
 //   ২) মেসেজটা guest_promos টেবিলে সেভ — গেস্টরা অ্যাপের "মেসেজ" বক্সে
 //      (লগইন ছাড়াই) এই পাবলিক তালিকা দেখতে পায়
 //   ৩) guest_push_devices-এর সব টোকেনে FCM পুশ (৫০০ করে ব্যাচে),
@@ -73,6 +80,16 @@ async function fetchAll(supabaseAdmin, table: string, column: string, onlyActive
 export async function POST({ request }) {
   // এরর রিপোর্টের ক্লায়েন্ট (service role) — তৈরি হওয়ার পর বসে
   let reportDb: any = null;
+  // Supabase থেকে ডাকা হলে ইতিহাসের রো-র id; ফল সেই রো-তে বসে
+  let campaignId: string | null = null;
+  let sent = 0;
+
+  const settleLog = async (patch: Record<string, unknown>) => {
+    if (!campaignId || !reportDb) return;
+    const { error } = await reportDb.from('admin_notification_log').update(patch).eq('id', campaignId);
+    if (error) console.error('guest-broadcast লগ আপডেট ব্যর্থ:', error.message);
+  };
+  const doneAt = () => new Date().toISOString();
 
   try {
     const supabaseUrl = import.meta.env.PUBLIC_SUPABASE_URL;
@@ -85,33 +102,61 @@ export async function POST({ request }) {
 
     reportDb = supabaseAdmin;
 
-    // ---------- অ্যাডমিন যাচাই ----------
-    const authHeader = request.headers.get('Authorization') || '';
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-    if (!token) return json({ error: 'লগইন প্রয়োজন' }, 401);
+    // ---------- কে ডাকছে ----------
+    let body: any = null;
+    let actorId: string | null = null;
 
-    const { data: userData, error: userError } = await supabaseAdmin.auth.getUser(token);
-    if (userError || !userData?.user) return json({ error: 'ইউজার ভেরিফিকেশন ব্যর্থ' }, 401);
+    const internalSecret = request.headers.get('X-Internal-Secret');
+    if (internalSecret) {
+      const expectedSecret = import.meta.env.PUSH_INTERNAL_SECRET;
+      if (!expectedSecret || internalSecret !== expectedSecret) return json({ error: 'unauthorized' }, 401);
 
-    const { data: profile } = await supabaseAdmin
-      .from('profiles')
-      .select('role')
-      .eq('id', userData.user.id)
-      .maybeSingle();
+      const { campaign_id: id } = await request.json();
+      if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) return json({ error: 'campaign_id আবশ্যক' }, 400);
 
-    if (!(await callerCan(supabaseAdmin, userData.user.id, 'notifications.manage'))) return json({ error: 'এই কাজের অনুমতি নেই' }, 403);
+      // একসাথে দুই কল এলেও একবারই যায়: pending → sending যে বসাতে পারে, শুধু সে-ই পাঠায়
+      const { data: log, error: claimError } = await supabaseAdmin
+        .from('admin_notification_log')
+        .update({ guest_status: 'sending' })
+        .eq('id', id)
+        .eq('guest_status', 'pending')
+        .select('message, image_url, link_label, action_url, sent_by')
+        .maybeSingle();
+      if (claimError) throw claimError;
+      if (!log) return json({ success: true, note: 'আগেই পাঠানো হয়েছে বা চলছে' });
+
+      campaignId = id;
+      actorId = log.sent_by;
+      body = log;
+    } else {
+      const authHeader = request.headers.get('Authorization') || '';
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
+      if (!token) return json({ error: 'লগইন প্রয়োজন' }, 401);
+
+      const { data: userData, error: userError } = await supabaseAdmin.auth.getUser(token);
+      if (userError || !userData?.user) return json({ error: 'ইউজার ভেরিফিকেশন ব্যর্থ' }, 401);
+
+      if (!(await callerCan(supabaseAdmin, userData.user.id, 'notifications.manage'))) return json({ error: 'এই কাজের অনুমতি নেই' }, 403);
+      actorId = userData.user.id;
+      body = await request.json();
+    }
 
     // ---------- ইনপুট যাচাই ----------
-    const body = await request.json();
     const message = typeof body?.message === 'string' ? body.message.trim() : '';
-    if (!message || message.length > 1500) return json({ error: 'মেসেজ ১–১৫০০ অক্ষরের মধ্যে হতে হবে' }, 400);
+    if (!message || message.length > 1500) {
+      await settleLog({ guest_status: 'failed', status: 'sent', finished_at: doneAt(), last_error: 'মেসেজ ১–১৫০০ অক্ষরের মধ্যে নয়' });
+      return json({ error: 'মেসেজ ১–১৫০০ অক্ষরের মধ্যে হতে হবে' }, 400);
+    }
 
     const actionUrlRaw = typeof body?.action_url === 'string' ? body.action_url.trim() : '';
     const actionUrl = actionUrlRaw || null;
     if (actionUrl) {
       const okInternal = actionUrl.startsWith('/') && !actionUrl.startsWith('//') && !actionUrl.includes('\\');
       const okHttps = /^https:\/\/[^\s]+$/i.test(actionUrl);
-      if (!okInternal && !okHttps) return json({ error: 'লিংক অবৈধ' }, 400);
+      if (!okInternal && !okHttps) {
+        await settleLog({ guest_status: 'failed', status: 'sent', finished_at: doneAt(), last_error: 'লিংক অবৈধ' });
+        return json({ error: 'লিংক অবৈধ' }, 400);
+      }
     }
 
     const linkLabel = typeof body?.link_label === 'string' && body.link_label.trim()
@@ -122,17 +167,19 @@ export async function POST({ request }) {
       : null;
 
     // ---------- ১) পাবলিক প্রমো তালিকায় সেভ ----------
-    const { data: promoRow, error: promoError } = await supabaseAdmin
-      .from('guest_promos')
-      .insert({
-        title: GUEST_PROMO_TITLE,
-        body: message,
-        action_url: actionUrl,
-        link_label: linkLabel,
-        image_url: imageUrl,
-      })
-      .select('id')
-      .single();
+    // campaignId থাকলে সেটাই প্রমোর id, তাই আবার চেষ্টায় তালিকায় দুইবার বসে না
+    const promo = {
+      title: GUEST_PROMO_TITLE,
+      body: message,
+      action_url: actionUrl,
+      link_label: linkLabel,
+      image_url: imageUrl,
+    };
+    const promoTable = supabaseAdmin.from('guest_promos');
+    const { data: promoRow, error: promoError } = await (campaignId
+      ? promoTable.upsert({ id: campaignId, ...promo }, { onConflict: 'id' })
+      : promoTable.insert(promo)
+    ).select('id').single();
 
     if (promoError || !promoRow) {
       await reportServerError(reportDb, {
@@ -143,11 +190,12 @@ export async function POST({ request }) {
         code: promoError?.code,
         status: 500,
       });
+      await settleLog({ guest_status: 'pending' });
       return json({ error: 'প্রমো সেভ ব্যর্থ' }, 500);
     }
 
     await logAdminAction(supabaseAdmin, {
-      actorId: userData.user.id, action: 'create', entity: 'guest_promos', entityId: promoRow.id,
+      actorId, action: 'create', entity: 'guest_promos', entityId: promoRow.id,
       label: message.slice(0, 120), details: { action_url: actionUrl },
     });
 
@@ -168,6 +216,7 @@ export async function POST({ request }) {
         message: 'FIREBASE_* env ভেরিয়েবল পাওয়া যায়নি',
         status: 200,
       });
+      await settleLog({ guest_status: 'failed', status: 'sent', finished_at: doneAt(), last_error: 'Firebase কনফিগ নেই' });
       return json({ success: true, promo_id: promoRow.id, devices: targets.length, sent: 0, note: 'Firebase কনফিগার করা নেই — শুধু তালিকায় সেভ হয়েছে' });
     }
 
@@ -175,7 +224,6 @@ export async function POST({ request }) {
     const messaging = getMessaging(firebaseApp);
     const shortBody = message.length > 300 ? message.slice(0, 297) + '...' : message;
 
-    let sent = 0;
     let failed = 0;
     const uninstalledTokens: string[] = []; // আনইনস্টল: uninstalled_at বসবে
     const otherFailCodes = new Set<string>(); // আনইনস্টল/অবৈধ ছাড়া বাকি FCM এরর কোড (শুধু কোড)
@@ -224,6 +272,9 @@ export async function POST({ request }) {
         }
       });
     }
+
+    await settleLog({ guest_status: 'sent', guest_device_count: sent, status: 'sent', finished_at: doneAt() });
+    campaignId = null; // ফল বসে গেছে; নিচের ক্লিনআপে এরর হলেও এটা আর বদলাবে না
 
     // ---------- ৪) আনইনস্টল হওয়া টোকেনে সময় বসানো, অবৈধ টোকেন ডিলিট ----------
     const nowIso = new Date().toISOString();
@@ -277,6 +328,10 @@ export async function POST({ request }) {
     });
   } catch (err) {
     console.error('guest-broadcast এরর:', String(err));
+    // কিছুই না গেলে আবার চেষ্টা হবে; কিছু ডিভাইসে গিয়ে থাকলে আবার পাঠালে তারা দুইবার পেত, তাই এখানেই শেষ
+    await settleLog(sent === 0
+      ? { guest_status: 'pending' }
+      : { guest_status: 'sent', guest_device_count: sent, status: 'sent', finished_at: doneAt(), last_error: String(err).slice(0, 300) });
     await reportServerError(reportDb, {
       route: ROUTE,
       action: 'push_guest_broadcast_unexpected',

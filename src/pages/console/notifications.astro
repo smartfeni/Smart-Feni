@@ -1,7 +1,9 @@
 ---
 // ============================================================
 // /console/notifications — নোটিফিকেশন পাঠান (নতুন অ্যাপ, ধাপ ১১)
-// পুরনো /admin/notifications থেকে তৈরি; একই টেবিল/RPC/API, DB বদল নেই। কে খুলতে পারবে: পুরনো পেজের একই নিয়ম।
+// পুরনো /admin/notifications থেকে তৈরি। কে খুলতে পারবে: পুরনো পেজের একই নিয়ম।
+// পাঠানো হয় সার্ভার থেকে (RPC admin_send_notification + cron send-admin-notifications), ফোন শুধু একটা
+// অনুরোধ পাঠায়। ইতিহাসের রো আগে বসে, তাই মাঝপথে সংযোগ গেলেও সবাই পায় ও ট্র্যাকিং থাকে (SF, ১৭ ডিসে ২০২৬)।
 // ============================================================
 export const prerender = false;
 
@@ -460,6 +462,11 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       color: #1B7A3C;
     }
 
+    .send-feedback.info {
+      display: block;
+      color: #1B2A4A;
+    }
+
     .send-btn {
       display: flex;
       align-items: center;
@@ -694,6 +701,34 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
 
     .empty-state i {
       font-size: 2rem;
+    }
+
+    /* ===== পাঠানোর অবস্থা (সার্ভার পাঠাচ্ছে / থেমে গেছে) ===== */
+    .log-send {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: #FFF4EC;
+      color: #1B2A4A;
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
+
+    .log-send .log-stats-bar {
+      margin-top: 8px;
+      background: #FFE0D1;
+    }
+
+    .log-send-fill {
+      height: 100%;
+      border-radius: 7px;
+      background: #FF6B35;
+      transition: width 0.5s ease;
+    }
+
+    .log-send.failed {
+      background: #FDECEC;
+      color: #B42318;
     }
 
     /* ===== পড়ার স্ট্যাটাস (হিস্ট্রি কার্ডের ভেতরে) ===== */
@@ -984,7 +1019,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     }
 
     @media (prefers-reduced-motion: reduce) {
-      .log-stats-bar-fill { transition: none; }
+      .log-stats-bar-fill, .log-send-fill { transition: none; }
     }
   </style>
 
@@ -1036,10 +1071,6 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     // লিংক কানেক্টরের ক্যাটাগরি (হোমের টাইলের একই পথ)
     const CAT_HREF = { 'quick-delivery': '/market', 'kajer-hero': '/kajer-hero', clubs: '/clubs', 'online-shop': '/online-shop', 'local-ride': '/ride' };
     const SITE_CATEGORIES = SERVICE_CATS.filter((c) => !c.hidden).map((c) => ({ name: c.name, slug: c.slug, href: CAT_HREF[c.slug] || '/services/' + c.slug }));
-
-    // অ্যাডমিনের পাঠানো সব নোটিফিকেশনের priority — 'high' মানে পুশ সবসময় যাবে
-    // (FCM high, ৬ ঘণ্টা মেয়াদ)। 'low' দিলে পুশ যেত না, তাই ব্যবহার করা হচ্ছে না।
-    const ADMIN_PRIORITY = 'high';
 
     function escapeHtml(str) {
       const div = document.createElement('div');
@@ -1342,7 +1373,6 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       AUDIENCE_GROUPS.filter((g) => g.pro).forEach((g) => groupSel[g.key].forEach((_, id) => s.add(id)));
       return s;
     }
-    const PRO_LINK_RE = /^\/(pro|delivery-hero|ride-hero|offline-orders|my-shop|my-club|my-clinic)(?:[/?#]|$)/;
 
     function guestActive() {
       return currentCategory === 'promo' && audGuestInput.checked && Number(audCounts.guest_devices || 0) > 0;
@@ -1729,71 +1759,85 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     }
 
     // ============================================================
-    // সব ইউজারের id আনা — Supabase একবারে সর্বোচ্চ ১০০০ সারি দেয়,
-    // তাই পাতা করে (১০০০ করে) আনা হয় যাতে সত্যিই সবাই পায়
+    // পাঠানো — পুরো কাজ সার্ভারে (RPC admin_send_notification)
+    //
+    // ইতিহাসের রো ও প্রাপকের সারি একসাথে বসে, প্রথম ৩০০ জন সাথে সাথে পায়, বাকিটা cron শেষ করে।
+    // কাকে কোন লিংক যাবে (Pro ভাগ → Pro অ্যাপ), priority 'high' আর লগইন-ছাড়া ডিভাইস — সব সেখানেই।
+    //
+    // id ফোনেই তৈরি: উত্তর না এলে একই id দিয়ে আবার ডাকা নিরাপদ, মেসেজ দুইবার যায় না।
     // ============================================================
-    const PROFILE_PAGE_SIZE = 1000;
+    const RETRY_WAITS = [2000, 4000, 8000, 15000, 20000];
 
-    async function fetchAllProfileIds() {
-      const all = [];
-      for (let from = 0; ; from += PROFILE_PAGE_SIZE) {
-        const { data, error } = await supabase
-          .from('profiles')
-          .select('id')
-          .order('id', { ascending: true })
-          .range(from, from + PROFILE_PAGE_SIZE - 1);
-        if (error) throw error;
-        const rows = data || [];
-        all.push(...rows);
-        if (rows.length < PROFILE_PAGE_SIZE) break;
-      }
-      return all;
+    // উত্তর না পাওয়া পাঠানো: { id, sig, imageUrl }। একই মেসেজে আবার "পাঠান" চাপলে একই id যায়
+    let pendingSend = null;
+
+    // status 0 = ফোনের সংযোগ, 408/429/5xx = সাময়িক: মেসেজ গেছে কিনা বোঝা যায় না
+    const isUnsure = (status) => !status || status === 408 || status === 429 || status >= 500;
+
+    function unsureError(text) {
+      const e = new Error(text);
+      e.unsure = true;
+      return e;
     }
 
-    // ============================================================
-    // ব্যাচে insert করার হেল্পার (broadcast এর জন্য, ৫০০ জন করে)
-    // broadcastInserted — এ পর্যন্ত কতজনের কাছে সত্যিই গেছে (মাঝপথে
-    // ব্যর্থ হলে আংশিক লগ সেভ করার জন্য)
-    // ============================================================
-    const BATCH_SIZE = 500;
-    let broadcastInserted = 0;
+    function sendSignature(message) {
+      const single = currentTarget === 'single';
+      const f = selectedImageFile;
+      return JSON.stringify([
+        message, currentCategory, currentTarget,
+        single ? selectedUser?.id : (audAllInput.checked ? 'all' : [...selectedUserIds()].sort()),
+        !single && guestActive(),
+        selectedLink?.url || '',
+        f ? [f.name, f.size, f.lastModified] : '',
+      ]);
+    }
 
-    async function insertInBatches(rows) {
-      for (let i = 0; i < rows.length; i += BATCH_SIZE) {
-        const batch = rows.slice(i, i + BATCH_SIZE);
-        const { error } = await supabase.from('user_notifications').insert(batch);
-        if (error) throw error;
-        broadcastInserted += batch.length;
+    function sendPayload(message, id, imageUrl) {
+      const single = currentTarget === 'single';
+      const all = !single && audAllInput.checked;
+      return {
+        p_log_id: id,
+        p_message: message,
+        p_category: currentCategory,
+        p_target_type: single ? 'single' : 'broadcast',
+        p_target_label: single ? `${selectedUser.full_name || ''} (${selectedUser.phone || ''})` : audienceLabel(),
+        p_all_users: all,
+        p_user_ids: single ? [selectedUser.id] : (all ? null : [...selectedUserIds()]),
+        p_pro_user_ids: single || all ? null : [...selectedProIds()],
+        p_image_url: imageUrl,
+        p_link_label: selectedLink?.label || null,
+        p_action_url: selectedLink?.url || null,
+        p_guest_devices: !single && guestActive(),
+      };
+    }
+
+    async function callSend(payload) {
+      for (let i = 0; ; i += 1) {
+        const { data, error, status } = await supabase.rpc('admin_send_notification', payload);
+        if (!error) return data;
+        if (!isUnsure(status)) throw new Error(error.message);
+        if (i >= RETRY_WAITS.length) {
+          throw unsureError('সার্ভারের উত্তর পাওয়া যায়নি, তাই মেসেজটা গেছে কিনা নিশ্চিত না। নেট এলে আবার "পাঠান" চাপুন, একই মেসেজ দুইবার যাবে না।');
+        }
+        showFeedback('সংযোগ দুর্বল, আবার চেষ্টা করছি। পেজটা খোলা রাখুন।', 'info');
+        await new Promise((resolve) => { setTimeout(resolve, RETRY_WAITS[i]); });
       }
     }
 
-    // ============================================================
-    // পাঠানো
-    // campaignId: আগে থেকে তৈরি UUID — সব user_notifications রো-তে
-    // campaign_id হিসেবে এবং লগ রো-র id হিসেবে বসে, এভাবেই "কে পড়েছে"
-    // ট্র্যাকিং কাজ করে।
-    // ============================================================
-    // লগইন ছাড়া ডিভাইসে প্রমো — সার্ভার রুট অ্যাডমিন যাচাই করে FCM পাঠায়
-    async function sendGuestBroadcast({ message, imageUrl }) {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) throw new Error('লগইন সেশন পাওয়া যায়নি');
+    // আগের পাঠানোর উত্তর আসেনি, আর এখন লেখা বদলে আবার পাঠানো হচ্ছে: আগেরটা আসলে গেছে কিনা দেখে নেওয়া,
+    // নইলে একই মানুষ দুই রকম মেসেজ পায় (১৬ ডিসে ১৫০০ জন পেয়েছিল)। true = এগোনো যায়
+    async function checkPendingSend() {
+      const { data, error } = await supabase
+        .from('admin_notification_log')
+        .select('recipient_count')
+        .eq('id', pendingSend.id)
+        .maybeSingle();
+      if (error) throw unsureError('সংযোগ নেই, তাই আগের মেসেজটা গেছে কিনা দেখা যায়নি। একটু পরে আবার চাপুন।');
 
-      const res = await fetch('/api/push/guest-broadcast', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${session.access_token}`,
-        },
-        body: JSON.stringify({
-          message,
-          image_url: imageUrl,
-          link_label: selectedLink?.label || null,
-          action_url: selectedLink?.url || null,
-        }),
-      });
-      const out = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(out.error || 'লগইন-ছাড়া ডিভাইসে পাঠানো ব্যর্থ');
-      return out;
+      pendingSend = null;
+      if (!data) return true;
+      loadLog();
+      return window.confirm(`আগের মেসেজটা আসলে চলে গেছে (${data.recipient_count} জন)। নতুন লেখাটা আলাদা মেসেজ হিসেবে আবার পাঠাবেন?`);
     }
 
     sendBtn.addEventListener('click', async () => {
@@ -1807,157 +1851,43 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       sendBtn.textContent = 'পাঠানো হচ্ছে...';
       showFeedback('', '');
 
-      const { data: { user: adminUser } } = await supabase.auth.getUser();
-
-      const campaignId = crypto.randomUUID();
-      let isBroadcast = false;
-      let logWarning = '';
-      let sentSummary = '';
-      let guestWarning = '';
-      broadcastInserted = 0;
-
       try {
-        let imageUrl = null;
-        if (selectedImageFile) {
-          imageUrl = await uploadInboxImage(selectedImageFile);
-        }
+        const sig = sendSignature(message);
+        const goAhead = !pendingSend || pendingSend.sig === sig || await checkPendingSend();
 
-        if (currentTarget === 'single') {
-          if (!selectedUser) throw new Error('একজন ইউজার সিলেক্ট করুন');
-
-          const { error } = await supabase.from('user_notifications').insert({
-            user_id: selectedUser.id,
-            message,
-            category: currentCategory,
-            priority: ADMIN_PRIORITY,
-            image_url: imageUrl,
-            link_label: selectedLink?.label || null,
-            action_url: selectedLink?.url || null,
-            sender_type: 'admin',
-            sender_id: adminUser?.id || null,
-            campaign_id: campaignId,
-          });
-          if (error) throw error;
-
-          const { error: logError } = await supabase.from('admin_notification_log').insert({
-            id: campaignId,
-            message,
-            category: currentCategory,
-            image_url: imageUrl,
-            link_label: selectedLink?.label || null,
-            action_url: selectedLink?.url || null,
-            target_type: 'single',
-            target_label: `${selectedUser.full_name || ''} (${selectedUser.phone || ''})`,
-            recipient_count: 1,
-            sent_by: adminUser?.id,
-          });
-          if (logError) logWarning = logError.message;
-        } else {
-          isBroadcast = true;
-
-          // প্রাপক: "সব ইউজার" হলে সব প্রোফাইল, নইলে গ্রুপ থেকে বাছাই করা (ডুপ্লিকেট ছাড়া)
-          const userIds = audAllInput.checked
-            ? (await fetchAllProfileIds()).map((p) => p.id)
-            : [...selectedUserIds()];
-          const sendToGuests = guestActive();
-
-          if (userIds.length === 0 && !sendToGuests) throw new Error('কোনো প্রাপক বাছাই করা হয়নি');
-
-          if (userIds.length > 0) {
-            // Pro ভাগের ইউজার → Pro অ্যাপ (action_url /pro...), বাকিরা মেইন অ্যাপ
-            const proSet = audAllInput.checked ? new Set() : selectedProIds();
-            const linkIsPro = !!selectedLink && PRO_LINK_RE.test(selectedLink.url || '');
-            const rows = userIds.map((id) => {
-              const pro = proSet.has(id);
-              const useLink = selectedLink && (pro ? linkIsPro : !linkIsPro);
-              return {
-                user_id: id,
-                message,
-                category: currentCategory,
-                priority: ADMIN_PRIORITY,
-                image_url: imageUrl,
-                link_label: useLink ? selectedLink.label : null,
-                action_url: useLink ? selectedLink.url : (pro ? '/pro' : null),
-                sender_type: 'admin',
-                sender_id: adminUser?.id || null,
-                campaign_id: campaignId,
-              };
-            });
-            await insertInBatches(rows);
+        if (goAhead) {
+          if (!pendingSend) pendingSend = { id: crypto.randomUUID(), sig, imageUrl: null };
+          if (selectedImageFile && !pendingSend.imageUrl) {
+            pendingSend.imageUrl = await uploadInboxImage(selectedImageFile);
           }
 
-          // লগইন ছাড়া ইনস্টলড অ্যাপ (শুধু প্রমো)। লগইন করা ইউজারদের ইনসার্ট আগেই
-          // হয়ে গেছে, তাই এখানে ব্যর্থ হলে পুরো পাঠানো ব্যর্থ না — শুধু সতর্কতা
-          let guestDevices = 0;
-          if (sendToGuests) {
-            try {
-              const out = await sendGuestBroadcast({ message, imageUrl });
-              guestDevices = Number(out.sent || 0);
-            } catch (guestErr) {
-              if (userIds.length === 0) throw guestErr;
-              guestWarning = guestErr.message;
-            }
-          }
+          const out = await callSend(sendPayload(message, pendingSend.id, pendingSend.imageUrl));
+          pendingSend = null;
 
-          sentSummary = `${userIds.length} জন`;
-          if (sendToGuests) sentSummary += ` + ${guestDevices}টি লগইন-ছাড়া ডিভাইস`;
+          const who = [
+            Number(out.recipient_count) > 0 ? `${out.recipient_count} জন` : '',
+            out.guest_status ? 'লগইন-ছাড়া ডিভাইস' : '',
+          ].filter(Boolean).join(' + ');
+          showFeedback(out.status === 'sending'
+            ? `পাঠানো শুরু হয়েছে ✓ (${who})। বাকিটা সার্ভার পাঠাচ্ছে, এখন অ্যাপ বন্ধ করলেও সবাই পাবে।`
+            : `সফলভাবে পাঠানো হয়েছে ✓ (${who})`, 'success');
 
-          const { error: logError } = await supabase.from('admin_notification_log').insert({
-            id: campaignId,
-            message,
-            category: currentCategory,
-            image_url: imageUrl,
-            link_label: selectedLink?.label || null,
-            action_url: selectedLink?.url || null,
-            target_type: 'broadcast',
-            target_label: audienceLabel(),
-            recipient_count: userIds.length,
-            guest_device_count: guestDevices,
-            sent_by: adminUser?.id,
-          });
-          if (logError) logWarning = logError.message;
-        }
-
-        if (logWarning) {
-          showFeedback('পাঠানো হয়েছে, কিন্তু হিস্ট্রি লগ সেভ হয়নি: ' + logWarning, 'error');
-        } else if (guestWarning) {
-          showFeedback(`লগইন করা ইউজারদের পাঠানো হয়েছে (${sentSummary}), কিন্তু লগইন-ছাড়া ডিভাইসে ব্যর্থ: ${guestWarning}`, 'error');
+          messageInput.value = '';
+          selectedUser = null;
+          userSearchResult.innerHTML = '';
+          userSearchInput.value = '';
+          resetImageState();
+          selectedLink = null;
+          showSelectedLink();
+          linkSearchResult.innerHTML = '';
+          linkSearchInput.value = '';
+          loadLog();
         } else {
-          showFeedback(sentSummary ? `সফলভাবে পাঠানো হয়েছে ✓ (${sentSummary})` : 'সফলভাবে পাঠানো হয়েছে ✓', 'success');
+          showFeedback('নতুনটা পাঠানো হয়নি। আগের মেসেজটা নিচের তালিকায় আছে।', 'info');
         }
-        messageInput.value = '';
-        selectedUser = null;
-        userSearchResult.innerHTML = '';
-        userSearchInput.value = '';
-        resetImageState();
-        selectedLink = null;
-        showSelectedLink();
-        linkSearchResult.innerHTML = '';
-        linkSearchInput.value = '';
-        loadLog();
       } catch (err) {
-        let failMsg = 'পাঠানো ব্যর্থ: ' + err.message;
-
-        // ব্রডকাস্ট মাঝপথে থেমে গেলে — যতজনের কাছে গেছে ততজনের আংশিক
-        // লগ সেভ করি, যেন তাদের পড়া ট্র্যাক করা যায়
-        if (isBroadcast && broadcastInserted > 0) {
-          const { error: partialLogError } = await supabase.from('admin_notification_log').insert({
-            id: campaignId,
-            message,
-            category: currentCategory,
-            image_url: null,
-            link_label: selectedLink?.label || null,
-            action_url: selectedLink?.url || null,
-            target_type: 'broadcast',
-            target_label: 'সবাইকে (আংশিক — মাঝপথে ব্যর্থ)',
-            recipient_count: broadcastInserted,
-            sent_by: adminUser?.id,
-          });
-          failMsg += ` — ${broadcastInserted} জনের কাছে গেছে`;
-          if (!partialLogError) loadLog();
-        }
-
-        showFeedback(failMsg, 'error');
+        if (!err.unsure) pendingSend = null; // নিশ্চিতভাবে যায়নি
+        showFeedback(err.unsure ? err.message : 'পাঠানো ব্যর্থ: ' + err.message, 'error');
       }
 
       sendBtn.disabled = false;
@@ -2018,6 +1948,52 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       renderStats(container, log, Array.isArray(data) ? data[0] : data, null);
     }
 
+    // সার্ভার কতদূর পাঠাল (status/sent_count সার্ভার বসায়)
+    function sendStateHtml(log) {
+      const total = Number(log.recipient_count || 0);
+      const sent = Number(log.sent_count ?? total);
+      if (log.status === 'failed') {
+        return `<div class="log-send failed">মাঝপথে থেমে গেছে: ${sent} / ${total} জনের কাছে গেছে</div>`;
+      }
+      if (log.status === 'sending') {
+        const text = sent < total ? `পাঠানো হচ্ছে: ${sent} / ${total} জন` : 'লগইন-ছাড়া ডিভাইসে পাঠানো হচ্ছে';
+        const pct = total ? Math.round((sent / total) * 100) : 100;
+        return `
+          <div class="log-send">
+            ${text}
+            <div class="log-stats-bar"><div class="log-send-fill" style="width:${pct}%;"></div></div>
+          </div>
+        `;
+      }
+      return log.guest_status === 'failed'
+        ? '<div class="log-send failed">লগইন-ছাড়া ডিভাইসে যায়নি</div>'
+        : '';
+    }
+
+    // পাঠানো চলতে থাকলে ৫ সেকেন্ড পরপর অগ্রগতি দেখা, শেষ হলে তালিকা নতুন করে আনা
+    let sendWatchTimer = null;
+    function watchSending(ids) {
+      clearTimeout(sendWatchTimer);
+      if (ids.length === 0) return;
+      sendWatchTimer = setTimeout(async () => {
+        if (document.visibilityState === 'visible') {
+          const { data } = await supabase
+            .from('admin_notification_log')
+            .select('id, status, sent_count, recipient_count, guest_status')
+            .in('id', ids);
+          if (data && (data.length < ids.length || data.some((l) => l.status !== 'sending'))) {
+            loadLog();
+            return;
+          }
+          (data || []).forEach((l) => {
+            const slot = logContainer.querySelector(`[data-send-state="${l.id}"]`);
+            if (slot) slot.innerHTML = sendStateHtml(l);
+          });
+        }
+        watchSending(ids);
+      }, 5000);
+    }
+
     async function loadLog() {
       const { data, error } = await supabase
         .from('admin_notification_log')
@@ -2025,7 +2001,17 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
         .order('created_at', { ascending: false })
         .limit(30);
 
-      if (error || !data || data.length === 0) {
+      // আনা না গেলে "কিছু পাঠানো হয়নি" দেখানো ভুল; আগের তালিকা থাকলে সেটাই থাকে
+      if (error) {
+        if (!logContainer.querySelector('.log-item')) {
+          logContainer.innerHTML = '<p class="log-stats-muted">তালিকা আনা যায়নি। নেট দেখে পেজটা আবার খুলুন।</p>';
+        }
+        return;
+      }
+
+      watchSending((data || []).filter((l) => l.status === 'sending').map((l) => l.id));
+
+      if (!data || data.length === 0) {
         logContainer.innerHTML = '';
         logEmptyState.style.display = 'flex';
         return;
@@ -2053,6 +2039,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
           <div class="log-item-msg">${escapeHtml(log.message)}</div>
           ${log.link_label ? `<div class="log-item-link-tag"><i class="fas fa-link"></i> ${escapeHtml(log.link_label)}</div>` : ''}
           <div class="log-item-meta">${formatDate(log.created_at)}</div>
+          <div data-send-state="${log.id}">${sendStateHtml(log)}</div>
           <div class="log-stats"><div class="log-stats-muted">পড়ার তথ্য লোড হচ্ছে...</div></div>
         `;
         logContainer.appendChild(item);
