@@ -67,6 +67,8 @@ const CSS = `
 [data-sf-sat] .fo-un{color:#fff;text-shadow:0 0 3px #000,0 0 3px #000}
 .fo-un.on{transform:translate(-50%,45%);color:#fff;background:var(--c);padding:3px 9px;border-radius:999px;text-shadow:none;box-shadow:0 2px 8px rgba(0,0,0,.22)}
 .fo-z1 .fo-un{opacity:0}
+.fo-z0 .fo-up{font-size:11px;padding:3px 8px 3px 5px;gap:4px}
+.fo-z0 .fo-up i{width:7px;height:7px;box-shadow:none}
 .fo-z3 .fo-up{opacity:0;pointer-events:none}
 .fo-z3 .fo-un{font-size:12px}
 `;
@@ -206,6 +208,7 @@ export async function addFeniOverlay(L, map, opts = {}) {
   const zoomClass = () => {
     const z = map.getZoom();
     el.classList.toggle('fo-z1', z < o.unionLabelZoom);
+    el.classList.toggle('fo-z0', z < 10.4); // পুরো জেলা ছোট দেখালে উপজেলার পিল ছোট (গাদাগাদি না হয়)
     el.classList.toggle('fo-z3', z >= o.upazilaHideZoom);
   };
   map.on('zoomend', zoomClass);

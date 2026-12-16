@@ -28,9 +28,14 @@ export async function lockMapToFeni(map) {
 }
 
 // ফেনীর পুরো ম্যাপ (উপজেলা বাছাইয়ের ম্যাপের মতো ফুল ভিউ)
+// SF (১৭ ডিসে): জুম পুরো সংখ্যায় রাউন্ড হলে (zoomSnap ১) ফেনী অনেক ছোট দেখাত — তাই ভগ্নাংশ জুম (০.২৫),
+// আর সীমার বাড়তি ফাঁকা নেই; জায়গা যতটা আছে ফেনী ততটা বড়।
 export function fitFullFeni(map, geo, opts = {}) {
   if (!map || !geo) return;
-  map.fitBounds(getFeniBounds(geo, 0.02), Object.assign({ animate: true }, opts));
+  if (!map.options.zoomSnap || map.options.zoomSnap > 0.25) map.options.zoomSnap = 0.25;
+  const pad = Object.assign({ padding: [10, 10] }, opts);
+  if (pad.paddingTopLeft || pad.paddingBottomRight) delete pad.padding;
+  map.fitBounds(getFeniBounds(geo, 0), Object.assign({ animate: true }, pad));
 }
 
 // geo না থাকলে যাচাই করা যায় না, তখন true
