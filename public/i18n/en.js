@@ -4993,4 +4993,7 @@ window.SF_I18N_EN = {
 "ইউনিয়ন হাতে বাছুন ▾": "Choose union manually ▾",
 "ইউনিয়ন বাছাই বন্ধ ▴": "Hide union picker ▴",
 "✏️ জায়গার নাম লিখুন (ঐচ্ছিক)": "✏️ Add place name (optional)",
+"সাময়িক বন্ধ": "Temporarily closed",
+"সাময়িক বন্ধ আছে": "Temporarily closed",
+"কুইক ডেলিভারি এখন সাময়িক বন্ধ আছে, শীঘ্রই আবার চালু হবে": "Quick Delivery is temporarily closed and will be back soon",
 };
