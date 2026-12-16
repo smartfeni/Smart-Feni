@@ -40,15 +40,15 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
           <!-- অডিয়েন্স: সব ইউজার / গ্রুপ ভিত্তিক বাছাই / লগইন ছাড়া ডিভাইস -->
           <div id="broadcastTargetPanel" class="target-panel" style="display:none;">
             <label class="aud-all-row">
-              <input type="checkbox" id="audAll" checked />
+              <input type="checkbox" id="audAll" />
               <span><strong>সব ইউজার</strong> <small id="audAllCount"></small></span>
             </label>
-            <p class="broadcast-note" id="audAllNote">
+            <p class="broadcast-note" id="audAllNote" style="display:none;">
               <i class="fas fa-triangle-exclamation"></i>
               এই মেসেজ <strong>সব রেজিস্টার্ড ইউজারের</strong> কাছে যাবে এবং পুশ নোটিফিকেশনও যাবে। নির্দিষ্ট গ্রুপে পাঠাতে উপরের টিক তুলে দিন। সতর্কতার সাথে ব্যবহার করুন।
             </p>
 
-            <div id="audGroupsWrap" style="display:none;">
+            <div id="audGroupsWrap">
               <label class="field-label">উপজেলা ফিল্টার (তালিকা ছোট করতে ও "সবাইকে সিলেক্ট"-এর জন্য)</label>
               <div id="audUpazilaChips" class="aud-chips"></div>
               <div id="audGroups"></div>
@@ -56,7 +56,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
 
             <div class="aud-guest-box">
               <label class="aud-all-row" style="margin:0;">
-                <input type="checkbox" id="audGuest" checked />
+                <input type="checkbox" id="audGuest" />
                 <span><strong>লগইন ছাড়া ইনস্টলড অ্যাপ</strong> <small id="audGuestCount"></small></span>
               </label>
               <p class="aud-guest-hint" id="audGuestHint"></p>
@@ -98,7 +98,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
                ক্লিকযোগ্য বাটন হয়ে যাবে, সরাসরি সেই পেজে নিয়ে যাবে -->
           <label class="field-label" style="margin-top: 14px;">লিংক করা আইটেম (ঐচ্ছিক)</label>
           <div class="search-row">
-            <input type="text" id="linkSearchInput" placeholder="শপ/ক্লাব/লিস্টিং এর নাম লিখুন..." />
+            <input type="text" id="linkSearchInput" placeholder="ক্যাটাগরি, CTA, শপ, ক্লাব বা লিস্টিংয়ের নাম..." />
             <button id="linkSearchBtn" type="button">খুঁজুন</button>
           </div>
           <div id="linkSearchResult" class="link-search-result"></div>
@@ -633,6 +633,9 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       background: #FFF0EA;
       color: #FF6B35;
     }
+    .link-result-type.category { background: #EEF4FF; color: #1D4ED8; }
+    .link-result-type.cta { background: #ECFDF5; color: #047857; }
+    .link-result-type.pro { background: #1B2A4A; color: #fff; }
 
     .selected-link-chip {
       display: none;
@@ -1029,6 +1032,10 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     import { onConsoleReady, canOpenAdminPath } from '../../lib/consoleApp.js';
     import { supabase } from '../../lib/supabase.js';
     import { compressImage } from '../../lib/imageCompress.js';
+    import { categories as SERVICE_CATS } from '../../data/services.js';
+    // লিংক কানেক্টরের ক্যাটাগরি (হোমের টাইলের একই পথ)
+    const CAT_HREF = { 'quick-delivery': '/market', 'kajer-hero': '/kajer-hero', clubs: '/clubs', 'online-shop': '/online-shop', 'local-ride': '/ride' };
+    const SITE_CATEGORIES = SERVICE_CATS.filter((c) => !c.hidden).map((c) => ({ name: c.name, slug: c.slug, href: CAT_HREF[c.slug] || '/services/' + c.slug }));
 
     // অ্যাডমিনের পাঠানো সব নোটিফিকেশনের priority — 'high' মানে পুশ সবসময় যাবে
     // (FCM high, ৬ ঘণ্টা মেয়াদ)। 'low' দিলে পুশ যেত না, তাই ব্যবহার করা হচ্ছে না।
@@ -1151,7 +1158,44 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
 
     let selectedLink = null; // { label, url }
 
-    const linkTypeLabels = { shop: 'শপ', club: 'ক্লাব', listing: 'লিস্টিং' };
+    const linkTypeLabels = { shop: 'শপ', club: 'ক্লাব', listing: 'লিস্টিং', category: 'ক্যাটাগরি', cta: 'CTA', pro: 'Pro CTA' };
+
+    // CTA ও Pro CTA (নাম/বাড়তি শব্দ দিয়ে খোঁজা যায়)। Pro CTA শুধু Pro ভাগের ইউজারের লিংকে বসে।
+    const CTA_LINKS = [
+      { label: 'কুইক ডেলিভারি', url: '/market', keys: 'অর্ডার খাবার ডেলিভারি মার্কেট quick' },
+      { label: 'যা খুশি অর্ডার', url: '/market/anything', keys: 'anything অর্ডার' },
+      { label: 'লোকাল রাইড', url: '/ride', keys: 'সিএনজি অটো রাইড ride' },
+      { label: 'ম্যাজিক ম্যাপ', url: '/magic-map', keys: 'ম্যাপ কাছে magic map' },
+      { label: 'কাজের হিরো', url: '/kajer-hero', keys: 'মিস্ত্রি কারিগর kajer hero' },
+      { label: 'কাজের রিকোয়েস্ট দিন', url: '/kajer-hero/request', keys: 'মিস্ত্রি লাগবে রিকোয়েস্ট' },
+      { label: 'আমার কাজের বুকিং', url: '/kajer-hero/bookings', keys: 'বুকিং' },
+      { label: 'ব্লাড ডোনার', url: '/services/blood', keys: 'রক্ত ব্লাড blood' },
+      { label: 'ডাক্তার ডিরেক্টরি', url: '/services/doctor-directory', keys: 'ডাক্তার সিরিয়াল doctor' },
+      { label: 'ক্লাব', url: '/clubs', keys: 'সংগঠন club' },
+      { label: 'রেফার করে পয়েন্ট', url: '/refer', keys: 'রেফার পয়েন্ট refer' },
+      { label: 'আজকের স্ক্রেচ কার্ড', url: '/?scratch=1', keys: 'স্ক্রেচ পুরস্কার scratch' },
+      { label: 'রিপোর্ট ও সাপোর্ট', url: '/support', keys: 'সাপোর্ট সমস্যা চ্যাট support' },
+      { label: 'আমার অর্ডার', url: '/my-orders', keys: 'অর্ডার' },
+      { label: 'Pro অ্যাপ ডাউনলোড', url: '/pro-app', keys: 'pro অ্যাপ' },
+      { label: 'লোকাল ড্রাইভার হোন', url: '/become-a-local-driver', keys: 'ড্রাইভার আবেদন' },
+      { label: 'কাজের হিরো হোন', url: '/kajer-hero/apply', keys: 'হিরো আবেদন' },
+      { label: 'Pro হোম', url: '/pro', keys: 'pro হোম', pro: true },
+      { label: 'Pro: কাজের হিরো বুকিং', url: '/pro/kajer-hero', keys: 'pro হিরো বুকিং', pro: true },
+      { label: 'Pro: কাজের হিরো লোকেশন সেট', url: '/pro/kajer-hero?open=location', keys: 'pro লোকেশন পিন ম্যাজিক', pro: true },
+      { label: 'Pro: লোকাল ড্রাইভার রিকোয়েস্ট', url: '/pro/local-ride', keys: 'pro ড্রাইভার সিএনজি', pro: true },
+      { label: 'Pro: ডেলিভারি হিরো', url: '/pro/hero/delivery', keys: 'pro রাইডার ডেলিভারি', pro: true },
+      { label: 'Pro: রাইডারের হিসাব', url: '/pro/hero/account', keys: 'pro হিসাব ওয়ালেট', pro: true },
+      { label: 'Pro: ক্লাব', url: '/pro/club', keys: 'pro ক্লাব', pro: true },
+      { label: 'Pro: দোকান', url: '/pro/shop', keys: 'pro শপ দোকান', pro: true },
+      { label: 'Pro: সাপোর্ট', url: '/pro/support', keys: 'pro সাপোর্ট', pro: true },
+    ];
+    function localLinkMatches(q) {
+      const s = q.toLowerCase();
+      const hit = (txt) => String(txt || '').toLowerCase().includes(s);
+      const ctas = CTA_LINKS.filter((c) => hit(c.label) || hit(c.keys)).map((c) => ({ type: c.pro ? 'pro' : 'cta', label: c.label, url: c.url, image: '', sub: c.url }));
+      const cats = SITE_CATEGORIES.filter((c) => hit(c.name) || hit(c.slug)).slice(0, 6).map((c) => ({ type: 'category', label: c.name, url: c.href, image: '', sub: c.href }));
+      return [...ctas, ...cats];
+    }
 
     function showSelectedLink() {
       if (!selectedLink) {
@@ -1175,6 +1219,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       ]);
 
       const results = [
+        ...localLinkMatches(q),
         ...(shops || []).map((s) => ({
           type: 'shop',
           label: s.name,
@@ -1245,12 +1290,14 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     // ডাইনামিক এলিমেন্টে কাজ করে না, তাই এখানে সব inline style।
     // ============================================================
     const AUDIENCE_GROUPS = [
-      { key: 'delivery_hero', label: 'ডেলিভারি হিরো', icon: 'fa-motorcycle' },
-      { key: 'local_driver', label: 'লোকাল ড্রাইভার', icon: 'fa-van-shuttle' },
-      { key: 'shop_owner', label: 'শপ ওনার', icon: 'fa-store' },
-      { key: 'shop_moderator', label: 'শপ মডারেটর', icon: 'fa-user-shield' },
-      { key: 'club_owner', label: 'ক্লাব ওনার', icon: 'fa-people-group' },
-      { key: 'club_moderator', label: 'ক্লাব মডারেটর', icon: 'fa-user-gear' },
+      // pro: true = Pro রোল — এখান থেকে টিক দেওয়া ইউজারের নোটিফিকেশন শুধু Smart Feni Pro অ্যাপে যায়
+      // (action_url /pro... → Pro ইনবক্স ও Pro push; মেইনের বেলে আসে না)। SF, ১৬ ডিসে ২০২৬
+      { key: 'delivery_hero', label: 'ডেলিভারি হিরো', icon: 'fa-motorcycle', pro: true },
+      { key: 'local_driver', label: 'লোকাল ড্রাইভার', icon: 'fa-van-shuttle', pro: true },
+      { key: 'shop_owner', label: 'শপ ওনার', icon: 'fa-store', pro: true },
+      { key: 'shop_moderator', label: 'শপ মডারেটর', icon: 'fa-user-shield', pro: true },
+      { key: 'club_owner', label: 'ক্লাব ওনার', icon: 'fa-people-group', pro: true },
+      { key: 'club_moderator', label: 'ক্লাব মডারেটর', icon: 'fa-user-gear', pro: true },
       { key: 'blood_donor', label: 'ব্লাড ডোনার', icon: 'fa-droplet' },
       { key: 'staff', label: 'অ্যাডমিন / মডারেটর', icon: 'fa-user-tie' },
     ];
@@ -1288,6 +1335,14 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       AUDIENCE_GROUPS.forEach((g) => groupSel[g.key].forEach((_, id) => s.add(id)));
       return s;
     }
+
+    // Pro ভাগ থেকে বাছাই করা ইউজার (একই ইউজার দুই ভাগে থাকলে Pro ধরা হয়)
+    function selectedProIds() {
+      const s = new Set();
+      AUDIENCE_GROUPS.filter((g) => g.pro).forEach((g) => groupSel[g.key].forEach((_, id) => s.add(id)));
+      return s;
+    }
+    const PRO_LINK_RE = /^\/(pro|delivery-hero|ride-hero|offline-orders|my-shop|my-club|my-clinic)(?:[/?#]|$)/;
 
     function guestActive() {
       return currentCategory === 'promo' && audGuestInput.checked && Number(audCounts.guest_devices || 0) > 0;
@@ -1533,7 +1588,14 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       return card;
     }
 
-    AUDIENCE_GROUPS.forEach((g) => audGroupsEl.appendChild(buildGroupCard(g)));
+    // দুই ভাগ: মেইন অ্যাপ | Pro রোল (শুধু Pro অ্যাপে যায়)
+    [['মেইন অ্যাপ', false, 'এরা মেইন অ্যাপে পাবে'], ['Pro রোল', true, 'এখান থেকে টিক দিলে শুধু Smart Feni Pro অ্যাপে যাবে (মেইন অ্যাপে নয়)']].forEach(([title, isPro, hint]) => {
+      const hd = mk('div', 'margin:16px 2px 0;display:flex;flex-direction:column;gap:2px;');
+      hd.appendChild(mk('b', `font-size:0.92rem;color:${isPro ? '#FF6B35' : '#1B2A4A'};`, (isPro ? '💼 ' : '📱 ') + title));
+      hd.appendChild(mk('small', 'font-size:0.76rem;color:#64748B;font-weight:600;', hint));
+      audGroupsEl.appendChild(hd);
+      AUDIENCE_GROUPS.filter((g) => !!g.pro === isPro).forEach((g) => audGroupsEl.appendChild(buildGroupCard(g)));
+    });
     renderChips();
 
     async function loadAudienceCounts() {
@@ -1802,18 +1864,25 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
           if (userIds.length === 0 && !sendToGuests) throw new Error('কোনো প্রাপক বাছাই করা হয়নি');
 
           if (userIds.length > 0) {
-            const rows = userIds.map((id) => ({
-              user_id: id,
-              message,
-              category: currentCategory,
-              priority: ADMIN_PRIORITY,
-              image_url: imageUrl,
-              link_label: selectedLink?.label || null,
-              action_url: selectedLink?.url || null,
-              sender_type: 'admin',
-              sender_id: adminUser?.id || null,
-              campaign_id: campaignId,
-            }));
+            // Pro ভাগের ইউজার → Pro অ্যাপ (action_url /pro...), বাকিরা মেইন অ্যাপ
+            const proSet = audAllInput.checked ? new Set() : selectedProIds();
+            const linkIsPro = !!selectedLink && PRO_LINK_RE.test(selectedLink.url || '');
+            const rows = userIds.map((id) => {
+              const pro = proSet.has(id);
+              const useLink = selectedLink && (pro ? linkIsPro : !linkIsPro);
+              return {
+                user_id: id,
+                message,
+                category: currentCategory,
+                priority: ADMIN_PRIORITY,
+                image_url: imageUrl,
+                link_label: useLink ? selectedLink.label : null,
+                action_url: useLink ? selectedLink.url : (pro ? '/pro' : null),
+                sender_type: 'admin',
+                sender_id: adminUser?.id || null,
+                campaign_id: campaignId,
+              };
+            });
             await insertInBatches(rows);
           }
 
