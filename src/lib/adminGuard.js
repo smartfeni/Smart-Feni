@@ -57,6 +57,7 @@ const AREA_BY_SEGMENT = {
   'market-cats': 'delivery_shops',
   'tutorials': 'tutorials',
   'health': 'health',
+  'support': 'support', // /console/support (রিপোর্ট ও সাপোর্ট চ্যাট, ডিসে ২০২৬)
 };
 
 // '/admin/doctors?x=1' বা '/admin/doctors/abc' → 'doctors'; অজানা পেজ → null

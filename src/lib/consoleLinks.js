@@ -29,6 +29,7 @@ const SIMPLE = {
   referrals: 'referrals',
   errors: 'errors',
   health: 'health',
+  support: 'support',
   devices: 'devices',
   clubs: 'clubs',
   clinics: 'clinics',

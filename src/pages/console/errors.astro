@@ -343,6 +343,8 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       } else {
         add('<i class="fas fa-check"></i> সমাধান হয়েছে', 'green', (b) => setStatus(r, 'resolved', b));
       }
+      // রিপোর্ট ও সাপোর্ট (ডিসে ২০২৬): প্রভাবিত ইউজারের সাথে চ্যাট শুরু
+      if (canChat && users > 0) add('<i class="fas fa-headset"></i> ইউজারের সাথে চ্যাট', 'orange', () => openChatSheet(r));
       add('<i class="fas fa-copy"></i> কপি করুন', 'gray', async () => {
         const ok = await copyText(buildCopyText(r));
         toast(ok ? 'কপি হয়েছে ✓ — Claude-কে পেস্ট করুন' : 'কপি করা যায়নি', ok ? 'success' : 'error');
@@ -353,6 +355,40 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
 
     // অনুমতি: দেখা = errors.view, সমাধান চিহ্নিত = errors.manage
     let canManage = false;
+    let canChat = false;
+
+    // ===== ইউজারের সাথে চ্যাট (support_admin_start → /console/support?open=) =====
+    async function openChatSheet(r) {
+      const ids = (r.user_ids || []).slice(0, 50);
+      const { data: ps } = await supabase.from('profiles').select('id, full_name, phone').in('id', ids);
+      const bg = document.createElement('div');
+      bg.style.cssText = 'position:fixed;inset:0;z-index:1300;background:rgba(27,42,74,.45);display:flex;align-items:flex-end;justify-content:center;';
+      const sh = document.createElement('div');
+      sh.style.cssText = 'background:#fff;width:100%;max-width:560px;border-radius:22px 22px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px;font-family:inherit;color:#1B2A4A;';
+      const h = document.createElement('b'); h.textContent = 'ইউজারের সাথে চ্যাট'; h.style.fontSize = '17px';
+      const sel = document.createElement('select'); sel.className = 'er-input';
+      (ps || []).forEach((p) => { const o = document.createElement('option'); o.value = p.id; o.textContent = (p.full_name || 'নাম নেই') + (p.phone ? ' · ' + p.phone : ''); sel.appendChild(o); });
+      const ta = document.createElement('textarea'); ta.className = 'er-input'; ta.rows = 4; ta.maxLength = 2000;
+      ta.style.cssText = 'min-height:100px;padding:10px 12px;resize:vertical;';
+      ta.value = 'আপনি অ্যাপে "' + String(r.title || 'একটা সমস্যা').slice(0, 80) + '" সমস্যায় পড়েছিলেন। আমরা দেখছি/ঠিক করেছি। এখনো সমস্যা হলে এখানে জানান।';
+      const row = document.createElement('div'); row.style.cssText = 'display:grid;grid-template-columns:1fr 2fr;gap:8px;';
+      const cx = document.createElement('button'); cx.type = 'button'; cx.className = 'er-btn gray'; cx.textContent = 'বাতিল';
+      const go = document.createElement('button'); go.type = 'button'; go.className = 'er-btn orange'; go.textContent = 'পাঠান ও চ্যাট খুলুন';
+      row.append(cx, go);
+      sh.append(h, sel, ta, row); bg.appendChild(sh); document.body.appendChild(bg);
+      const close = () => bg.remove();
+      cx.addEventListener('click', close);
+      bg.addEventListener('click', (e) => { if (e.target === bg) close(); });
+      if (!ps || !ps.length) { sel.disabled = true; go.disabled = true; toast('ইউজার পাওয়া যায়নি', 'error'); return; }
+      go.addEventListener('click', async () => {
+        if (ta.value.trim().length < 3) { toast('মেসেজ লিখুন', 'error'); return; }
+        go.disabled = true;
+        const { data, error } = await supabase.rpc('support_admin_start', { p_user_id: sel.value, p_body: ta.value.trim(), p_error_log_id: r.id });
+        go.disabled = false;
+        if (error) { toast('চ্যাট শুরু করা যায়নি', 'error'); return; }
+        location.href = '/console/support?open=' + encodeURIComponent(data);
+      });
+    }
 
     async function setStatus(r, status, btn) {
       btn.disabled = true;
@@ -396,6 +432,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       const acc = ctx.access;
       if (!ctx.isSuper && !(acc && acc.isStaff && acc.can('errors.view'))) { document.getElementById('cxDeny').hidden = false; return; }
       canManage = !!ctx.isSuper || acc.can('errors.manage');
+      canChat = !!ctx.isSuper || acc.can('support.manage');
       document.getElementById('adminGuardedContent').hidden = false;
 
       try {

@@ -169,6 +169,7 @@ export const MENU = [
     items: [
       { name: 'অ্যানালিটিক্স', desc: 'উপজেলা ও ক্যাটাগরি অনুযায়ী ব্যবহার', href: '/console/analytics', perm: '/admin/analytics', keys: 'রিপোর্ট' },
       { name: 'ইউজার হেলথ', desc: 'অ্যাপ ধীর বা আটকে যাওয়ার হিসাব', href: '/console/health', perm: '/admin/health', noLegacy: true, keys: 'স্পিড' },
+      { name: 'রিপোর্ট ও সাপোর্ট', desc: 'ইউজারের রিপোর্ট ও প্রশ্নের চ্যাট, ছবি, বন্ধ করা', href: '/console/support', perm: '/admin/support', keys: 'চ্যাট অভিযোগ হেল্প সাহায্য' },
       { name: 'এরর লগ', desc: 'অ্যাপ ও সার্ভারের সমস্যা', href: '/console/errors', perm: '/admin/errors', noLegacy: true, keys: 'বাগ ক্র্যাশ' },
       { name: 'ডিভাইস ও আনইনস্টল', desc: 'কতজন অ্যাপ রেখেছে বা মুছেছে', href: '/console/devices', perm: '/admin/devices', noLegacy: true, keys: 'অ্যাপ' },
       { name: 'বট চ্যাট', desc: 'স্ক্রিনশট-ইম্পোর্ট বট', href: '/console/bot-chats', perm: '/admin/bot-chats', keys: 'বট' },

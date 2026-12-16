@@ -117,6 +117,11 @@ export async function initConsole() {
     refreshOrdersBadge();
     setInterval(() => { if (document.visibilityState === 'visible') refreshOrdersBadge(); }, 60000);
   }
+  // রিপোর্ট ও সাপোর্ট ট্যাবের ব্যাজ: উত্তরের অপেক্ষায় থাকা খোলা চ্যাট
+  if (canOpenAdminPath('/admin/support', readyData)) {
+    refreshSupportBadge();
+    setInterval(() => { if (document.visibilityState === 'visible') refreshSupportBadge(); }, 60000);
+  }
   markNotifFromUrl().finally(refreshInboxBadge);
   focusFromUrl();
   setInterval(() => { if (document.visibilityState === 'visible') refreshInboxBadge(); }, 60000);
@@ -226,6 +231,18 @@ export async function refreshOrdersBadge() {
       (data.pending || 0) + (data.hold || 0),
       (data.published_open || 0) + (data.in_progress || 0) + (data.disputed || 0),
     );
+  } catch (_) { /* উপেক্ষা */ }
+}
+
+export async function refreshSupportBadge() {
+  try {
+    const { count } = await supabase.from('support_threads').select('id', { count: 'exact', head: true })
+      .eq('status', 'open').eq('last_sender', 'user');
+    const n = Number(count) || 0;
+    document.querySelectorAll('[data-cs-support-badge]').forEach((b) => {
+      b.textContent = n > 99 ? '৯৯+' : bn(n);
+      b.hidden = n === 0;
+    });
   } catch (_) { /* উপেক্ষা */ }
 }
 
