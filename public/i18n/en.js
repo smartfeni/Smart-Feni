@@ -4985,4 +4985,9 @@ window.SF_I18N_EN = {
 "রাস্তায় {} মিনিট": "{} min by road",
 "স্যাটেলাইট ভিউ": "Satellite view",
 "সাধারণ ম্যাপ": "Standard map",
+"গন্তব্যে পিন বসান": "Drop a pin at your destination",
+"ম্যাপে গন্তব্য দিন (ভাড়ার হিসাব আসবে)": "Set destination on map (fare estimate)",
+"গন্তব্য বদলান": "Change destination",
+"দূরত্ব দেখা হচ্ছে…": "Checking distance…",
+"ম্যাপ সরিয়ে পিনটা যেখানে নামবেন সেখানে আনুন, তারপর \"এখানে নামবেন\" চাপুন।": "Move the map to put the pin where you'll get off, then tap \"Drop here\".",
 };

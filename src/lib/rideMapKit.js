@@ -128,6 +128,12 @@ export async function getRoute(a, b) {
   }
 }
 
+export function kmText(km) {
+  const bnd = (v) => String(v).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]);
+  if (km < 1) return '~১ কিমির কম';
+  return '~' + bnd(km < 10 ? Math.round(km * 10) / 10 : Math.round(km)) + ' কিমি';
+}
+
 // ---------- ভাড়া ----------
 let fareRows = null;
 export async function loadFareSettings() {
