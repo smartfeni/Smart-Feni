@@ -1,17 +1,17 @@
 ---
 // ============================================================
-// পেজ: /ride — লোকাল রাইড চাওয়া, Uber-এর মতো ধাপে ধাপে (ধাপ ১, নভে ২০২৬; ডিজাইন: Claude Design ক্যানভাস)
-// ১) পিকআপ: পুরো স্ক্রিন ম্যাপ, মাঝে স্থির পিন (ম্যাপ সরালে পিকআপ বদলায়), GPS, ইউনিয়ন নিজে বসে (বদলানো যায়)
-// ২) গন্তব্য: উপজেলা + ইউনিয়ন বাধ্যতামূলক (ঘর থেকে বা ম্যাপে ইউনিয়নে চেপে); দূরত্ব = পিকআপ → ইউনিয়নের মাঝখান
-// ৩) গাড়ি: আইকন, আনুমানিক সিট, অনলাইন আছে কিনা (RPC local_ride_availability, ধরন পিছু); যাত্রী সংখ্যা
-// ৪) ভাড়া: সাজেস্টেড (calc_delivery_fare, শুধু ডিফল্ট) ± বদলানো, নোট, সারাংশ → RPC local_ride_create (আগের একই)
-// ডিসে ২০২৬ (SF ok, Uber/Pathao স্টাইল): ড্রপও ম্যাপে ঠিক পিন (ম্যাপ সরালে বদলায়, ইউনিয়ন নিজে বসে, খোঁজার ঘর);
-// স্যাটেলাইট ভিউ বোতাম; আমাদের জায়গার নাম (location_suggestions) জুম ১৫+-এ; পিনের নিচে "X-এর কাছে";
-// দূরত্ব রাস্তা ধরে (/api/route, OSRM; না হলে সোজা × ১.৫) ও রুটের লাইন; সাজেস্টেড ভাড়া গাড়ি অনুযায়ী
-// (local_ride_fare_settings, কার্ডে দেখায়; একাধিক বাছলে সবচেয়ে কম)। হেল্পার: src/lib/rideMapKit.js
-// জমার পর /ride/trip?id= (লাইভ স্ক্রিন)।
+// পেজ: /ride — লোকাল রাইড চাওয়া (নতুন ডিজাইন, ডিসে ২০২৬, SF ok; Uber/Pathao অনুপ্রাণিত)
+// ডিজাইন: Claude Design ক্যানভাস "স্মার্ট ফেনী লোকাল রাইড — নতুন ডিজাইন" (স্ক্রিন ১–৪)
+// ধাপ ১ (শুরু): পুরো স্ক্রিন ম্যাপ, মাঝের পিন = পিকআপ (ম্যাপ সরালে বদলায়), আশেপাশের গাড়ি;
+//   নিচে "গন্তব্য খুঁজুন", সাম্প্রতিক গন্তব্যের চিপ (localStorage sf_ride_recent), "উঠবেন: X · বদলান"।
+// ধাপ ২ (খুঁজুন): সাদা পুরো স্ক্রিন — উঠবেন/নামবেন দুই ঘর, "ম্যাপে পিন বসান", ফলাফল (দূরত্বসহ), সাম্প্রতিক।
+//   ফল বাছলে সোজা ধাপ ৪; ফেনীর বাইরে হলে বার্তা।
+// ধাপ ৩ (ম্যাপে পিন): মাঝের পিন = গন্তব্য, ম্যাপ/স্যাটেলাইট টগল, নিচে ঠিকানা + দূরত্ব + "এখানেই নামবো"।
+// ধাপ ৪ (গাড়ি ও ভাড়া): রুট লাইন, গাড়ির তালিকা (ভাড়া + অনলাইন আছে কিনা), একটা গাড়ি বাছাই,
+//   আপনার দাম −/+ (সাজেস্টেড = local_ride_fare_settings × রাস্তার দূরত্ব), যাত্রী ও নোট, নগদ,
+//   "X খুঁজুন · ৳Y" → RPC local_ride_create (আগের একই প্যারামিটার) → /ride/trip?id=
+// দূরত্ব রাস্তা ধরে (/api/route, OSRM; না হলে সোজা × ১.৫)। হেল্পার: src/lib/rideMapKit.js
 // ধাপ বদলে history.pushState — ফোনের ব্যাক বাটনে আগের ধাপ। খসড়া sessionStorage-এ (sf_ride_draft)।
-// পুরনো /local-ride-request এখন এখানে রিডাইরেক্ট করে।
 // ইউজার/ডিবির লেখা সব textContent।
 // ============================================================
 export const prerender = false;
@@ -24,131 +24,141 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
 
     <div class="rd-pin" id="rdPin" aria-hidden="true">
       <span class="rd-pin-tag" id="rdPinTag">এখান থেকে উঠবেন</span>
-      <svg width="44" height="56" viewBox="0 0 44 56"><path d="M22 54c0 0 18-19.5 18-32A18 18 0 0 0 4 22c0 12.5 18 32 18 32z" fill="#FF6B35"/><circle cx="22" cy="22" r="7" fill="#fff"/></svg>
+      <svg width="44" height="56" viewBox="0 0 44 56"><path d="M22 54c0 0 18-19.5 18-32A18 18 0 0 0 4 22c0 12.5 18 32 18 32z" stroke="#fff" stroke-width="3"/><circle cx="22" cy="22" r="7" fill="#fff"/></svg>
       <span class="rd-pin-dot"></span>
     </div>
 
+    <!-- ওপরের বার: ধাপ ১ = পেছনে + নাম + স্যাটেলাইট; ধাপ ৩ = পেছনে + খোঁজার ঘর; ধাপ ৪ = পেছনে -->
     <div class="rd-top" id="rdTop">
       <button type="button" class="rd-round" id="rdBack" aria-label="পেছনে যান"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
-      <div class="rd-pill">
-        <span class="rd-pill-t" id="rdTitle">রাইড চাই</span>
-        <span class="rd-dots" id="rdDots" aria-label="ধাপ"><i></i><i></i><i></i><i></i></span>
-      </div>
+      <span class="rd-pill" id="rdPill">লোকাল রাইড</span>
+      <button type="button" class="rd-spill" id="rdSPill"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>জায়গার নাম লিখে খুঁজুন</span></button>
+      <button type="button" class="rd-round rd-sat" id="rdSat" aria-label="স্যাটেলাইট ভিউ" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg></button>
     </div>
+    <div class="rd-seg" id="rdSeg" role="group" aria-label="ম্যাপের ধরন">
+      <button type="button" data-sat="0" aria-pressed="true">ম্যাপ</button>
+      <button type="button" data-sat="1" aria-pressed="false">স্যাটেলাইট</button>
+    </div>
+    <div class="rd-kmchip" id="rdKmChip" hidden></div>
 
-    <!-- চলমান রাইড থাকলে (ধাপ ১-এ) ওপরে গ্লাস ব্যানার → লাইভ স্ক্রিন /ride/trip -->
     <a class="rd-active" id="rdActive" href="/my-orders" hidden>
       <i class="rd-active-dot" aria-hidden="true"></i>
       <span class="rd-active-t"><b>আপনার চলমান রাইড</b><small id="rdActiveS"></small></span>
       <span class="rd-active-go">দেখুন</span>
     </a>
 
-    <div class="rd-droptop" id="rdDropTop" hidden>
-      <div class="rd-search">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input type="search" id="rdDSearch" placeholder="জায়গা খুঁজুন: বাজার, স্কুল, হাসপাতাল…" autocomplete="off" aria-label="গন্তব্য খুঁজুন" />
-      </div>
-      <div class="rd-sres" id="rdDRes" hidden></div>
-      <button type="button" class="rd-mini" id="rdDSelBtn" aria-expanded="false" aria-controls="rdDSel">ইউনিয়ন হাতে বাছুন ▾</button>
-      <div class="rd-sel-row" id="rdDSel" hidden>
-        <label class="rd-sel">উপজেলা <span class="required-mark">*</span>
-          <select id="rdDUpa" required><option value="">বাছুন</option></select>
-        </label>
-        <label class="rd-sel">ইউনিয়ন <span class="required-mark">*</span>
-          <select id="rdDUni" required><option value="">বাছুন</option></select>
-        </label>
-      </div>
-    </div>
+    <p class="rd-near" id="rdNear" hidden></p>
+    <button type="button" class="rd-round rd-locate" id="rdLocate" aria-label="আমার লোকেশন"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
 
-    <button type="button" class="rd-sat" id="rdSat" aria-label="স্যাটেলাইট ভিউ" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg></button>
-    <button type="button" class="rd-locate" id="rdLocate" aria-label="আমার লোকেশন"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
-
-    <!-- ধাপ ১: পিকআপ -->
+    <!-- ধাপ ১: শুরু -->
     <section class="rd-sheet" id="rdS1">
       <div class="rd-grip"></div>
-      <div>
-        <h1 class="rd-h">আপনি কোথায়?</h1>
-        <p class="rd-sub">ম্যাপ সরিয়ে পিনটা ঠিক জায়গায় আনুন</p>
-      </div>
-      <div class="rd-place">
-        <span class="rd-place-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg></span>
-        <span class="rd-place-t">
+      <button type="button" class="rd-where" id="rdWhere">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <span>গন্তব্য খুঁজুন</span>
+      </button>
+      <div class="rd-chips" id="rdChips" hidden></div>
+      <div class="rd-hr"></div>
+      <div class="rd-prow">
+        <i class="rd-gdot" aria-hidden="true"></i>
+        <span class="rd-prow-t">
+          <small>উঠবেন</small>
           <b id="rdPName">লোকেশন খোঁজা হচ্ছে…</b>
-          <small id="rdPSub"></small>
+          <em id="rdPSub"></em>
         </span>
-        <button type="button" class="rd-link" id="rdPChange">বদলান</button>
+        <button type="button" class="rd-link" id="rdPChange" aria-expanded="false" aria-controls="rdPEdit">বদলান</button>
       </div>
-      <p class="rd-near" id="rdNear" hidden></p>
-      <div class="rd-sel-row" id="rdPSel" hidden>
-        <label class="rd-sel">উপজেলা <span class="required-mark">*</span>
-          <select id="rdPUpa"><option value="">বাছুন</option></select>
-        </label>
-        <label class="rd-sel">ইউনিয়ন <span class="required-mark">*</span>
-          <select id="rdPUni"><option value="">বাছুন</option></select>
+      <div class="rd-pedit" id="rdPEdit" hidden>
+        <p class="rd-hint">ম্যাপ সরিয়ে পিনটা ঠিক জায়গায় আনুন, অথবা ইউনিয়ন বাছুন</p>
+        <div class="rd-sel-row">
+          <label class="rd-sel">উপজেলা
+            <select id="rdPUpa"><option value="">বাছুন</option></select>
+          </label>
+          <label class="rd-sel">ইউনিয়ন
+            <select id="rdPUni"><option value="">বাছুন</option></select>
+          </label>
+        </div>
+        <label class="rd-field">কোথায় দাঁড়াবেন (ঐচ্ছিক)
+          <input type="text" id="rdPLand" maxlength="120" placeholder="যেমন: মসজিদের সামনে" autocomplete="off" />
         </label>
       </div>
-      <label class="rd-field">কোথায় দাঁড়াবেন (ঐচ্ছিক)
-        <input type="text" id="rdPLand" maxlength="120" placeholder="যেমন: মসজিদের সামনে" autocomplete="off" />
-      </label>
-      <button type="button" class="rd-cta" id="rdNext1">পিকআপ নিশ্চিত</button>
     </section>
 
-    <!-- ধাপ ২: গন্তব্য -->
-    <section class="rd-sheet" id="rdS2" hidden>
+    <!-- ধাপ ২: খুঁজুন (সাদা পুরো স্ক্রিন) -->
+    <section class="rd-search" id="rdS2" hidden>
+      <div class="rd-search-head">
+        <div class="rd-search-bar">
+          <button type="button" class="rd-round flat" id="rdBack2" aria-label="পেছনে যান"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+          <h1 class="rd-h">কোথায় যাবেন?</h1>
+        </div>
+        <div class="rd-pd">
+          <div class="rd-pd-line" aria-hidden="true"><i class="g"></i><span></span><i class="n"></i></div>
+          <div class="rd-pd-f">
+            <button type="button" class="rd-pd-p" id="rdSPick"></button>
+            <label class="rd-pd-d">
+              <input type="search" id="rdQ" placeholder="কোথায় নামবেন?" autocomplete="off" enterkeyhint="search" aria-label="গন্তব্য খুঁজুন" />
+              <button type="button" class="rd-clear" id="rdQClear" aria-label="মুছুন" hidden>✕</button>
+            </label>
+          </div>
+        </div>
+      </div>
+      <div class="rd-search-body">
+        <button type="button" class="rd-row rd-row-pin" id="rdPinMap">
+          <span class="rd-row-ic o"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg></span>
+          <span class="rd-row-t"><b>ম্যাপে পিন বসান</b><small>নাম না পেলে ম্যাপ সরিয়ে ঠিক জায়গা দিন · স্যাটেলাইটেও দেখা যায়</small></span>
+          <svg class="rd-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+        </button>
+        <p class="rd-cap" id="rdResCap" hidden>ফলাফল</p>
+        <div id="rdRes"></div>
+        <p class="rd-cap" id="rdRecCap" hidden>সাম্প্রতিক</p>
+        <div id="rdRec"></div>
+      </div>
+    </section>
+
+    <!-- ধাপ ৩: ম্যাপে গন্তব্যের পিন -->
+    <section class="rd-sheet" id="rdS3" hidden>
       <div class="rd-grip"></div>
       <div class="rd-dest">
-        <span>
-          <small>গন্তব্য</small>
-          <b id="rdDName">ইউনিয়ন বাছুন</b>
-          <em class="rd-dnear" id="rdDNear"></em>
-        </span>
-        <span class="rd-dest-km">
-          <b id="rdDKm"></b>
-          <small id="rdDMin"></small>
-        </span>
+        <span class="rd-dest-ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg></span>
+        <span class="rd-dest-t"><b id="rdDName">পিন সরিয়ে জায়গা দিন</b><small id="rdDSub"></small></span>
+        <span class="rd-dest-km"><b id="rdDKm"></b><small id="rdDMin"></small></span>
       </div>
-      <button type="button" class="rd-mini" id="rdDLandBtn" aria-expanded="false" aria-controls="rdDLandBox">✏️ জায়গার নাম লিখুন (ঐচ্ছিক)</button>
-      <label class="rd-field" id="rdDLandBox" hidden>জায়গার নাম (ঐচ্ছিক)
-        <input type="text" id="rdDLand" maxlength="120" placeholder="যেমন: বাজার, স্কুলের সামনে" autocomplete="off" />
-      </label>
-      <button type="button" class="rd-cta" id="rdNext2">পরের ধাপ</button>
+      <button type="button" class="rd-cta" id="rdNext3">এখানেই নামবো</button>
     </section>
 
-    <!-- ধাপ ৩: গাড়ি -->
-    <section class="rd-sheet rd-sheet-tall" id="rdS3" hidden>
+    <!-- ধাপ ৪: গাড়ি ও ভাড়া -->
+    <section class="rd-sheet rd-sheet-v" id="rdS4" hidden>
       <div class="rd-grip"></div>
-      <div class="rd-route" id="rdRoute"></div>
-      <div class="rd-vlist" id="rdVList"></div>
-      <a class="rd-rent" href="/services/car-rental">সারাদিন বা দূরের ট্রিপে গাড়ি লাগবে? <b>গাড়ি ভাড়া দেখুন →</b></a>
-      <div class="rd-pax">
-        <span>যাত্রী</span>
-        <span class="rd-step">
-          <button type="button" id="rdPaxMinus" aria-label="কমান">−</button>
-          <b id="rdPax">১</b>
-          <button type="button" id="rdPaxPlus" class="dark" aria-label="বাড়ান">+</button>
-        </span>
-      </div>
-      <button type="button" class="rd-cta" id="rdNext3">পরের ধাপ</button>
-    </section>
-
-    <!-- ধাপ ৪: ভাড়া -->
-    <section class="rd-full" id="rdS4" hidden>
-      <div class="rd-card rd-fare">
-        <small>আপনার প্রস্তাবিত ভাড়া</small>
-        <div class="rd-fare-row">
-          <button type="button" class="rd-circ" id="rdFareMinus" aria-label="ভাড়া কমান">−</button>
-          <label class="rd-fare-in"><span>৳</span><input type="number" id="rdFare" inputmode="numeric" min="1" max="100000" required aria-label="ভাড়া" /></label>
-          <button type="button" class="rd-circ dark" id="rdFarePlus" aria-label="ভাড়া বাড়ান">+</button>
+      <div class="rd-vscroll">
+        <div class="rd-route" id="rdRoute"></div>
+        <h2 class="rd-h2">গাড়ি বাছুন</h2>
+        <div class="rd-vlist" id="rdVList"></div>
+        <p class="rd-warn" id="rdWarn" hidden></p>
+        <div class="rd-fare">
+          <span class="rd-fare-t"><b>আপনার দাম</b><small id="rdFareHint"></small></span>
+          <span class="rd-step">
+            <button type="button" id="rdFareMinus" aria-label="ভাড়া কমান">−</button>
+            <label class="rd-fare-in"><span>৳</span><input type="number" id="rdFare" inputmode="numeric" min="1" max="100000" required aria-label="ভাড়া" /></label>
+            <button type="button" id="rdFarePlus" class="dark" aria-label="ভাড়া বাড়ান">+</button>
+          </span>
         </div>
-        <button type="button" class="rd-link" id="rdFareReset" hidden></button>
-        <small class="rd-muted" id="rdFareHint">ড্রাইভার চাইলে অন্য দাম অফার করবেন</small>
+        <button type="button" class="rd-link rd-reset" id="rdFareReset" hidden></button>
+        <div class="rd-extra">
+          <span class="rd-pax">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>
+            <button type="button" id="rdPaxMinus" aria-label="যাত্রী কমান">−</button>
+            <b id="rdPax">১ জন</b>
+            <button type="button" id="rdPaxPlus" aria-label="যাত্রী বাড়ান">+</button>
+          </span>
+          <button type="button" class="rd-notebtn" id="rdNoteBtn" aria-expanded="false" aria-controls="rdNoteBox">✏️ ড্রাইভারকে নোট</button>
+        </div>
+        <label class="rd-field" id="rdNoteBox" hidden>ড্রাইভারকে কিছু বলবেন? (ঐচ্ছিক)
+          <textarea id="rdNote" rows="2" maxlength="300" placeholder="যেমন: সাথে একটা ব্যাগ আছে"></textarea>
+        </label>
+        <a class="rd-rent" href="/services/car-rental">সারাদিন বা দূরের ট্রিপে গাড়ি লাগবে? <b>গাড়ি ভাড়া দেখুন →</b></a>
       </div>
-      <div class="rd-card" id="rdSummary"></div>
-      <label class="rd-field">ড্রাইভারকে কিছু বলবেন? (ঐচ্ছিক)
-        <textarea id="rdNote" rows="2" maxlength="300" placeholder="যেমন: সাথে একটা ব্যাগ আছে"></textarea>
-      </label>
-      <div class="rd-full-foot">
-        <p class="rd-info"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg> ড্রাইভাররা অফার পাঠাবেন, আপনি যেটা পছন্দ বেছে নেবেন</p>
+      <div class="rd-foot">
+        <span class="rd-cash">৳ নগদ</span>
         <button type="button" class="rd-cta" id="rdSubmit">রাইড খুঁজুন</button>
       </div>
     </section>
@@ -185,152 +195,194 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
   <style is:global>
     .navbar, .bottom-nav, .psh-nav, #sfActBar { display: none !important; }
     body { padding-bottom: 0 !important; overscroll-behavior: none; }
-    .rd { position: fixed; inset: 0; z-index: 30; font-family: 'Hind Siliguri', system-ui, sans-serif; color: #1B2A4A; background: #F1ECE4; overflow: hidden; }
+    .rd { position: fixed; inset: 0; z-index: 30; font-family: 'Hind Siliguri', system-ui, sans-serif; color: #1B2A4A; background: #EEF0E8; overflow: hidden; }
     .rd [hidden] { display: none !important; }
     .rd-map { position: absolute; inset: 0; z-index: 1; }
-    .rd-pin { position: absolute; left: 50%; top: 38%; z-index: 5; transform: translate(-50%, -100%); display: flex; flex-direction: column; align-items: center; pointer-events: none; transition: transform .15s; }
+
+    /* পিন */
+    .rd-pin { position: absolute; left: 50%; top: 40%; z-index: 5; transform: translate(-50%, -100%); display: flex; flex-direction: column; align-items: center; pointer-events: none; transition: transform .15s; }
     .rd.dragging .rd-pin { transform: translate(-50%, calc(-100% - 10px)); }
-    .rd-pin-tag { background: #1B2A4A; color: #fff; font-size: 13px; font-weight: 600; padding: 6px 12px; border-radius: 12px; margin-bottom: 6px; white-space: nowrap; }
-    .rd-pin-dot { width: 14px; height: 6px; border-radius: 50%; background: rgba(27,42,74,.25); margin-top: -2px; }
-    .rd[data-step="3"] .rd-pin, .rd[data-step="4"] .rd-pin, .rd[data-step="3"] .rd-locate, .rd[data-step="4"] .rd-locate, .rd[data-step="4"] .rd-sat { display: none; }
-    .rd-mini { align-self: flex-start; border: 0; background: transparent; padding: 4px 2px; font: inherit; font-size: 13.5px; font-weight: 700; color: #E2531F; cursor: pointer; }
-    .rd-droptop { padding-bottom: 8px !important; gap: 6px !important; }
-    .rd[data-step="2"] .rd-pin path { fill: #1B2A4A; }
-    .rd[data-step="2"] .rd-pin-tag { background: #FF6B35; }
-    .rd-sat { position: absolute; right: 14px; z-index: 6; bottom: 418px; width: 48px; height: 48px; border-radius: 24px; background: var(--sf-glass-bg); -webkit-backdrop-filter: var(--sf-glass-blur); backdrop-filter: var(--sf-glass-blur); border: 1px solid var(--sf-glass-edge); box-shadow: var(--sf-glass-shadow); display: flex; align-items: center; justify-content: center; cursor: pointer; }
-    .rd-sat svg { width: 22px; height: 22px; fill: none; stroke: #1B2A4A; stroke-width: 2; stroke-linejoin: round; }
+    .rd-pin path { fill: #16A34A; }
+    .rd-pin-tag { background: #1B2A4A; color: #fff; font-size: 13.5px; font-weight: 700; padding: 7px 13px; border-radius: 14px; margin-bottom: 6px; white-space: nowrap; box-shadow: 0 4px 12px rgba(0,0,0,.22); }
+    .rd-pin-dot { width: 16px; height: 6px; border-radius: 50%; background: rgba(0,0,0,.3); margin-top: -3px; }
+    .rd[data-step="3"] .rd-pin path { fill: #1B2A4A; }
+    .rd[data-step="3"] .rd-pin-tag { background: #C2410C; }
+    .rd[data-step="2"] .rd-pin, .rd[data-step="4"] .rd-pin { display: none; }
+
+    /* ওপরের বার */
+    .rd-top { position: absolute; top: 0; left: 0; right: 0; z-index: 8; padding: calc(14px + env(safe-area-inset-top)) 16px 0; display: flex; gap: 10px; align-items: center; pointer-events: none; }
+    .rd-top > * { pointer-events: auto; }
+    .rd-round { width: 48px; height: 48px; border-radius: 24px; background: #fff; border: 0; box-shadow: 0 4px 14px rgba(27,42,74,.18); display: flex; align-items: center; justify-content: center; cursor: pointer; flex: none; padding: 0; }
+    .rd-round.flat { box-shadow: none; background: #F2F4F7; width: 44px; height: 44px; }
+    .rd-round svg { width: 22px; height: 22px; fill: none; stroke: #1B2A4A; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+    .rd-pill { height: 40px; border-radius: 20px; background: #fff; box-shadow: 0 4px 14px rgba(27,42,74,.14); display: flex; align-items: center; padding: 0 16px; font-size: 15px; font-weight: 700; margin-right: auto; }
+    .rd-spill { flex: 1; min-width: 0; height: 48px; border-radius: 24px; background: #fff; border: 0; box-shadow: 0 4px 14px rgba(27,42,74,.18); display: flex; align-items: center; gap: 10px; padding: 0 16px; font: inherit; font-size: 15px; font-weight: 600; color: #1B2A4A; cursor: pointer; text-align: left; }
+    .rd-spill svg { width: 18px; height: 18px; flex: none; fill: none; stroke: #5B6478; stroke-width: 2.4; stroke-linecap: round; }
+    .rd-spill span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .rd-sat[aria-pressed="true"] { background: #1B2A4A; }
     .rd-sat[aria-pressed="true"] svg { stroke: #fff; }
-    .rd[data-step="2"] .rd-locate { bottom: 250px; }
-    .rd[data-step="2"] .rd-sat { bottom: 308px; }
-    .rd[data-step="3"] .rd-sat { bottom: auto; top: calc(70px + env(safe-area-inset-top)); }
-    .rd-search { display: flex; align-items: center; gap: 8px; height: 48px; border-radius: 14px; background: #fff; border: 1.5px solid #E2E6EE; padding: 0 12px; }
-    .rd-search svg { width: 18px; height: 18px; fill: none; stroke: #5A6E85; stroke-width: 2.2; stroke-linecap: round; flex: none; }
-    .rd-search input { flex: 1; min-width: 0; border: 0; outline: 0; font: inherit; font-size: 15.5px; color: #1B2A4A; background: transparent; }
-    .rd-sres { background: #fff; border-radius: 14px; box-shadow: 0 8px 24px rgba(27,42,74,.14); max-height: 240px; overflow-y: auto; }
-    .rd-sres button { display: flex; flex-direction: column; width: 100%; text-align: left; padding: 10px 14px; border: 0; border-bottom: 1px solid #F1F3F6; background: #fff; font: inherit; color: #1B2A4A; cursor: pointer; }
-    .rd-sres button b { font-size: 14.5px; }
-    .rd-sres button small { font-size: 12px; color: #5A6E85; }
-    .rd-sres p { margin: 0; padding: 12px 14px; font-size: 13.5px; color: #5A6E85; }
-    .rd-dnear { display: block; font-style: normal; font-size: 12.5px; color: #5A6E85; font-weight: 500; }
-    .rd-v-fare { margin-left: auto; font-weight: 700; font-size: 15px; color: #C2410C; white-space: nowrap; padding-left: 8px; }
-    .rd-top { position: absolute; top: 0; left: 0; right: 0; z-index: 8; padding: calc(12px + env(safe-area-inset-top)) 14px 0; display: flex; gap: 10px; align-items: center; }
-    .rd-active { position: absolute; z-index: 8; left: 14px; right: 14px; top: calc(66px + env(safe-area-inset-top)); display: flex; align-items: center; gap: 10px; padding: 9px 10px 9px 14px; border-radius: 18px; text-decoration: none; color: #1B2A4A; background: var(--sf-glass-strong-bg); -webkit-backdrop-filter: var(--sf-glass-blur); backdrop-filter: var(--sf-glass-blur); border: 1.5px solid rgba(22,163,74,.55); box-shadow: var(--sf-glass-shadow); }
+    .rd-spill, .rd-seg { display: none !important; }
+    .rd[data-step="3"] .rd-spill { display: flex !important; }
+    .rd[data-step="3"] .rd-pill, .rd[data-step="3"] .rd-sat, .rd[data-step="4"] .rd-pill, .rd[data-step="4"] .rd-sat { display: none; }
+    .rd[data-step="3"] .rd-seg { display: flex !important; }
+    .rd-seg { position: absolute; z-index: 8; right: 16px; top: calc(76px + env(safe-area-inset-top)); height: 40px; border-radius: 20px; background: #fff; box-shadow: 0 4px 14px rgba(27,42,74,.18); padding: 4px; gap: 2px; }
+    .rd-seg button { height: 32px; border-radius: 16px; border: 0; background: transparent; padding: 0 12px; font: inherit; font-size: 13px; font-weight: 700; color: #5B6478; cursor: pointer; }
+    .rd-seg button[aria-pressed="true"] { background: #1B2A4A; color: #fff; }
+    .rd-kmchip { position: absolute; z-index: 8; left: 50%; transform: translateX(-50%); top: calc(76px + env(safe-area-inset-top)); height: 36px; border-radius: 18px; background: #1B2A4A; color: #fff; display: flex; align-items: center; padding: 0 14px; font-size: 13.5px; font-weight: 700; box-shadow: 0 6px 16px rgba(27,42,74,.3); white-space: nowrap; }
+    .rd:not([data-step="4"]) .rd-kmchip { display: none !important; }
+
+    .rd-active { position: absolute; z-index: 8; left: 16px; right: 16px; top: calc(72px + env(safe-area-inset-top)); display: flex; align-items: center; gap: 10px; padding: 9px 10px 9px 14px; border-radius: 18px; text-decoration: none; color: #1B2A4A; background: #fff; border: 1.5px solid rgba(22,163,74,.55); box-shadow: 0 4px 14px rgba(27,42,74,.16); }
     .rd:not([data-step="1"]) .rd-active { display: none; }
     .rd-active-dot { width: 10px; height: 10px; border-radius: 5px; background: #16A34A; flex-shrink: 0; box-shadow: 0 0 0 4px rgba(22,163,74,.2); }
     .rd-active-t { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
     .rd-active-t b { font-size: 15px; }
     .rd-active-t small { font-size: 12.5px; color: #17663F; font-weight: 600; }
     .rd-active-go { flex-shrink: 0; background: #16A34A; color: #fff; font-weight: 700; font-size: 13.5px; padding: 8px 14px; border-radius: 999px; }
-    .rd[data-step="2"] .rd-top .rd-pill, .rd[data-step="4"] .rd-top { background: transparent; }
-    .rd-round { width: 44px; height: 44px; border-radius: 22px; background: var(--sf-glass-bg); -webkit-backdrop-filter: var(--sf-glass-blur); backdrop-filter: var(--sf-glass-blur); border: 1px solid var(--sf-glass-edge); box-shadow: var(--sf-glass-shadow); display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; }
-    .rd-round svg { width: 20px; height: 20px; fill: none; stroke: #1B2A4A; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-    .rd-pill { flex: 1; height: 44px; border-radius: 22px; background: var(--sf-glass-bg); -webkit-backdrop-filter: var(--sf-glass-blur); backdrop-filter: var(--sf-glass-blur); border: 1px solid var(--sf-glass-edge); box-shadow: var(--sf-glass-shadow); display: flex; align-items: center; justify-content: space-between; padding: 0 16px; }
-    .rd-pill-t { font-weight: 700; font-size: 15px; }
-    .rd-dots { display: flex; gap: 5px; }
-    .rd-dots i { width: 6px; height: 6px; border-radius: 3px; background: #D9DEE7; transition: all .2s; }
-    .rd-dots i.done { background: #FFB48F; }
-    .rd-dots i.on { width: 18px; background: #FF6B35; }
-    .rd-droptop { position: absolute; z-index: 7; top: 0; left: 0; right: 0; background: var(--sf-glass-strong-bg); -webkit-backdrop-filter: var(--sf-glass-blur); backdrop-filter: var(--sf-glass-blur); border: 1px solid var(--sf-glass-edge); box-shadow: var(--sf-glass-shadow); border-top: 0; border-radius: 0 0 24px 24px; padding: calc(68px + env(safe-area-inset-top)) 16px 12px; display: flex; flex-direction: column; gap: 8px; }
-    .rd-sel-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-    .rd-sel { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: #5A6E85; }
-    .rd-sel select { height: 48px; border-radius: 14px; border: 1.5px solid #E2E6EE; padding: 0 10px; font: inherit; font-size: 15px; font-weight: 700; color: #1B2A4A; background: #fff; }
-    .rd-sel select.picked { border-color: #FF6B35; background: #FFF4EC; }
-    .rd-hint { margin: 0; font-size: 12px; color: #64748B; }
-    .rd-locate { position: absolute; right: 14px; z-index: 6; bottom: 360px; width: 48px; height: 48px; border-radius: 24px; background: var(--sf-glass-bg); -webkit-backdrop-filter: var(--sf-glass-blur); backdrop-filter: var(--sf-glass-blur); border: 1px solid var(--sf-glass-edge); box-shadow: var(--sf-glass-shadow); display: flex; align-items: center; justify-content: center; cursor: pointer; }
-    .rd-locate svg { width: 22px; height: 22px; fill: none; stroke: #FF6B35; stroke-width: 2.2; stroke-linecap: round; }
-    .rd-sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 9; background: var(--sf-glass-strong-bg); -webkit-backdrop-filter: var(--sf-glass-blur); backdrop-filter: var(--sf-glass-blur); border: 1px solid var(--sf-glass-edge); box-shadow: var(--sf-glass-shadow); border-bottom: 0; border-radius: 26px 26px 0 0; padding: 10px 18px calc(22px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 14px; max-width: 640px; margin: 0 auto; box-sizing: border-box; }
-    .rd-sheet-tall { max-height: 72vh; overflow-y: auto; }
-    .rd-grip { width: 40px; height: 4px; border-radius: 2px; background: #E2E6EE; align-self: center; flex-shrink: 0; }
-    .rd-h { margin: 0; font-size: 22px; font-weight: 700; }
-    .rd-sub { margin: 2px 0 0; font-size: 14px; color: #5A6E85; }
-    .rd-place { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px; background: #FFF4EC; border: 1px solid #FFE0CC; }
-    .rd-place-ic { width: 40px; height: 40px; border-radius: 12px; background: #FF6B35; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-    .rd-place-ic svg { width: 20px; height: 20px; fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-    .rd-place-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-    .rd-place-t b { font-size: 16px; }
-    .rd-place-t small { font-size: 13px; color: #5A6E85; }
-    .rd-place.bad { background: #FDECEA; border-color: #F8C9C4; }
-    .rd-near { margin: -4px 0 0; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #17663F; }
+
+    /* ভাসমান: আশেপাশের গাড়ি চিপ + আমার লোকেশন (শিটের ঠিক ওপরে, JS বসায়) */
+    .rd-near { position: absolute; z-index: 6; left: 16px; right: 76px; margin: 0; display: flex; align-items: center; gap: 8px; width: fit-content; max-width: calc(100% - 92px); min-height: 34px; padding: 6px 14px; box-sizing: border-box; border-radius: 17px; background: #fff; box-shadow: 0 4px 14px rgba(27,42,74,.14); font-size: 13px; font-weight: 600; line-height: 1.35; }
     .rd-near::before { content: ''; width: 8px; height: 8px; border-radius: 4px; background: #16A34A; flex-shrink: 0; }
-    .rd-near.none { color: #64748B; }
-    .rd-warn { margin-top: 12px; display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border-radius: 14px; background: #FFF7E6; border: 1px solid #FCD9A8; color: #7A4A0B; font-size: 13px; line-height: 1.5; }
-    .rd-warn b { font-size: 14px; color: #92400E; }
     .rd-near.none::before { background: #CBD3DF; }
-    .rd-link { border: 0; background: none; color: #FF6B35; font: inherit; font-size: 14px; font-weight: 700; padding: 8px 4px; cursor: pointer; text-decoration: none; text-align: center; }
-    .rd-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: #5A6E85; }
-    .rd-field input, .rd-field textarea { border-radius: 14px; border: 1.5px solid #E2E6EE; padding: 0 14px; height: 46px; font: inherit; font-size: 16px; color: #1B2A4A; background: #fff; box-sizing: border-box; width: 100%; }
+    .rd-near.none { color: #5B6478; }
+    .rd:not([data-step="1"]) .rd-near { display: none !important; }
+    .rd-locate { position: absolute; right: 16px; z-index: 6; }
+    .rd-locate svg { stroke: #2F6FED; }
+    .rd[data-step="2"] .rd-locate, .rd[data-step="4"] .rd-locate { display: none; }
+
+    /* শিট */
+    .rd-sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 9; background: #fff; box-shadow: 0 -8px 30px rgba(27,42,74,.14); border-radius: 28px 28px 0 0; padding: 10px 18px calc(20px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 14px; max-width: 640px; margin: 0 auto; box-sizing: border-box; }
+    .rd-grip { width: 40px; height: 5px; border-radius: 3px; background: #E3E6EC; align-self: center; flex-shrink: 0; }
+    .rd-h { margin: 0; font-size: 19px; font-weight: 700; }
+    .rd-h2 { margin: 0; font-size: 19px; font-weight: 700; }
+    .rd-sub { margin: 2px 0 0; font-size: 14px; color: #5B6478; }
+    .rd-hint { margin: 0; font-size: 12.5px; color: #5B6478; }
+    .rd-where { height: 58px; border-radius: 16px; background: #F2F4F7; border: 0; display: flex; align-items: center; gap: 12px; padding: 0 16px; font: inherit; font-size: 17px; font-weight: 600; color: #5B6478; cursor: pointer; text-align: left; }
+    .rd-where svg { width: 22px; height: 22px; flex: none; fill: none; stroke: #1B2A4A; stroke-width: 2.4; stroke-linecap: round; }
+    .rd-chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; margin: -4px -18px 0; padding: 0 18px; }
+    .rd-chips::-webkit-scrollbar { display: none; }
+    .rd-chips button { flex: none; height: 40px; border-radius: 20px; border: 1.5px solid #E3E6EC; background: #fff; display: flex; align-items: center; gap: 6px; padding: 0 12px; font: inherit; font-size: 14px; font-weight: 600; color: #1B2A4A; cursor: pointer; max-width: 200px; }
+    .rd-chips button span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rd-chips svg { width: 16px; height: 16px; flex: none; fill: none; stroke: #5B6478; stroke-width: 2.2; stroke-linecap: round; }
+    .rd-hr { height: 1px; background: #EEF0F3; margin: -2px 0; }
+    .rd-prow { display: flex; align-items: center; gap: 12px; }
+    .rd-gdot { width: 12px; height: 12px; border-radius: 6px; background: #16A34A; flex: none; box-shadow: 0 0 0 4px rgba(22,163,74,.16); }
+    .rd-prow-t { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+    .rd-prow-t small { font-size: 12.5px; color: #5B6478; }
+    .rd-prow-t b { font-size: 15.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rd-prow-t em { font-style: normal; font-size: 12.5px; color: #5B6478; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rd-prow.bad b { color: #B91C1C; }
+    .rd-pedit { display: flex; flex-direction: column; gap: 10px; }
+    .rd-link { border: 0; background: none; color: #E2531F; font: inherit; font-size: 14px; font-weight: 700; padding: 8px 4px; cursor: pointer; text-decoration: none; text-align: center; flex: none; }
+    .rd-sel-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .rd-sel { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: #5B6478; }
+    .rd-sel select { height: 46px; border-radius: 14px; border: 1.5px solid #E3E6EC; padding: 0 10px; font: inherit; font-size: 15px; font-weight: 700; color: #1B2A4A; background: #fff; }
+    .rd-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; color: #5B6478; }
+    .rd-field input, .rd-field textarea { border-radius: 14px; border: 1.5px solid #E3E6EC; padding: 0 14px; height: 46px; font: inherit; font-size: 16px; color: #1B2A4A; background: #fff; box-sizing: border-box; width: 100%; }
     .rd-field textarea { height: auto; padding: 10px 14px; resize: none; }
     .rd-field input:focus, .rd-field textarea:focus, .rd-sel select:focus { outline: none; border-color: #FF6B35; }
-    .rd-cta { height: 54px; border-radius: 16px; border: 0; background: #FF6B35; color: #fff; font: inherit; font-size: 17px; font-weight: 700; cursor: pointer; flex-shrink: 0; width: 100%; }
-    .rd-cta:disabled { background: #FFC3A8; }
-    .rd-dest { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-    .rd-dest small { display: block; font-size: 13px; color: #5A6E85; }
-    .rd-dest b { display: block; font-size: 18px; }
-    .rd-dest-km { text-align: right; }
-    .rd-dest-km b { color: #FF6B35; font-size: 20px; }
-    .rd-route { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #5A6E85; flex-wrap: wrap; }
-    .rd-route i { width: 9px; height: 9px; border-radius: 5px; background: #1B2A4A; flex-shrink: 0; }
-    .rd-route i.o { background: #FF6B35; }
-    .rd-route b { margin-left: auto; color: #1B2A4A; }
+    .rd-cta { height: 54px; border-radius: 16px; border: 0; background: #FF6B35; color: #fff; font: inherit; font-size: 17px; font-weight: 700; cursor: pointer; flex-shrink: 0; width: 100%; box-shadow: 0 8px 20px rgba(255,107,53,.28); }
+    .rd-cta:disabled { background: #FFC3A8; box-shadow: none; }
+
+    /* ধাপ ২: খোঁজা */
+    .rd-search { position: absolute; inset: 0; z-index: 12; background: #fff; display: flex; flex-direction: column; }
+    .rd-search-head { padding: calc(14px + env(safe-area-inset-top)) 16px 12px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 6px 18px rgba(27,42,74,.06); }
+    .rd-search-bar { display: flex; align-items: center; gap: 10px; }
+    .rd-pd { display: flex; gap: 12px; }
+    .rd-pd-line { width: 14px; display: flex; flex-direction: column; align-items: center; padding: 20px 0; }
+    .rd-pd-line i { width: 10px; height: 10px; flex: none; }
+    .rd-pd-line i.g { border-radius: 5px; background: #16A34A; }
+    .rd-pd-line i.n { background: #1B2A4A; }
+    .rd-pd-line span { flex: 1; width: 2px; margin: 4px 0; background: repeating-linear-gradient(#C7CDD8 0 4px, transparent 4px 8px); }
+    .rd-pd-f { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+    .rd-pd-p { height: 48px; border-radius: 12px; background: #F2F4F7; border: 0; display: flex; align-items: center; padding: 0 14px; font: inherit; font-size: 15px; font-weight: 600; color: #1B2A4A; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rd-pd-d { height: 48px; border-radius: 12px; background: #fff; border: 2px solid #1B2A4A; display: flex; align-items: center; padding: 0 8px 0 12px; box-sizing: border-box; }
+    .rd-pd-d input { flex: 1; min-width: 0; border: 0; outline: 0; font: inherit; font-size: 16px; font-weight: 600; color: #1B2A4A; background: transparent; }
+    .rd-pd-d input::-webkit-search-cancel-button { display: none; }
+    .rd-clear { width: 28px; height: 28px; border-radius: 14px; background: #E3E6EC; border: 0; font-size: 13px; color: #5B6478; cursor: pointer; flex: none; }
+    .rd-search-body { flex: 1; overflow-y: auto; padding: 4px 18px calc(20px + env(safe-area-inset-bottom)); }
+    .rd-cap { margin: 14px 0 2px; font-size: 12.5px; font-weight: 700; color: #8A93A6; }
+    .rd-row { display: flex; align-items: center; gap: 14px; width: 100%; padding: 12px 0; border: 0; border-bottom: 1px solid #F1F3F6; background: none; font: inherit; color: #1B2A4A; text-align: left; cursor: pointer; }
+    .rd-row-pin { padding: 14px 0; }
+    .rd-row-ic { width: 40px; height: 40px; border-radius: 20px; background: #F2F4F7; display: flex; align-items: center; justify-content: center; flex: none; }
+    .rd-row-ic.o { background: #FFF1E9; }
+    .rd-row-ic svg { width: 18px; height: 18px; fill: none; stroke: #5B6478; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    .rd-row-ic.o svg { stroke: #E2531F; }
+    .rd-row-t { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+    .rd-row-t b { font-size: 15.5px; }
+    .rd-row-pin .rd-row-t b { color: #C2410C; }
+    .rd-row-t small { font-size: 13px; color: #5B6478; }
+    .rd-row-km { font-size: 13px; color: #5B6478; font-weight: 600; flex: none; }
+    .rd-chev { width: 18px; height: 18px; fill: none; stroke: #C7CDD8; stroke-width: 2.4; flex: none; }
+    .rd-empty { margin: 10px 0; font-size: 14px; color: #5B6478; }
+
+    /* ধাপ ৩ */
+    .rd-dest { display: flex; align-items: center; gap: 12px; }
+    .rd-dest-ic { width: 44px; height: 44px; border-radius: 14px; background: #EEF2FB; display: flex; align-items: center; justify-content: center; flex: none; }
+    .rd-dest-ic svg { width: 20px; height: 20px; fill: #1B2A4A; }
+    .rd-dest-t { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+    .rd-dest-t b { font-size: 16.5px; }
+    .rd-dest-t small { font-size: 13px; color: #5B6478; }
+    .rd-dest-km { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.3; flex: none; }
+    .rd-dest-km b { font-size: 16px; color: #C2410C; }
+    .rd-dest-km small { font-size: 12.5px; color: #5B6478; }
+    .rd-dest.bad .rd-dest-t b { color: #B91C1C; }
+
+    /* ধাপ ৪ */
+    .rd-sheet-v { max-height: 64vh; padding-bottom: 0; gap: 0; }
+    .rd-vscroll { overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 10px 0 12px; min-height: 0; }
+    .rd-route { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: #5B6478; font-weight: 600; min-width: 0; }
+    .rd-route i { width: 8px; height: 8px; flex: none; }
+    .rd-route i.g { border-radius: 4px; background: #16A34A; }
+    .rd-route i.n { background: #1B2A4A; }
+    .rd-route span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .rd-route b { color: #1B2A4A; }
     .rd-vlist { display: flex; flex-direction: column; gap: 8px; }
-    .rd-v { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 16px; border: 1.5px solid #E2E6EE; background: #fff; cursor: pointer; text-align: left; font: inherit; color: inherit; width: 100%; }
-    .rd-v[aria-pressed="true"] { border: 2px solid #FF6B35; background: #FFF4EC; padding: 9.5px 11.5px; }
-    .rd-v-ic { width: 52px; height: 44px; border-radius: 12px; background: #F6F7FA; display: flex; align-items: center; justify-content: center; color: #1B2A4A; flex-shrink: 0; }
-    .rd-v[aria-pressed="true"] .rd-v-ic { background: #fff; color: #1B8A4A; }
-    .rd-v-ic svg { width: 36px; height: 28px; }
-    .rd-v-t { flex: 1; min-width: 0; }
-    .rd-v-t b { display: block; font-size: 16px; }
-    .rd-v-t small { display: block; font-size: 12px; color: #5A6E85; }
-    .rd-v-t .on { color: #16A34A; font-weight: 700; }
-    .rd-v-t .off { color: #64748B; }
-    .rd-v-check { width: 24px; height: 24px; border-radius: 8px; border: 2px solid #D5DCE8; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-    .rd-v[aria-pressed="true"] .rd-v-check { background: #FF6B35; border-color: #FF6B35; }
-    .rd-v-check svg { width: 14px; height: 14px; fill: none; stroke: #fff; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
-    .rd-grp { font-size: 12px; font-weight: 700; color: #64748B; margin: 4px 2px 0; }
-    .rd-rent { display: block; text-align: center; font-size: 13px; color: #5A6E85; text-decoration: none; padding: 10px 8px; border-radius: 14px; background: #F6F7FA; }
-    .rd-rent b { color: #FF6B35; }
-    .rd-pax { display: flex; align-items: center; justify-content: space-between; padding: 8px 4px; border-top: 1px solid #F0F2F6; font-size: 15px; font-weight: 600; }
-    .rd-step { display: flex; align-items: center; gap: 14px; }
-    .rd-step button, .rd-circ { width: 42px; height: 42px; border-radius: 21px; border: 1.5px solid #E2E6EE; background: #fff; font-size: 22px; font-weight: 700; color: #1B2A4A; cursor: pointer; line-height: 1; }
-    .rd-step button.dark, .rd-circ.dark { border: 0; background: #1B2A4A; color: #fff; }
-    .rd-step b { font-size: 18px; min-width: 20px; text-align: center; }
-    .rd-full { position: absolute; inset: 0; z-index: 9; background: #FFF4EC; overflow-y: auto; padding: calc(72px + env(safe-area-inset-top)) 16px 0; display: flex; flex-direction: column; gap: 12px; box-sizing: border-box; }
-    .rd-card { background: #fff; border-radius: 22px; padding: 16px 18px; box-shadow: 0 4px 18px rgba(27,42,74,.06); display: flex; flex-direction: column; gap: 12px; }
-    .rd-fare { align-items: center; text-align: center; }
-    .rd-fare > small { font-size: 13px; font-weight: 600; color: #5A6E85; }
-    .rd-fare-row { display: flex; align-items: center; gap: 14px; }
-    .rd-circ { width: 48px; height: 48px; border-radius: 24px; font-size: 24px; }
-    .rd-fare-in { display: flex; align-items: center; font-size: 40px; font-weight: 700; }
-    .rd-fare-in input { width: 120px; border: 0; border-bottom: 2px dashed #FFD2BC; font: inherit; font-size: 40px; font-weight: 700; color: #1B2A4A; text-align: center; background: transparent; padding: 0; -moz-appearance: textfield; }
+    .rd-v { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 62px; padding: 6px 12px; border-radius: 16px; border: 1.5px solid #EEF0F3; background: #fff; font: inherit; color: #1B2A4A; text-align: left; cursor: pointer; box-sizing: border-box; }
+    .rd-v[aria-pressed="true"] { border: 2px solid #FF6B35; background: #FFF7F2; padding: 5.5px 11.5px; }
+    .rd-v-ic { width: 52px; height: 40px; display: flex; align-items: center; justify-content: center; flex: none; }
+    .rd-v-ic svg { width: 44px; height: 34px; }
+    .rd-v-t { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+    .rd-v-t b { font-size: 16px; }
+    .rd-v-t small { font-size: 12.5px; color: #5B6478; }
+    .rd-v-t .on { color: #15803D; font-weight: 700; }
+    .rd-v-t .off { color: #8A93A6; font-weight: 600; }
+    .rd-v-fare { font-size: 17px; font-weight: 700; flex: none; }
+    .rd-warn { margin: 0; padding: 10px 12px; border-radius: 12px; background: #FFF7E6; color: #7A4A0B; font-size: 13px; line-height: 1.5; }
+    .rd-fare { display: flex; align-items: center; gap: 10px; margin-top: 4px; }
+    .rd-fare-t { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
+    .rd-fare-t b { font-size: 15px; }
+    .rd-fare-t small { font-size: 12px; color: #5B6478; }
+    .rd-step { display: flex; align-items: center; gap: 8px; flex: none; }
+    .rd-step button { width: 40px; height: 40px; border-radius: 20px; border: 0; background: #F2F4F7; font-size: 20px; font-weight: 700; color: #1B2A4A; cursor: pointer; line-height: 1; }
+    .rd-step button.dark { background: #1B2A4A; color: #fff; }
+    .rd-fare-in { display: flex; align-items: center; font-size: 22px; font-weight: 700; }
+    .rd-fare-in input { width: 64px; border: 0; border-bottom: 2px dashed #FFD2BC; font: inherit; font-size: 22px; font-weight: 700; color: #1B2A4A; text-align: center; background: transparent; padding: 0; -moz-appearance: textfield; }
     .rd-fare-in input::-webkit-outer-spin-button, .rd-fare-in input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
     .rd-fare-in input:focus { outline: none; border-bottom-color: #FF6B35; }
-    .rd-chips { display: flex; gap: 8px; }
-    .rd-chips button { min-width: 64px; height: 38px; border-radius: 19px; border: 1.5px solid #FFD2BC; background: #FFF4EC; font: inherit; font-size: 14px; font-weight: 700; color: #B4421A; cursor: pointer; }
-    .rd-muted { font-size: 12px; color: #64748B; }
-    .rd-sum { display: flex; gap: 12px; }
-    .rd-sum-line { display: flex; flex-direction: column; align-items: center; padding-top: 6px; }
-    .rd-sum-line i { width: 10px; height: 10px; border-radius: 5px; background: #1B2A4A; }
-    .rd-sum-line i.o { background: #FF6B35; }
-    .rd-sum-line span { width: 2px; flex: 1; min-height: 28px; background: #E2E6EE; }
-    .rd-sum-t { flex: 1; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-    .rd-sum-t small { display: block; font-size: 12px; color: #64748B; }
-    .rd-sum-t b { display: block; font-size: 15px; }
-    .rd-tags { display: flex; gap: 8px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid #F0F2F6; }
-    .rd-tags span { font-size: 13px; font-weight: 600; background: #F3F5F9; padding: 6px 10px; border-radius: 10px; }
-    .rd-full-foot { margin-top: auto; position: sticky; bottom: 0; background: #FFF4EC; padding: 10px 0 calc(22px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 10px; }
-    .rd-info { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 13px; color: #5A6E85; }
-    .rd-info svg { width: 18px; height: 18px; fill: none; stroke: #FF6B35; stroke-width: 2; stroke-linecap: round; flex-shrink: 0; }
+    .rd-reset { align-self: flex-end; padding: 0 2px; font-size: 13px; }
+    .rd-extra { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .rd-pax { display: flex; align-items: center; gap: 6px; height: 40px; border-radius: 20px; background: #F2F4F7; padding: 0 6px 0 12px; }
+    .rd-pax svg { width: 16px; height: 16px; fill: none; stroke: #5B6478; stroke-width: 2.2; }
+    .rd-pax button { width: 30px; height: 30px; border-radius: 15px; border: 0; background: #fff; font-size: 16px; font-weight: 700; color: #1B2A4A; cursor: pointer; }
+    .rd-pax b { font-size: 14px; min-width: 38px; text-align: center; }
+    .rd-notebtn { height: 40px; border-radius: 20px; border: 0; background: #F2F4F7; padding: 0 14px; font: inherit; font-size: 14px; font-weight: 600; color: #1B2A4A; cursor: pointer; }
+    .rd-rent { display: block; text-align: center; font-size: 13px; color: #5B6478; text-decoration: none; padding: 8px; }
+    .rd-rent b { color: #E2531F; }
+    .rd-foot { display: flex; gap: 8px; padding: 10px 0 calc(16px + env(safe-area-inset-bottom)); border-top: 1px solid #F1F3F6; }
+    .rd-cash { height: 54px; border-radius: 16px; border: 1.5px solid #E3E6EC; padding: 0 14px; font-size: 14px; font-weight: 700; display: flex; align-items: center; flex: none; box-sizing: border-box; }
+    .rd-foot .rd-cta { flex: 1; width: auto; }
+
     .rd-login { position: absolute; inset: 0; z-index: 20; background: rgba(27,42,74,.45); display: flex; align-items: flex-end; }
+    .rd-card { background: #fff; border-radius: 22px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
     .rd-login .rd-card { width: 100%; border-radius: 26px 26px 0 0; padding: 22px 18px calc(24px + env(safe-area-inset-bottom)); }
-    @media (min-width: 700px) { .rd-sheet { left: 50%; right: auto; width: 520px; transform: translateX(-50%); border-radius: 26px 26px 0 0; } .rd-full { padding-left: calc(50% - 260px); padding-right: calc(50% - 260px); } }
+    @media (min-width: 700px) { .rd-sheet { left: 50%; right: auto; width: 520px; transform: translateX(-50%); } .rd-search-head, .rd-search-body { padding-left: calc(50% - 260px); padding-right: calc(50% - 260px); } }
   </style>
 
   <script>
     import { supabase } from '../lib/supabase.js';
     import { loadLeaflet, mapRetryBox, removeMapRetryBox } from '../lib/leafletLoader.js';
     import { addBaseMap } from '../lib/baseMap.js';
-    import { loadFeniGeo, findAreaAt, getLabelPoints, getFeniBounds } from '../data/feniAreas.js';
+    import { loadFeniGeo, findAreaAt, getLabelPoints } from '../data/feniAreas.js';
     import { fitFullFeni } from '../lib/feniMapView.js';
     import { addFeniOverlay } from '../lib/feniOverlay.js';
     import { fetchActiveRides, tripUrl } from '../lib/rideActive.js';
@@ -338,63 +390,75 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     import { getCurrentPosition } from '../lib/native-bridge.js';
     import { fetchDeliveryFare } from '../lib/fareCalc.js';
     import { fetchNearby, etaMinutes, carIcon } from '../lib/rideLive.js';
-    import { bindSatButton, addPlaceLabels, nearestPlace, getRoute, estimateRoute, loadFareSettings, fareFor, searchPlaces } from '../lib/rideMapKit.js';
-    import { FENI_CENTER, bn, estimateTrip, kmLabel, unionEnOf, upazilaBnOfUnionEn, pickupIcon, dropIcon, vehicleMeta } from '../lib/rideMap.js';
+    import { toggleSatellite, satPreferred, addPlaceLabels, nearestPlace, getRoute, estimateRoute, loadFareSettings, fareFor, searchPlaces } from '../lib/rideMapKit.js';
+    import { FENI_CENTER, bn, kmLabel, unionEnOf, pickupIcon, dropIcon, vehicleMeta } from '../lib/rideMap.js';
 
     const $ = (id) => document.getElementById(id);
     const DRAFT_KEY = 'sf_ride_draft';
-    const TITLES = { 1: 'রাইড চাই', 2: 'কোথায় যাবেন?', 3: 'গাড়ি বাছুন', 4: 'ভাড়া ঠিক করুন' };
+    const RECENT_KEY = 'sf_ride_recent';
     const ERR = {
       AUTH_REQUIRED: 'আগে লগইন করুন',
       PICKUP_AREA_REQUIRED: 'পিকআপের ইউনিয়ন বেছে নিন',
       DROP_AREA_INVALID: 'গন্তব্যের ইউনিয়ন ঠিক নেই, আবার বাছুন',
       DROP_REQUIRED: 'গন্তব্য দিন',
-      VEHICLE_TYPE_REQUIRED: 'কমপক্ষে ১টা গাড়ি বেছে নিন',
+      VEHICLE_TYPE_REQUIRED: 'একটা গাড়ি বেছে নিন',
       FARE_INVALID: 'ভাড়া ঠিকভাবে লিখুন',
       PASSENGERS_INVALID: 'যাত্রী সংখ্যা ঠিক নেই',
       TOO_MANY_OPEN: 'আপনার একটা রাইড এখন চলছে, আগে সেটা শেষ করুন বা বাতিল করুন',
       SERVICE_PAUSED: 'লোকাল রাইড এখন সাময়িক বন্ধ আছে, একটু পরে চেষ্টা করুন',
     };
+    // গাড়ির ধরন অনুযায়ী আইকনের রং (ডিজাইনের মতো)
+    const vColor = (n) => (/সিএনজি/.test(n) ? '#16A34A' : /অটো|ইজি/.test(n) ? '#D97706' : /মোটর|বাইক/.test(n) ? '#FF6B35' : /মাইক্রো/.test(n) ? '#2F6FED' : '#1B2A4A');
+    const PIN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0 1 14 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>';
+    const CLOCK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
 
     let L = null, map = null, geo = null, labels = null;
     let areas = [], types = [];
     let step = 1;
     const st = {
       pLat: null, pLng: null, pAreaId: '', pManual: false, pLand: '',
-      dAreaId: '', dLand: '', dLat: null, dLng: null, dManual: false,
-      types: [], pax: 1, fare: null, note: '',
+      dAreaId: '', dLand: '', dLat: null, dLng: null,
+      types: [], pax: 1, fare: null, fareEdited: false, note: '',
     };
     let suggest = null;
-    let route = null;        // { km, min, line, source } — পিকআপ→ড্রপ রাস্তা
-    let routeKey = '';
-    let fares = {};          // vehicle_type_id → ভাড়ার সেটিং
-    let ov = null, pMarker = null, dMarker = null, line = null;
+    let route = null, routeKey = '';
+    let fares = {};
+    let pMarker = null, dMarker = null, line = null;
     let carMarkers = [], nearT = null, nearAt = 0;
     const avail = {};
     let submitting = false;
+    let dropNearName = '', pickNearName = '';
 
     const toast = (m, t) => { if (window.showToast) window.showToast(m, t || 'error'); };
     const mk = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
     const areaById = (id) => areas.find((a) => a.id === id) || null;
     const findArea = (upa, uni) => areas.find((a) => a.name_bn === uni && (!upa || a.upazila === upa)) || null;
+    function areaAt(lat, lng) {
+      if (!geo) return null;
+      const hit = findAreaAt(lat, lng, geo);
+      return hit ? findArea(hit.upazilaName, hit.unionBn) : null;
+    }
     function save() { try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify(st)); } catch (_) {} }
     function load() { try { Object.assign(st, JSON.parse(sessionStorage.getItem(DRAFT_KEY) || '{}')); } catch (_) {} }
+    function recent() { try { const r = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); return Array.isArray(r) ? r.filter((x) => x && x.name && Number.isFinite(x.lat) && Number.isFinite(x.lng)).slice(0, 5) : []; } catch (_) { return []; } }
+    function pushRecent(p) {
+      try {
+        const list = recent().filter((x) => x.name !== p.name);
+        list.unshift(p);
+        localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 5)));
+      } catch (_) {}
+    }
 
     function dropPoint() {
       if (st.dLat != null && st.dLng != null) return { lat: st.dLat, lng: st.dLng };
-      const a = areaById(st.dAreaId);
-      if (!a || !labels) return null;
-      const en = unionEnOf(a.name_bn);
-      const pt = en && labels.unions[en];
-      return pt ? { lat: pt[0], lng: pt[1] } : null;
+      return null;
     }
-    // পিকআপ বিন্দু: পিন বাছা ইউনিয়নের ভেতরে থাকলে পিনই; বাইরে (যেমন হাতে ইউনিয়ন বাছা, পিন ডিফল্টে ফেনী শহরে) থাকলে ইউনিয়নের কেন্দ্র
+    // পিকআপ বিন্দু: পিন বাছা ইউনিয়নের ভেতরে থাকলে পিনই; বাইরে (হাতে ইউনিয়ন বাছা) হলে ইউনিয়নের কেন্দ্র
     function pickupPoint() {
       if (st.pLat == null) return null;
       const a = areaById(st.pAreaId);
       if (a && geo && labels) {
-        const hit = findAreaAt(st.pLat, st.pLng, geo);
-        const h = hit ? findArea(hit.upazilaName, hit.unionBn) : null;
+        const h = areaAt(st.pLat, st.pLng);
         if (!h || h.id !== a.id) {
           const en = unionEnOf(a.name_bn);
           const pt = en && labels.unions[en];
@@ -403,16 +467,15 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       }
       return { lat: st.pLat, lng: st.pLng, fixed: false };
     }
+    const keyOf = (p, d) => [p.lat, p.lng, d.lat, d.lng].map((v) => Math.round(v * 1e4)).join(',');
     function trip() {
-      const d = dropPoint();
-      const p = pickupPoint();
+      const d = dropPoint(), p = pickupPoint();
       if (!d || !p) return null;
       if (route && routeKey === keyOf(p, d)) return route;
       return estimateRoute(p, d);
     }
-    const keyOf = (p, d) => [p.lat, p.lng, d.lat, d.lng].map((v) => Math.round(v * 1e4)).join(',');
     let routeT = 0;
-    function scheduleRoute() {
+    function scheduleRoute(now) {
       clearTimeout(routeT);
       routeT = setTimeout(async () => {
         const p = pickupPoint(), d = dropPoint();
@@ -420,14 +483,14 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
         const k = keyOf(p, d);
         if (route && routeKey === k) return;
         const r = await getRoute(p, d);
-        if (keyOf(pickupPoint() || p, dropPoint() || d) !== k) return;
+        const p2 = pickupPoint(), d2 = dropPoint();
+        if (!p2 || !d2 || keyOf(p2, d2) !== k) return;
         route = r; routeKey = k;
-        if (step === 2) paintDrop();
-        if (step === 3) { renderVehicles(true); if (map) drawForStep(); }
-      }, 700);
+        if (step === 3) paintDrop();
+        if (step === 4) { if (!st.fareEdited) suggest = null; renderVehicles(true); if (map) drawForStep(); }
+      }, now ? 0 : 700);
     }
 
-    // ---------- সিলেক্ট ----------
     function fillUpazilas(sel) {
       const seen = [];
       areas.forEach((a) => { if (a.upazila && !seen.includes(a.upazila)) seen.push(a.upazila); });
@@ -442,121 +505,110 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     }
 
     // ---------- ধাপ ----------
-    function paintDots() {
-      $('rdDots').querySelectorAll('i').forEach((d, i) => {
-        d.className = i + 1 === step ? 'on' : i + 1 < step ? 'done' : '';
-      });
-      $('rdDots').setAttribute('aria-label', 'ধাপ ' + bn(step) + ' / ৪');
-      $('rdTitle').textContent = TITLES[step];
-    }
     function showStep(n, push) {
       step = n;
       $('rd').dataset.step = String(n);
       [1, 2, 3, 4].forEach((i) => { $('rdS' + i).hidden = i !== n; });
-      $('rdDropTop').hidden = n !== 2;
-      if (n !== 2) dropViewSet = false;
-      if (n === 2) $('rdPinTag').textContent = 'এখানে নামবেন';
-      else if (n === 1) paintPickup();
-      paintDots();
+      $('rdPinTag').textContent = n === 3 ? 'এখানে নামবেন' : 'এখান থেকে উঠবেন';
       if (push) history.pushState({ rdStep: n }, '', location.pathname + location.search);
-      if (map) setTimeout(() => drawForStep(), 30);
-      if (n === 3) renderVehicles();
-      if (n === 4) renderFare();
+      if (n === 1) { paintPickup(); renderChips(); }
+      if (n === 2) openSearch();
+      if (n === 3) { dropViewSet = false; paintDrop(); }
+      if (n === 4) { renderVehicles(); renderFare(); }
+      if (map && n !== 2) setTimeout(() => { map.invalidateSize(); placeFloat(); drawForStep(); }, 30);
     }
+    function goStep(n) { showStep(n, true); }
 
     // ---------- ম্যাপ ----------
-    function sheetPad() {
+    function sheetTop() {
       const s = $('rdS' + step);
-      const h = s && !s.hidden ? s.getBoundingClientRect().height : 0;
-      const top = step === 2 ? $('rdDropTop').getBoundingClientRect().height : 70;
-      return { paddingTopLeft: [30, top + 20], paddingBottomRight: [30, h + 30] };
+      const rdRect = $('rd').getBoundingClientRect();
+      return s && !s.hidden ? s.getBoundingClientRect().top - rdRect.top : rdRect.height;
+    }
+    function topBottom() {
+      const rdRect = $('rd').getBoundingClientRect();
+      const el = step === 3 ? $('rdSeg') : $('rdTop');
+      return el.getBoundingClientRect().bottom - rdRect.top;
+    }
+    // আমার-লোকেশন বোতাম আর গাড়ির চিপ শিটের ঠিক ওপরে
+    function placeFloat() {
+      const h = $('rd').getBoundingClientRect().height;
+      const b = h - sheetTop() + 14;
+      $('rdLocate').style.bottom = b + 'px';
+      $('rdNear').style.bottom = (b + 7) + 'px';
+      placePin();
+    }
+    function sheetPad() {
+      const h = $('rd').getBoundingClientRect().height;
+      return { paddingTopLeft: [30, topBottom() + 24], paddingBottomRight: [30, h - sheetTop() + 30] };
     }
     function clearRoute() {
       [pMarker, dMarker, line].forEach((x) => { if (x) map.removeLayer(x); });
       pMarker = dMarker = line = null;
     }
-    // গন্তব্যের ইউনিয়ন হাইলাইট — শেয়ার্ড ওভারলের স্টাইলে (src/lib/feniOverlay.js)
-    function styleUnions() {
-      if (!ov) return;
-      const sel = areaById(st.dAreaId);
-      ov.highlight(sel && (step === 2 || step === 3) ? unionEnOf(sel.name_bn) : null);
-    }
     function drawForStep() {
+      if (!map) return;
       placePin();
       clearRoute();
-      styleUnions();
       if (step !== 1) clearCars();
       if (step === 1) {
-        map.dragging.enable();
         if (st.pLat != null) centerOnPin(st.pLat, st.pLng, Math.max(map.getZoom(), 15));
         return;
       }
       const pp = pickupPoint();
-      if (pp) pMarker = L.marker([pp.lat, pp.lng], { icon: pickupIcon(L), interactive: false }).addTo(map);
-      if (step === 2) {
-        // ড্রপ: মাঝের স্থির পিন (ম্যাপ সরালে বদলায়) — আগের ড্রপ থাকলে সেখানে, নইলে পিকআপের কাছে
+      if (step === 3) {
+        if (pp) pMarker = L.marker([pp.lat, pp.lng], { icon: pickupIcon(L), interactive: false }).addTo(map);
         const d0 = dropPoint();
         const c = d0 || pp;
-        if (c && !dropViewSet) { dropViewSet = true; centerOnPin(c.lat, c.lng, d0 ? 16 : 14); }
+        if (c && !dropViewSet) { dropViewSet = true; centerOnPin(c.lat, c.lng, d0 ? 17 : 15); }
         return;
       }
+      if (step !== 4) return;
       const d = dropPoint();
+      if (pp) pMarker = L.marker([pp.lat, pp.lng], { icon: pickupIcon(L), interactive: false }).addTo(map);
       if (d) {
         dMarker = L.marker([d.lat, d.lng], { icon: dropIcon(L), interactive: false }).addTo(map);
         const tr = trip();
         if (pp) {
           const solid = tr && tr.source === 'osrm' && tr.line && tr.line.length > 2;
           line = L.polyline(solid ? tr.line : [[pp.lat, pp.lng], [d.lat, d.lng]], solid
-            ? { color: '#1B2A4A', weight: 5, opacity: 0.85, interactive: false }
-            : { color: '#1B2A4A', weight: 3, dashArray: '8 8', interactive: false }).addTo(map);
+            ? { color: '#1B2A4A', weight: 6, opacity: 0.9, interactive: false, lineCap: 'round', lineJoin: 'round' }
+            : { color: '#1B2A4A', weight: 4, dashArray: '8 10', interactive: false }).addTo(map);
         }
       }
-      const pts = [];
-      if (pp) pts.push([pp.lat, pp.lng]);
-      if (d) pts.push([d.lat, d.lng]);
-      if (line && pts.length === 2) map.fitBounds(line.getBounds(), Object.assign({ maxZoom: 16 }, sheetPad()));
-      else if (pts.length === 2) map.fitBounds(pts, Object.assign({ maxZoom: 15 }, sheetPad()));
+      if (line) map.fitBounds(line.getBounds(), Object.assign({ maxZoom: 16 }, sheetPad()));
+      else if (pp && d) map.fitBounds([[pp.lat, pp.lng], [d.lat, d.lng]], Object.assign({ maxZoom: 15 }, sheetPad()));
     }
 
-    // পিনের ডগা (স্ক্রিনে ৩৮%/৫২% উচ্চতায়) = আসল লোকেশন। আগে ম্যাপের মাঝখান (৫০%) নেওয়া হতো —
-    // পিন আর লোকেশনের মধ্যে ~১০০ পিক্সেল (জুম ১৬-এ প্রায় ২০০ মিটার) ফারাক হতো (ডিসে ২০২৬ ঠিক করা)।
-    // পিনটা ওপরের বার আর নিচের শিটের মাঝখানের খালি জায়গার মাঝে বসে (ধাপ ১ ও ২)
+    // পিন: ওপরের বার আর নিচের শিটের মাঝের খালি জায়গার মাঝখানে; পিনের ডগা = আসল লোকেশন
     function placePin() {
       const pin = $('rdPin');
-      if (!pin || (step !== 1 && step !== 2)) return;
-      const rdRect = $('rd').getBoundingClientRect();
-      const topEl = step === 2 ? $('rdDropTop') : $('rdTop');
-      const topB = topEl ? topEl.getBoundingClientRect().bottom - rdRect.top : 70;
-      const s = $('rdS' + step);
-      const sheetT = s && !s.hidden ? s.getBoundingClientRect().top - rdRect.top : rdRect.height;
-      const pinH = 56 + 34; // পিন + লেখা
+      if (!pin || (step !== 1 && step !== 3)) return;
+      const topB = topBottom();
+      const sheetT = sheetTop();
+      const pinH = 56 + 36;
       const tip = Math.max(topB + pinH + 6, Math.min(sheetT - 20, (topB + sheetT) / 2 + pinH / 2));
       pin.style.top = Math.round(tip + 4) + 'px';
     }
     function pinPoint() {
       const size = map.getSize();
-      const pin = $('rdPin');
-      const top = pin ? parseFloat(getComputedStyle(pin).top) : NaN;
+      const top = parseFloat(getComputedStyle($('rdPin')).top);
       const y = Number.isFinite(top) && top > 0 ? top - 4 : size.y / 2;
       return L.point(size.x / 2, y);
     }
     function pinLatLng() { return map.containerPointToLatLng(pinPoint()); }
     function centerOnPin(lat, lng, zoom) {
       map.setView([lat, lng], zoom, { animate: false });
-      const size = map.getSize();
-      const dy = size.y / 2 - pinPoint().y;
+      const dy = map.getSize().y / 2 - pinPoint().y;
       if (Math.abs(dy) > 1) map.panBy([0, dy], { animate: false });
     }
+
     function updatePickupFromMap() {
-      if (step !== 1) return;
+      if (step !== 1 || !map) return;
       const c = pinLatLng();
       st.pLat = Math.round(c.lat * 1e6) / 1e6;
       st.pLng = Math.round(c.lng * 1e6) / 1e6;
-      if (!st.pManual && geo) {
-        const hit = findAreaAt(c.lat, c.lng, geo);
-        const a = hit ? findArea(hit.upazilaName, hit.unionBn) : null;
-        st.pAreaId = a ? a.id : '';
-      }
+      if (!st.pManual && geo) { const a = areaAt(c.lat, c.lng); st.pAreaId = a ? a.id : ''; }
       paintPickup();
       save();
       scheduleNearby();
@@ -564,34 +616,24 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     }
 
     let dropViewSet = false;
-    let dropNearName = '', pickNearName = '';
     let dropNearT = 0;
     function updateDropFromMap() {
-      if (step !== 2 || !map) return;
+      if (step !== 3 || !map) return;
       const c = pinLatLng();
-      st.dLat = Math.round(c.lat * 1e6) / 1e6;
-      st.dLng = Math.round(c.lng * 1e6) / 1e6;
-      if (geo) {
-        const hit = findAreaAt(c.lat, c.lng, geo);
-        const a = hit ? findArea(hit.upazilaName, hit.unionBn) : null;
-        if (!st.dManual || (a && a.id !== st.dAreaId)) { st.dManual = false; setDropArea(a ? a.id : ''); }
-      }
+      const lat = Math.round(c.lat * 1e6) / 1e6, lng = Math.round(c.lng * 1e6) / 1e6;
+      // খোঁজা জায়গা থেকে ৪০ মিটারের বেশি সরালে আর সেই নাম না
+      if (st.dLand && st.dLat != null && Math.abs(lat - st.dLat) + Math.abs(lng - st.dLng) > 0.0004) st.dLand = '';
+      st.dLat = lat; st.dLng = lng;
+      const a = areaAt(lat, lng);
+      st.dAreaId = a ? a.id : '';
       paintDrop(); save(); scheduleRoute();
       clearTimeout(dropNearT);
-      $('rdDNear').textContent = '';
+      dropNearName = '';
       dropNearT = setTimeout(async () => {
         const np = await nearestPlace(st.dLat, st.dLng);
         dropNearName = np ? np.name + '-এর কাছে' : '';
-        if (step === 2) $('rdDNear').textContent = np ? '📍 ' + np.name + '-এর কাছে' : '';
-      }, 500);
-    }
-    function setDropArea(id) {
-      st.dAreaId = id || '';
-      const a = areaById(st.dAreaId);
-      if (a) { $('rdDUpa').value = a.upazila; fillUnions($('rdDUni'), a.upazila, a.id); }
-      $('rdDUpa').classList.toggle('picked', !!a);
-      $('rdDUni').classList.toggle('picked', !!a);
-      styleUnions();
+        if (step === 3) paintDrop();
+      }, 450);
     }
     let pickNearT = 0;
     function pickupNear() {
@@ -599,14 +641,14 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       pickNearT = setTimeout(async () => {
         if (st.pLat == null || step !== 1) return;
         const np = await nearestPlace(st.pLat, st.pLng);
-        const a = areaById(st.pAreaId);
         pickNearName = np ? np.name + '-এর কাছে' : '';
-        if (np && a && !st.pLand) $('rdPSub').textContent = '📍 ' + np.name + '-এর কাছে · ' + a.upazila;
-      }, 500);
+        paintPickup();
+      }, 450);
     }
+    const pickupLabel = () => { const a = areaById(st.pAreaId); return st.pLand || pickNearName || (a ? a.name_bn : ''); };
 
     // ---------- আশেপাশের গাড়ি (ধাপ ১) ----------
-    function clearCars() { carMarkers.forEach((m) => map.removeLayer(m)); carMarkers = []; }
+    function clearCars() { if (map) carMarkers.forEach((m) => map.removeLayer(m)); carMarkers = []; }
     function scheduleNearby() {
       clearTimeout(nearT);
       nearT = setTimeout(loadNearby, Date.now() - nearAt > 20000 ? 300 : 1500);
@@ -624,111 +666,123 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       if (r.count > 0) {
         box.className = 'rd-near';
         const m = etaMinutes(Number(r.nearest_km));
-        box.textContent = 'আশেপাশে ' + bn(r.count) + 'টা গাড়ি অনলাইন' + (m ? ' · সবচেয়ে কাছেরটা ~' + bn(m) + ' মিনিট দূরে' : '');
+        box.textContent = 'আশেপাশে ' + bn(r.count) + 'টা গাড়ি' + (m ? ' · সবচেয়ে কাছে ~' + bn(m) + ' মিনিট' : '');
       } else {
         box.className = 'rd-near none';
-        box.textContent = 'এখন কাছাকাছি কোনো গাড়ি অনলাইন নেই, তবু রিকোয়েস্ট দিলে এলাকার চালকদের জানানো হবে';
+        box.textContent = 'কাছে এখন গাড়ি অনলাইন নেই, রিকোয়েস্ট দিলে জানানো হবে';
       }
     }
     setInterval(() => { if (!document.hidden && step === 1) loadNearby(); }, 30000);
 
     function paintPickup() {
       const a = areaById(st.pAreaId);
-      const box = $('rdPName').closest('.rd-place');
-      box.classList.toggle('bad', !a);
+      const row = $('rdPName').closest('.rd-prow');
+      row.classList.toggle('bad', !!(st.pLat != null && !a));
       if (a) {
-        $('rdPName').textContent = (st.pLand || a.name_bn);
-        $('rdPSub').textContent = (st.pLand ? a.name_bn + ' · ' : 'ইউনিয়ন · ') + a.upazila;
-        if (step === 1) $('rdPinTag').textContent = 'এখান থেকে উঠবেন';
+        $('rdPName').textContent = pickupLabel() + (pickupLabel() === a.name_bn ? '' : ', ' + a.name_bn);
+        $('rdPSub').textContent = a.upazila;
+        $('rdPinTag').textContent = step === 3 ? 'এখানে নামবেন' : 'এখান থেকে উঠবেন';
       } else {
         $('rdPName').textContent = st.pLat == null ? 'লোকেশন খোঁজা হচ্ছে…' : 'ফেনী জেলার বাইরে';
         $('rdPSub').textContent = st.pLat == null ? '' : 'পিন ফেনীর ভেতরে আনুন, অথবা "বদলান" চেপে ইউনিয়ন বাছুন';
         if (step === 1) $('rdPinTag').textContent = 'পিন ফেনীর ভেতরে আনুন';
       }
-      $('rdNext1').disabled = !a || st.pLat == null;
-      if (!$('rdPSel').hidden && a) {
-        $('rdPUpa').value = a.upazila;
-        fillUnions($('rdPUni'), a.upazila, a.id);
-      }
+      if (!$('rdPEdit').hidden && a) { $('rdPUpa').value = a.upazila; fillUnions($('rdPUni'), a.upazila, a.id); }
     }
 
-    async function initMap() {
-      try {
-        await loadLeaflet();
-        L = window.L;
-        removeMapRetryBox($('rdMap'));
-      } catch (_) {
-        mapRetryBox($('rdMap'), initMap);
-        return;
-      }
-      if (map) return;
-      const start = st.pLat != null ? [st.pLat, st.pLng] : FENI_CENTER;
-      map = L.map('rdMap', { zoomControl: false, attributionControl: true }).setView(start, st.pLat != null ? 16 : 13);
-      addBaseMap(L, map, { poi: true }).catch(() => {});
-      map.on('movestart', () => { if (step === 1) $('rd').classList.add('dragging'); });
-      map.on('movestart', () => { if (step === 2) $('rd').classList.add('dragging'); });
-      map.on('moveend', () => { $('rd').classList.remove('dragging'); updatePickupFromMap(); updateDropFromMap(); });
-      bindSatButton(L, map, $('rdSat'));
-      addPlaceLabels(L, map);
-      try {
-        geo = await loadFeniGeo();
-        labels = getLabelPoints(geo);
-        // শেয়ার্ড ফেনী ম্যাপ: বর্ডার + নাম + ফ্রি প্যান; ধাপ ২-এ ইউনিয়নে ট্যাপ = গন্তব্য বাছাই
-        ov = await addFeniOverlay(L, map, {
-          geo,
-          onAreaTap: (hit) => {
-            if (true || step !== 2 || !hit) return; // ডিসে ২০২৬: ড্রপ এখন স্থির পিনে, ইউনিয়নে চাপলে পিন লাফায় না
-            const en = hit.union;
-            const upa = en ? upazilaBnOfUnionEn(en) : '';
-            const a = en ? areas.find((x) => unionEnOf(x.name_bn) === en && (!upa || x.upazila === upa)) : null;
-            if (a) pickDrop(a.id);
-          },
-        });
-      } catch (_) { geo = null; }
-      if (st.pLat == null) locate(true); else updatePickupFromMap();
-      drawForStep();
+    // ---------- সাম্প্রতিক চিপ (ধাপ ১) ----------
+    function renderChips() {
+      const box = $('rdChips');
+      box.textContent = '';
+      const list = recent().slice(0, 3);
+      box.hidden = !list.length;
+      list.forEach((p) => {
+        const b = mk('button'); b.type = 'button';
+        b.innerHTML = CLOCK_SVG;
+        b.appendChild(mk('span', null, p.name));
+        b.addEventListener('click', () => choosePlace(p));
+        box.appendChild(b);
+      });
     }
 
-    function locate(silent) {
-      getCurrentPosition((pos) => {
-        const lat = pos.coords.latitude, lng = pos.coords.longitude;
-        // ফেনীর বাইরে (প্রবাস ইত্যাদি) হলে সেখানে যাবে না, ফেনীর পুরো ম্যাপ দেখাবে
-        if (geo && !findAreaAt(lat, lng, geo)) {
-          toast('আপনি এখন ফেনীর বাইরে আছেন — ম্যাপ সরিয়ে ফেনীর ভেতরে পিন বসান', 'warning');
-          if (map) fitFullFeni(map, geo, sheetPad());
-          return;
-        }
-        st.pManual = false;
-        if (map) centerOnPin(lat, lng, 17);
-      }, () => {
-        if (!silent) toast('লোকেশন পাওয়া যায়নি। ম্যাপ সরিয়ে পিন বসান।', 'warning');
-        if (st.pLat == null && map && geo) fitFullFeni(map, geo, sheetPad());
-        else if (st.pLat == null && map) updatePickupFromMap();
-      }, { enableHighAccuracy: true, timeout: 9000 });
+    // ---------- ধাপ ২: খোঁজা ----------
+    function openSearch() {
+      const a = areaById(st.pAreaId);
+      $('rdSPick').textContent = a ? pickupLabel() + (pickupLabel() === a.name_bn ? '' : ', ' + a.name_bn) : 'পিকআপ ঠিক করুন';
+      renderRecent();
+      setTimeout(() => { try { $('rdQ').focus(); } catch (_) {} }, 80);
     }
+    function placeRow(p, icon, cls) {
+      const b = mk('button', 'rd-row'); b.type = 'button';
+      const ic = mk('span', 'rd-row-ic' + (cls ? ' ' + cls : '')); ic.innerHTML = icon;
+      const t = mk('span', 'rd-row-t');
+      t.append(mk('b', null, p.name), mk('small', null, p.sub || ''));
+      b.append(ic, t);
+      const pp = pickupPoint();
+      if (pp && Number.isFinite(p.lat)) b.appendChild(mk('span', 'rd-row-km', kmLabel(estimateRoute(pp, p).km)));
+      b.addEventListener('click', () => choosePlace(p));
+      return b;
+    }
+    function renderRecent() {
+      const box = $('rdRec');
+      box.textContent = '';
+      const list = $('rdQ').value.trim().length >= 2 ? [] : recent();
+      $('rdRecCap').hidden = !list.length;
+      list.forEach((p) => box.appendChild(placeRow(p, CLOCK_SVG)));
+    }
+    // জায়গা বাছলে: ফেনীর ভেতরে হলে সোজা গাড়ি বাছাই (ধাপ ৪)
+    function choosePlace(p) {
+      const a = areaAt(p.lat, p.lng);
+      if (geo && !a) { toast('এই জায়গাটা ফেনী জেলার বাইরে, ম্যাপে পিন বসিয়ে দেখুন', 'warning'); return; }
+      st.dLat = Math.round(p.lat * 1e6) / 1e6; st.dLng = Math.round(p.lng * 1e6) / 1e6;
+      st.dAreaId = a ? a.id : '';
+      st.dLand = String(p.name || '').slice(0, 120);
+      dropNearName = '';
+      suggest = null; save();
+      scheduleRoute(true);
+      goStep(4);
+    }
+    let sT = 0, sSeq = 0;
+    $('rdQ').addEventListener('input', (e) => {
+      clearTimeout(sT);
+      const q = e.target.value.trim();
+      $('rdQClear').hidden = !q;
+      const box = $('rdRes');
+      renderRecent();
+      if (q.length < 2) { box.textContent = ''; $('rdResCap').hidden = true; return; }
+      const my = ++sSeq;
+      sT = setTimeout(async () => {
+        const list = await searchPlaces(q);
+        if (my !== sSeq) return;
+        box.textContent = '';
+        $('rdResCap').hidden = false;
+        if (!list.length) { box.appendChild(mk('p', 'rd-empty', 'পাওয়া যায়নি — "ম্যাপে পিন বসান" চেপে জায়গা দিন')); return; }
+        list.slice(0, 8).forEach((r) => box.appendChild(placeRow({ name: r.name, sub: r.upazila || '', lat: Number(r.lat), lng: Number(r.lng) }, PIN_SVG)));
+      }, 300);
+    });
+    $('rdQClear').addEventListener('click', () => { $('rdQ').value = ''; $('rdQ').dispatchEvent(new Event('input')); $('rdQ').focus(); });
+    $('rdPinMap').addEventListener('click', () => goStep(3));
+    $('rdSPick').addEventListener('click', () => history.back());
 
-    // ---------- ধাপ ২: গন্তব্য ----------
-    // হাতে ইউনিয়ন বাছলে (ঘর থেকে বা ম্যাপে ইউনিয়নে চাপলে) পিন সেই ইউনিয়নের মাঝে চলে যায়
-    function pickDrop(areaId) {
-      setDropArea(areaId);
-      const a = areaById(st.dAreaId);
-      st.dManual = !!a;
-      const en = a && unionEnOf(a.name_bn);
-      const pt = en && labels && labels.unions[en];
-      if (pt && map && step === 2) centerOnPin(pt[0], pt[1], 15);
-      paintDrop();
-      save();
-    }
+    // ---------- ধাপ ৩ ----------
     function paintDrop() {
       const a = areaById(st.dAreaId);
-      $('rdDName').textContent = a ? (st.dLand ? st.dLand + ' · ' : '') + a.name_bn + ', ' + a.upazila : (st.dLat != null ? 'ফেনী জেলার বাইরে — পিন ভেতরে আনুন' : 'ইউনিয়ন বাছুন');
-      const t = trip();
+      const box = $('rdDName').closest('.rd-dest');
+      box.classList.toggle('bad', !!(st.dLat != null && !a));
+      if (a) {
+        $('rdDName').textContent = st.dLand || dropNearName || a.name_bn;
+        $('rdDSub').textContent = a.name_bn + ', ' + a.upazila;
+      } else {
+        $('rdDName').textContent = st.dLat != null ? 'ফেনী জেলার বাইরে' : 'পিন সরিয়ে জায়গা দিন';
+        $('rdDSub').textContent = st.dLat != null ? 'পিন ফেনীর ভেতরে আনুন' : '';
+      }
+      const t = a ? trip() : null;
       $('rdDKm').textContent = t ? kmLabel(t.km) : '';
-      $('rdDMin').textContent = t ? (t.source === 'osrm' ? 'রাস্তায় ' : 'আনুমানিক ') + bn(t.min) + ' মিনিট' : '';
-      $('rdNext2').disabled = !a;
+      $('rdDMin').textContent = t ? (t.source === 'osrm' ? 'রাস্তায় ~' : 'আনুমানিক ~') + bn(t.min) + ' মিনিট' : '';
+      $('rdNext3').disabled = !a;
     }
 
-    // ---------- ধাপ ৩: গাড়ি ----------
+    // ---------- ধাপ ৪: গাড়ি ----------
     async function loadAvail() {
       if (!st.pAreaId) return;
       await Promise.all(types.map(async (t) => {
@@ -739,107 +793,93 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
           avail[key] = !error && data ? data.online === true : null;
         } catch (_) { avail[key] = null; }
       }));
-      if (step === 3) renderVehicles(true);
+      if (step === 4) renderVehicles(true);
     }
+    const typeFare = (id) => { const t = trip(); return t ? fareFor(t.km, fares[id]) : null; };
     function renderVehicles(fromAvail) {
-      const pa = areaById(st.pAreaId), da = areaById(st.dAreaId), t = trip();
+      const da = areaById(st.dAreaId), t = trip();
       const r = $('rdRoute');
       r.textContent = '';
-      r.append(mk('i'), document.createTextNode(st.pLand || (pa ? pa.name_bn : 'পিকআপ')), mk('span', null, '→'), mk('i', 'o'), document.createTextNode(st.dLand || (da ? da.name_bn : '')));
-      if (t) r.appendChild(mk('b', null, kmLabel(t.km) + ' · ' + bn(t.min) + ' মিনিট'));
+      r.append(mk('i', 'g'), mk('span', null, pickupLabel() || 'পিকআপ'), document.createTextNode('→'), mk('i', 'n'));
+      r.appendChild(mk('b', null, st.dLand || dropNearName || (da ? da.name_bn : '')));
+      const chip = $('rdKmChip');
+      chip.hidden = !t;
+      if (t) chip.textContent = kmLabel(t.km) + ' · ~' + bn(t.min) + ' মিনিট';
+      // আগে একাধিক বাছা থাকলে প্রথমটা রাখো; কিছু না থাকলে প্রথম অনলাইন গাড়ি
+      if (st.types.length > 1) st.types = [st.types[0]];
+      if (!st.types.length && types.length) {
+        const on = types.find((x) => avail[st.pAreaId + ':' + x.id] === true);
+        st.types = [(on || types[0]).id];
+      }
       const box = $('rdVList');
       box.textContent = '';
-      [['union', 'নিজের ইউনিয়নের গাড়ি'], ['upazila', 'পুরো উপজেলার গাড়ি']].forEach(([scope, title]) => {
-        const list = types.filter((x) => (scope === 'upazila') === (x.area_scope === 'upazila'));
-        if (!list.length) return;
-        box.appendChild(mk('div', 'rd-grp', title));
-        list.forEach((ty) => {
-          const on = st.types.includes(ty.id);
-          const meta = vehicleMeta(ty.name_bn);
-          const b = mk('button', 'rd-v');
-          b.type = 'button';
-          b.setAttribute('aria-pressed', String(on));
-          const ic = mk('span', 'rd-v-ic'); ic.innerHTML = meta.icon;
-          const tx = mk('span', 'rd-v-t');
-          tx.appendChild(mk('b', null, ty.name_bn));
-          const sm = mk('small');
-          if (meta.seats) sm.appendChild(document.createTextNode(bn(meta.seats) + ' জন বসতে পারবে · '));
-          const k = st.pAreaId + ':' + ty.id;
-          if (!(k in avail)) sm.appendChild(mk('span', 'off', 'দেখা হচ্ছে…'));
-          else if (avail[k] === true) sm.appendChild(mk('span', 'on', 'ড্রাইভার অনলাইন আছে'));
-          else if (avail[k] === false) sm.appendChild(mk('span', 'off', 'এখন কেউ অনলাইন নেই'));
-          tx.appendChild(sm);
-          const ck = mk('span', 'rd-v-check'); ck.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>';
-          const f = t ? fareFor(t.km, fares[ty.id]) : null;
-          b.append(ic, tx);
-          if (f) b.appendChild(mk('span', 'rd-v-fare', '~৳' + bn(f)));
-          b.appendChild(ck);
-          b.addEventListener('click', () => {
-            const i = st.types.indexOf(ty.id);
-            if (i >= 0) st.types.splice(i, 1); else st.types.push(ty.id);
-            save(); renderVehicles(true);
-          });
-          box.appendChild(b);
+      types.forEach((ty) => {
+        const sel = st.types[0] === ty.id;
+        const meta = vehicleMeta(ty.name_bn);
+        const b = mk('button', 'rd-v'); b.type = 'button';
+        b.setAttribute('aria-pressed', String(sel));
+        const ic = mk('span', 'rd-v-ic'); ic.innerHTML = meta.icon; ic.style.color = vColor(ty.name_bn);
+        const tx = mk('span', 'rd-v-t');
+        tx.appendChild(mk('b', null, ty.name_bn));
+        const sm = mk('small');
+        if (meta.seats) sm.appendChild(document.createTextNode(bn(meta.seats) + ' জন · '));
+        const k = st.pAreaId + ':' + ty.id;
+        if (!(k in avail)) sm.appendChild(mk('span', 'off', 'দেখা হচ্ছে…'));
+        else if (avail[k] === true) sm.appendChild(mk('span', 'on', 'ড্রাইভার অনলাইন আছে'));
+        else sm.appendChild(mk('span', 'off', 'এখন কেউ অনলাইন নেই'));
+        tx.appendChild(sm);
+        b.append(ic, tx);
+        const f = typeFare(ty.id);
+        if (f) b.appendChild(mk('b', 'rd-v-fare', '৳' + bn(f)));
+        b.addEventListener('click', () => {
+          if (st.types[0] === ty.id) return;
+          st.types = [ty.id];
+          suggest = null;
+          save(); renderVehicles(true); renderFare();
         });
+        box.appendChild(b);
       });
-      $('rdPax').textContent = bn(st.pax);
-      $('rdNext3').disabled = !st.types.length;
+      const off = st.types.length && avail[st.pAreaId + ':' + st.types[0]] === false;
+      $('rdWarn').hidden = !off;
+      if (off) $('rdWarn').textContent = 'এই গাড়ির কেউ এখন অনলাইনে নেই। রিকোয়েস্ট দিলে এলাকার চালকদের নোটিফিকেশন যাবে, রিকোয়েস্ট ৩০ মিনিট চালু থাকবে।';
+      $('rdPax').textContent = bn(st.pax) + ' জন';
+      paintCta();
       if (!fromAvail) loadAvail();
+      if (fromAvail && suggest == null) renderFare();
+    }
+    function paintCta() {
+      const ty = types.find((x) => x.id === st.types[0]);
+      const f = Math.round(Number($('rdFare').value) || 0);
+      $('rdSubmit').textContent = (ty ? ty.name_bn + ' খুঁজুন' : 'রাইড খুঁজুন') + (f ? ' · ৳' + bn(f) : '');
+      $('rdSubmit').disabled = !ty;
     }
 
-    // ---------- ধাপ ৪: ভাড়া ----------
+    // ---------- ভাড়া ----------
     async function renderFare() {
-      const pa = areaById(st.pAreaId), da = areaById(st.dAreaId), t = trip();
-      const s = $('rdSummary');
-      s.textContent = '';
-      const sum = mk('div', 'rd-sum');
-      const ln = mk('div', 'rd-sum-line'); ln.append(mk('i'), mk('span'), mk('i', 'o'));
-      const tx = mk('div', 'rd-sum-t');
-      const p = mk('div'); p.append(mk('small', null, 'পিকআপ'), mk('b', null, [st.pLand, pa && pa.name_bn, pa && pa.upazila].filter(Boolean).join(' · ')));
-      const d = mk('div'); d.append(mk('small', null, 'গন্তব্য'), mk('b', null, [st.dLand, da && da.name_bn, da && da.upazila].filter(Boolean).join(' · ')));
-      tx.append(p, d); sum.append(ln, tx); s.appendChild(sum);
-      const tags = mk('div', 'rd-tags');
-      types.filter((x) => st.types.includes(x.id)).forEach((x) => tags.appendChild(mk('span', null, x.name_bn)));
-      tags.appendChild(mk('span', null, bn(st.pax) + ' জন যাত্রী'));
-      if (t) tags.appendChild(mk('span', null, kmLabel(t.km)));
-      s.appendChild(tags);
-      // বাছাই করা কোনো গাড়ির চালক অনলাইনে না থাকলে আগেই সত্যি কথা জানাও (local_ride_availability, ধাপ ৩-এর ফল)
-      const allOff = st.types.length && st.types.every((id) => avail[st.pAreaId + ':' + id] === false);
-      if (allOff) {
-        const wn = mk('div', 'rd-warn');
-        wn.append(mk('b', null, 'এখন আপনার বাছাই করা গাড়ির কোনো চালক অনলাইনে নেই'), mk('span', null, 'রিকোয়েস্ট দিলে এলাকার চালকদের নোটিফিকেশন যাবে। অফার পেতে কিছুটা সময় লাগতে পারে, রিকোয়েস্ট ৩০ মিনিট চালু থাকবে।'));
-        s.appendChild(wn);
-      }
-      $('rdNote').value = st.note || '';
-      if (st.fare) $('rdFare').value = String(st.fare);
-      if (suggest == null) {
-        // গাড়ি অনুযায়ী (রাস্তার দূরত্বে); একাধিক গাড়ি বাছলে সবচেয়ে কম। সেটিং না থাকলে আগের ডেলিভারি হিসাব।
-        const list = t ? st.types.map((id) => fareFor(t.km, fares[id])).filter(Boolean) : [];
-        if (list.length) suggest = Math.min(...list);
-        else {
+      const da = areaById(st.dAreaId), t = trip();
+      if (suggest == null && st.types.length) {
+        const f = typeFare(st.types[0]);
+        if (f) suggest = f;
+        else if (!Object.keys(fares).length) {
           const dp = dropPoint();
           const r = dp && st.pLat != null ? await fetchDeliveryFare({ pickup: { lat: st.pLat, lng: st.pLng }, drop: dp, dropUnion: da ? da.name_bn : null, skipPromo: true }) : null;
           suggest = r && r.enabled && r.fare ? Math.round(r.fare) : 0;
         }
       }
-      if (suggest) {
-        $('rdFareHint').textContent = 'সাজেস্টেড ভাড়া ৳' + bn(suggest) + (t ? ' (' + kmLabel(t.km) + ')' : '') + ' · ড্রাইভার চাইলে অন্য দাম অফার করবেন';
-        if (!$('rdFare').value) { $('rdFare').value = String(suggest); st.fare = suggest; }
-      } else {
-        $('rdFareHint').textContent = 'যে ভাড়া দিতে চান লিখুন · ড্রাইভার চাইলে অন্য দাম অফার করবেন';
-      }
-      paintReset();
+      if (suggest && (!st.fareEdited || !st.fare)) { st.fare = suggest; st.fareEdited = false; }
+      $('rdFare').value = st.fare ? String(st.fare) : '';
+      $('rdFareHint').textContent = suggest ? 'সাজেস্টেড ৳' + bn(suggest) + (t ? ' · ' + kmLabel(t.km) : '') : 'যে ভাড়া দিতে চান লিখুন';
+      $('rdNote').value = st.note || '';
+      paintReset(); paintCta();
     }
     function setFare(v) {
       const n = Math.max(1, Math.min(100000, Math.round(Number(v) || 0)));
-      $('rdFare').value = String(n); st.fare = n; save(); paintReset();
+      $('rdFare').value = String(n); st.fare = n; st.fareEdited = n !== suggest; save(); paintReset(); paintCta();
     }
-    // −/+ ৫ করে; ৫-এর গুণিতকে না থাকলে আগে পরের/আগের গুণিতকে যায় (৪৭ → ৫০ / ৪৫)
     function stepFare(dir) {
       const c = Number($('rdFare').value) || 0;
       setFare(dir > 0 ? (Math.floor(c / 5) + 1) * 5 : Math.max(5, (Math.ceil(c / 5) - 1) * 5));
     }
-    // ভাড়া সাজেস্টেডের চেয়ে আলাদা হলে "সাজেস্টেড ৳X-এ ফিরুন" দেখায়
     function paintReset() {
       const b = $('rdFareReset');
       const cur = Math.round(Number($('rdFare').value) || 0);
@@ -852,24 +892,26 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       const fare = Math.round(Number($('rdFare').value));
       if (!fare || fare < 1 || fare > 100000) { toast('ভাড়া ঠিকভাবে লিখুন'); $('rdFare').focus(); return; }
       if (!st.pAreaId) { toast(ERR.PICKUP_AREA_REQUIRED); showStep(1, true); return; }
-      if (!st.dAreaId) { toast('গন্তব্যের ইউনিয়ন বাছুন'); showStep(2, true); return; }
-      if (!st.types.length) { toast(ERR.VEHICLE_TYPE_REQUIRED); showStep(3, true); return; }
+      if (!st.dAreaId) { toast('গন্তব্য ফেনী জেলার ভেতরে দিন'); showStep(3, true); return; }
+      if (!st.types.length) { toast(ERR.VEHICLE_TYPE_REQUIRED); return; }
       const pa = areaById(st.pAreaId), da = areaById(st.dAreaId), dp = dropPoint(), pp = pickupPoint();
       st.note = $('rdNote').value.trim();
       const btn = $('rdSubmit');
       submitting = true; btn.disabled = true; btn.textContent = 'পাঠানো হচ্ছে…';
+      const pName = st.pLand || pickNearName;
+      const dName = st.dLand || dropNearName;
       try {
         const { data: newId, error } = await supabase.rpc('local_ride_create', {
           p_pickup_area_id: st.pAreaId,
-          p_pickup_text: ((st.pLand || pickNearName) ? (st.pLand || pickNearName) + ', ' : '') + pa.name_bn + ', ' + pa.upazila,
+          p_pickup_text: (pName ? pName + ', ' : '') + pa.name_bn + ', ' + pa.upazila,
           p_pickup_lat: pp ? pp.lat : null,
           p_pickup_lng: pp ? pp.lng : null,
           p_pickup_loc_source: pp && !pp.fixed ? 'map' : 'manual',
           p_drop_area_id: st.dAreaId,
-          p_drop_text: ((st.dLand || dropNearName) ? (st.dLand || dropNearName) + ', ' : '') + da.name_bn + ', ' + da.upazila,
+          p_drop_text: (dName ? dName + ', ' : '') + da.name_bn + ', ' + da.upazila,
           p_drop_lat: dp ? dp.lat : null,
           p_drop_lng: dp ? dp.lng : null,
-          p_drop_loc_source: st.dLat != null ? 'map' : 'manual',
+          p_drop_loc_source: dp ? 'map' : 'manual',
           p_vehicle_type_ids: st.types,
           p_passengers: st.pax,
           p_fare: fare,
@@ -884,39 +926,104 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
           else if (!k && !lm && window.SFReportError) window.SFReportError({ kind: 'api_fail', action: 'local_ride_create', title: 'লোকাল রাইড রিকোয়েস্ট ব্যর্থ (/ride)', message: m });
           return;
         }
+        if (dp) pushRecent({ name: (dName || da.name_bn).replace(/-এর কাছে$/, ''), sub: da.name_bn + ', ' + da.upazila, lat: dp.lat, lng: dp.lng });
         try { sessionStorage.removeItem(DRAFT_KEY); } catch (_) {}
         toast('রিকোয়েস্ট পাঠানো হয়েছে ✓', 'success');
         location.href = newId ? '/ride/trip?id=' + encodeURIComponent(newId) : '/my-orders';
       } catch (_) {
         toast('সমস্যা হয়েছে, আবার চেষ্টা করুন');
       } finally {
-        submitting = false; btn.disabled = false; btn.textContent = 'রাইড খুঁজুন';
+        submitting = false; btn.disabled = false; paintCta();
       }
     }
 
+    // ---------- ম্যাপ শুরু ----------
+    let satOn = satPreferred();
+    function paintSat() {
+      $('rdSat').setAttribute('aria-pressed', String(satOn));
+      $('rdSat').setAttribute('aria-label', satOn ? 'সাধারণ ম্যাপ' : 'স্যাটেলাইট ভিউ');
+      $('rdSeg').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.sat === '1') === satOn)));
+    }
+    function setSat(on) { satOn = !!on; if (map) toggleSatellite(L, map, satOn); paintSat(); }
+    async function initMap() {
+      try {
+        await loadLeaflet();
+        L = window.L;
+        removeMapRetryBox($('rdMap'));
+      } catch (_) {
+        mapRetryBox($('rdMap'), initMap);
+        return;
+      }
+      if (map) return;
+      const start = st.pLat != null ? [st.pLat, st.pLng] : FENI_CENTER;
+      map = L.map('rdMap', { zoomControl: false, attributionControl: true }).setView(start, st.pLat != null ? 16 : 13);
+      addBaseMap(L, map, { poi: true }).catch(() => {});
+      map.on('movestart', () => { if (step === 1 || step === 3) $('rd').classList.add('dragging'); });
+      map.on('moveend', () => { $('rd').classList.remove('dragging'); updatePickupFromMap(); updateDropFromMap(); });
+      if (satOn) toggleSatellite(L, map, true);
+      paintSat();
+      addPlaceLabels(L, map);
+      placeFloat();
+      try {
+        geo = await loadFeniGeo();
+        labels = getLabelPoints(geo);
+        await addFeniOverlay(L, map, { geo });
+      } catch (_) { geo = null; }
+      if (st.dLat != null && !st.dAreaId) { const a = areaAt(st.dLat, st.dLng); st.dAreaId = a ? a.id : ''; }
+      if (st.pLat == null) locate(true); else updatePickupFromMap();
+      drawForStep();
+    }
+
+    function locate(silent) {
+      getCurrentPosition((pos) => {
+        const lat = pos.coords.latitude, lng = pos.coords.longitude;
+        if (geo && !findAreaAt(lat, lng, geo)) {
+          toast('আপনি এখন ফেনীর বাইরে আছেন — ম্যাপ সরিয়ে ফেনীর ভেতরে পিন বসান', 'warning');
+          if (map) fitFullFeni(map, geo, sheetPad());
+          return;
+        }
+        if (step === 1) st.pManual = false;
+        if (map) centerOnPin(lat, lng, 17);
+      }, () => {
+        if (!silent) toast('লোকেশন পাওয়া যায়নি। ম্যাপ সরিয়ে পিন বসান।', 'warning');
+        if (st.pLat == null && map && geo) fitFullFeni(map, geo, sheetPad());
+        else if (st.pLat == null && map) updatePickupFromMap();
+      }, { enableHighAccuracy: true, timeout: 9000 });
+    }
+
     // ---------- ইভেন্ট ----------
-    $('rdBack').addEventListener('click', () => {
+    function back() {
       if (step > 1 && history.state && history.state.rdStep) history.back();
-      else if (step > 1) showStep(step - 1, false);
+      else if (step > 1) showStep(1, false);
       else if (history.length > 1) history.back();
       else location.href = '/';
-    });
-    window.addEventListener('popstate', (e) => {
-      const n = (e.state && e.state.rdStep) || 1;
-      showStep(n, false);
-    });
+    }
+    $('rdBack').addEventListener('click', back);
+    $('rdBack2').addEventListener('click', back);
+    window.addEventListener('popstate', (e) => { showStep((e.state && e.state.rdStep) || 1, false); });
     $('rdLocate').addEventListener('click', () => locate(false));
+    $('rdSat').addEventListener('click', () => setSat(!satOn));
+    $('rdSeg').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => setSat(b.dataset.sat === '1')));
+    $('rdSPill').addEventListener('click', () => back());
+    $('rdWhere').addEventListener('click', () => {
+      if (!st.pAreaId) { toast('আগে পিকআপ ঠিক করুন: পিন ফেনীর ভেতরে আনুন'); return; }
+      $('rdQ').value = ''; $('rdQClear').hidden = true; $('rdRes').textContent = ''; $('rdResCap').hidden = true;
+      goStep(2);
+    });
     $('rdPChange').addEventListener('click', () => {
-      const sel = $('rdPSel');
-      sel.hidden = !sel.hidden;
+      const box = $('rdPEdit');
+      box.hidden = !box.hidden;
+      $('rdPChange').setAttribute('aria-expanded', String(!box.hidden));
+      $('rdPChange').textContent = box.hidden ? 'বদলান' : 'ঠিক আছে';
       const a = areaById(st.pAreaId);
-      if (!sel.hidden && a) { $('rdPUpa').value = a.upazila; fillUnions($('rdPUni'), a.upazila, a.id); }
+      if (!box.hidden && a) { $('rdPUpa').value = a.upazila; fillUnions($('rdPUni'), a.upazila, a.id); }
+      const keep = map ? pinLatLng() : null;
+      requestAnimationFrame(() => { placeFloat(); if (keep) centerOnPin(keep.lat, keep.lng, map.getZoom()); });
     });
     $('rdPUpa').addEventListener('change', () => { fillUnions($('rdPUni'), $('rdPUpa').value, null); });
     $('rdPUni').addEventListener('change', () => {
       if (!$('rdPUni').value) return;
       st.pAreaId = $('rdPUni').value; st.pManual = true;
-      // হাতে ইউনিয়ন বাছলে পিনও ওই ইউনিয়নে সরে যায় (আগে পিন ফেনী শহরে থেকে যেত → ভুল দূরত্ব ও পিকআপ লোকেশন)
       const pa0 = areaById(st.pAreaId);
       const en0 = pa0 && unionEnOf(pa0.name_bn);
       const pt0 = en0 && labels && labels.unions[en0];
@@ -928,64 +1035,24 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       paintPickup(); save();
     });
     $('rdPLand').addEventListener('input', (e) => { st.pLand = e.target.value.trim().slice(0, 120); paintPickup(); save(); });
-    $('rdNext1').addEventListener('click', () => {
-      if (!st.pAreaId) { toast(ERR.PICKUP_AREA_REQUIRED); return; }
-      showStep(2, true);
-    });
-    $('rdDUpa').addEventListener('change', () => { fillUnions($('rdDUni'), $('rdDUpa').value, null); pickDrop(''); });
-    $('rdDUni').addEventListener('change', () => pickDrop($('rdDUni').value));
-    $('rdDLand').addEventListener('input', (e) => { st.dLand = e.target.value.trim().slice(0, 120); save(); });
-    $('rdNext2').addEventListener('click', () => {
+    $('rdNext3').addEventListener('click', () => {
       if (!st.dAreaId) { toast('পিনটা ফেনী জেলার ভেতরে নামার জায়গায় আনুন'); return; }
       suggest = null;
-      scheduleRoute();
-      showStep(3, true);
+      scheduleRoute(true);
+      goStep(4);
     });
-    function toggleBox(btn, box, openTxt, closeTxt) {
-      const open = box.hidden;
-      box.hidden = !open;
-      btn.setAttribute('aria-expanded', String(open));
-      if (openTxt) btn.textContent = open ? closeTxt : openTxt;
-      const keep = step === 2 && map ? pinLatLng() : null;
-      requestAnimationFrame(() => { placePin(); if (keep) centerOnPin(keep.lat, keep.lng, map.getZoom()); });
-    }
-    $('rdDSelBtn').addEventListener('click', () => toggleBox($('rdDSelBtn'), $('rdDSel'), 'ইউনিয়ন হাতে বাছুন ▾', 'ইউনিয়ন বাছাই বন্ধ ▴'));
-    $('rdDLandBtn').addEventListener('click', () => { toggleBox($('rdDLandBtn'), $('rdDLandBox')); $('rdDLandBtn').hidden = true; setTimeout(() => $('rdDLand').focus(), 50); });
-    window.addEventListener('resize', () => { if (map && (step === 1 || step === 2)) { const k = pinLatLng(); placePin(); centerOnPin(k.lat, k.lng, map.getZoom()); } });
-    // গন্তব্য খোঁজা (নিজেদের জায়গার তালিকা)
-    let sT = 0;
-    $('rdDSearch').addEventListener('input', (e) => {
-      clearTimeout(sT);
-      const q = e.target.value.trim();
-      const box = $('rdDRes');
-      if (q.length < 2) { box.hidden = true; return; }
-      sT = setTimeout(async () => {
-        const list = await searchPlaces(q);
-        box.textContent = '';
-        box.hidden = false;
-        if (!list.length) { box.appendChild(mk('p', null, 'পাওয়া যায়নি — ম্যাপ সরিয়ে পিন বসান')); return; }
-        list.slice(0, 8).forEach((r) => {
-          const b = mk('button'); b.type = 'button';
-          b.append(mk('b', null, r.name), mk('small', null, r.upazila || ''));
-          b.addEventListener('click', () => {
-            box.hidden = true; $('rdDSearch').value = r.name;
-            st.dLand = st.dLand || r.name; $('rdDLand').value = st.dLand;
-            st.dManual = false;
-            if (map) centerOnPin(r.lat, r.lng, 17);
-          });
-          box.appendChild(b);
-        });
-      }, 300);
-    });
-    $('rdPaxMinus').addEventListener('click', () => { if (st.pax > 1) { st.pax--; $('rdPax').textContent = bn(st.pax); save(); } });
-    $('rdPaxPlus').addEventListener('click', () => { if (st.pax < 20) { st.pax++; $('rdPax').textContent = bn(st.pax); save(); } });
-    $('rdNext3').addEventListener('click', () => {
-      if (!st.types.length) { toast(ERR.VEHICLE_TYPE_REQUIRED); return; }
-      showStep(4, true);
+    window.addEventListener('resize', () => { if (map && (step === 1 || step === 3)) { const k = pinLatLng(); placeFloat(); centerOnPin(k.lat, k.lng, map.getZoom()); } });
+    $('rdPaxMinus').addEventListener('click', () => { if (st.pax > 1) { st.pax--; $('rdPax').textContent = bn(st.pax) + ' জন'; save(); } });
+    $('rdPaxPlus').addEventListener('click', () => { if (st.pax < 20) { st.pax++; $('rdPax').textContent = bn(st.pax) + ' জন'; save(); } });
+    $('rdNoteBtn').addEventListener('click', () => {
+      const box = $('rdNoteBox');
+      box.hidden = !box.hidden;
+      $('rdNoteBtn').setAttribute('aria-expanded', String(!box.hidden));
+      if (!box.hidden) setTimeout(() => $('rdNote').focus(), 50);
     });
     $('rdFareMinus').addEventListener('click', () => stepFare(-1));
     $('rdFarePlus').addEventListener('click', () => stepFare(1));
-    $('rdFare').addEventListener('input', paintReset);
+    $('rdFare').addEventListener('input', () => { paintReset(); paintCta(); });
     $('rdFare').addEventListener('change', () => setFare($('rdFare').value));
     $('rdFareReset').addEventListener('click', () => { if (suggest) setFare(suggest); });
     $('rdNote').addEventListener('input', (e) => { st.note = e.target.value; save(); });
@@ -995,13 +1062,13 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     // ---------- শুরু ----------
     async function init() {
       load();
+      if (st.types.length > 1) st.types = [st.types[0]];
       const { data: { session } } = await supabase.auth.getSession();
-      // SF (২৮ নভে ২০২৬): একসাথে ১টাই রাইড — চলমান রাইড থাকলে সরাসরি তার লাইভ স্ক্রিন
+      // একসাথে ১টাই রাইড — চলমান রাইড থাকলে সরাসরি তার লাইভ স্ক্রিন
       if (session) {
         const rides = await fetchActiveRides();
         if (rides.length) { location.replace(tripUrl(rides[0].id)); return; }
       }
-      // লিমিটের ব্লক: বেশি বাতিল হলে নির্দিষ্ট সময় নতুন রাইড বন্ধ (অ্যাডমিন চাইলে তুলে দিতে পারেন)
       if (session) {
         const lmt = await myLimits();
         const until = lmt && lmt.customer && lmt.customer.blocked_until;
@@ -1012,8 +1079,6 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
           return;
         }
       }
-      // অ্যাডমিন সুইচ (কনসোল → সেটিংস → লোকাল রাইড নেওয়া): বন্ধ থাকলে ফ্লো না দেখিয়ে নোটিশ।
-      // DB-তে local_ride_create-ও SERVICE_PAUSED দেয়, এটা শুধু শুরুতেই জানিয়ে দেওয়া।
       try {
         const { data: sw } = await supabase.from('site_settings').select('value').eq('key', 'accept_local_ride').maybeSingle();
         if (sw && String(sw.value).toLowerCase() === 'false') {
@@ -1037,16 +1102,14 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       if (t.error || a.error) { toast('তথ্য লোড করা যায়নি, পেজটা আবার খুলুন'); return; }
       types = t.data || [];
       areas = a.data || [];
-      loadFareSettings().then((f) => { fares = f || {}; if (step === 3) renderVehicles(true); }).catch(() => {});
+      loadFareSettings().then((f) => { fares = f || {}; if (step === 4) { suggest = null; renderVehicles(true); renderFare(); } }).catch(() => {});
       st.types = st.types.filter((id) => types.some((x) => x.id === id));
       fillUpazilas($('rdPUpa'));
-      fillUpazilas($('rdDUpa'));
       $('rdPLand').value = st.pLand || '';
-      $('rdDLand').value = st.dLand || '';
-      if (st.dLand) { $('rdDLandBox').hidden = false; $('rdDLandBtn').hidden = true; }
-      if (st.dAreaId && areaById(st.dAreaId)) setDropArea(st.dAreaId);
-      paintDrop();
+      if (st.dLat != null && geo) { const da = areaAt(st.dLat, st.dLng); st.dAreaId = da ? da.id : ''; }
       if (map) updatePickupFromMap(); else paintPickup();
+      renderChips();
+      placeFloat();
     }
     init();
   </script>
