@@ -2,7 +2,8 @@
 // ============================================================
 // /console/preorders — প্রি-অর্ডার ট্র্যাকিং (মার্কেটের দোকানে যাওয়া আগাম অর্ডার)
 // ডাটা: market_preorders (RLS mpo_read: has_permission('delivery_orders.view')) — শুধু পড়া।
-// কনফার্ম/বাতিল দোকান নিজে করে (Pro /pro/shop)। এখানে অ্যাডমিন শুধু নজর রাখে।
+// কনফার্ম/বাতিল মূলত দোকান করে (Pro /pro/shop)। ডিসে ২০২৬ থেকে অ্যাডমিনও পরিচালনা করতে পারে
+// (RPC admin_preorder_action, delivery_orders.manage): বাতিল (কারণসহ), কনফার্ম (তারিখ), ডেলিভার্ড, দোকানকে আবার জানান।
 // দেরি হাইলাইট: নতুন অর্ডার ২৪ ঘণ্টায় কনফার্ম না হলে, বা ডেলিভারির দিন পার হলে লাল।
 // নতুন DB বদল নেই।
 // ============================================================
@@ -14,7 +15,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   <div class="cs-pad cm-page po-page">
     <div>
       <h1 class="cs-h cm-title">প্রি-অর্ডার</h1>
-      <p class="cs-muted po-sub">কাস্টমার দোকানে যে আগাম অর্ডার দেয়। কনফার্ম ও বাতিল দোকান নিজে করে, এখানে শুধু নজর রাখা যায়।</p>
+      <p class="cs-muted po-sub">কাস্টমার দোকানে যে আগাম অর্ডার দেয়। দরকার হলে এখান থেকে বাতিল, কনফার্ম বা দোকানকে আবার জানানো যায়।</p>
     </div>
 
     <div class="po-deny cm-body" id="poDeny" hidden>
@@ -35,6 +36,11 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
 <style is:global>
   .po-sub { margin: 2px 0 0; }
   .po-chips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+  .po-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .po-acts button { min-height: 40px; padding: 0 14px; border-radius: 12px; border: 1px solid #E7E2DA; background: #fff; font: inherit; font-size: 13.5px; font-weight: 600; color: #1B2A4A; cursor: pointer; }
+  .po-acts button.pri { background: #1B2A4A; border-color: #1B2A4A; color: #fff; }
+  .po-acts button.bad { color: #B91C1C; border-color: #F3C9C9; }
+  .po-acts button:disabled { opacity: .5; }
   .po-chips button { flex-shrink: 0; height: 38px; padding: 0 14px; border-radius: 999px; border: 1px solid #E7E2DA; background: #fff; color: #1B2A4A; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
   .po-chips button[aria-pressed="true"] { background: #1B2A4A; border-color: #1B2A4A; color: #fff; }
   .po-chips button i { font-style: normal; font-size: 12px; opacity: .75; }
@@ -92,6 +98,38 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   const COLS = 'id, order_no, shop_id, customer_profile_id, items, items_total, customer_name, customer_phone, drop_address, drop_upazila, drop_union, note, wanted_date, status, delivery_by, delivery_date, shop_note, request_id, cancel_reason, cancelled_by, confirmed_at, delivered_at, cancelled_at, created_at';
 
   let tab = 'pending';
+  let canManage = false;
+  const ACT_ERR = { FORBIDDEN: 'অনুমতি নেই', STATUS: 'এই অবস্থায় এটা করা যায় না, পেজ রিফ্রেশ করুন', REASON_REQUIRED: 'কারণ লিখুন', DATE: 'আজ বা পরের তারিখ দিন' };
+  async function doAct(o, action, btn, date, note) {
+    btn.disabled = true;
+    const { error } = await supabase.rpc('admin_preorder_action', { p_id: o.id, p_action: action, p_date: date || null, p_note: note || null });
+    btn.disabled = false;
+    if (error) {
+      const k = Object.keys(ACT_ERR).find((x) => String(error.message || '').includes(x));
+      window.showToast(k ? ACT_ERR[k] : 'করা যায়নি, আবার চেষ্টা করুন', 'error');
+      return;
+    }
+    window.showToast({ cancel: 'বাতিল হয়েছে, কাস্টমার ও দোকানকে জানানো হয়েছে', confirm: 'কনফার্ম হয়েছে, কাস্টমার ও দোকানকে জানানো হয়েছে', delivered: 'ডেলিভার্ড চিহ্নিত হয়েছে', remind: 'দোকানকে আবার নোটিফিকেশন পাঠানো হয়েছে' }[action], 'success');
+    loadCounts();
+    loadList(true);
+  }
+  function actions(o) {
+    const box = el('div', 'po-acts');
+    const add = (txt, cls, fn) => { const b = el('button', cls, txt); b.type = 'button'; b.addEventListener('click', () => fn(b)); box.appendChild(b); };
+    if (o.status === 'pending') add('🔔 দোকানকে আবার জানান', 'pri', (b) => doAct(o, 'remind', b));
+    if (o.status === 'pending' || o.status === 'confirmed') {
+      add(o.status === 'pending' ? 'কনফার্ম করুন' : 'তারিখ বদলান', null, (b) => {
+        const d = window.prompt('ডেলিভারির তারিখ (YYYY-MM-DD)', o.delivery_date || o.wanted_date || todayStr());
+        if (d && /^\d{4}-\d{2}-\d{2}$/.test(d.trim())) doAct(o, 'confirm', b, d.trim()); else if (d) window.showToast('তারিখ YYYY-MM-DD আকারে দিন', 'error');
+      });
+    }
+    if (o.status === 'confirmed' || o.status === 'dispatched') add('ডেলিভার্ড', null, (b) => { if (window.confirm('#' + o.order_no + ' ডেলিভার্ড চিহ্নিত করবেন?')) doAct(o, 'delivered', b); });
+    if (o.status === 'pending' || o.status === 'confirmed') add('বাতিল করুন', 'bad', (b) => {
+      const r = window.prompt('বাতিলের কারণ (কাস্টমার ও দোকান দেখবে)');
+      if (r && r.trim().length >= 3) doAct(o, 'cancel', b, null, r.trim()); else if (r !== null) window.showToast('কারণ লিখুন', 'error');
+    });
+    return box.children.length ? box : null;
+  }
   let offset = 0;
   let q = '';
   let seq = 0;
@@ -266,6 +304,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       c.appendChild(wrap);
     }
 
+    if (canManage) { const ac = actions(o); if (ac) c.appendChild(ac); }
     if (o.request_id) {
       const a = el('a', 'po-link', 'রাইডারের ডেলিভারি অর্ডার দেখুন ↗');
       a.href = '/console/order?no=' + encodeURIComponent(o.request_id);
@@ -318,6 +357,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       return;
     }
     $('poMain').hidden = false;
+    canManage = !!data.isSuper || !data.access.isStaff || data.access.can('delivery_orders.manage');
     renderTabs(null);
     loadCounts();
     loadList(true);
