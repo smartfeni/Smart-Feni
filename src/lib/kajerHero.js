@@ -51,6 +51,7 @@ export function statusMeta(status, side) {
   const c = side === 'customer';
   return ({
     requested: { label: c ? 'হিরোর সাড়ার অপেক্ষায়' : 'নতুন রিকোয়েস্ট', tone: 'wait' },
+    countered: { label: c ? 'হিরো পাল্টা দাম দিয়েছেন' : 'পাল্টা দাম দিয়েছেন', tone: 'wait' },
     accepted: { label: c ? 'হিরো গ্রহণ করেছেন' : 'গ্রহণ করেছেন', tone: 'ok' },
     on_way: { label: c ? 'হিরো রওনা দিয়েছেন' : 'রওনা দিয়েছেন', tone: 'ok' },
     working: { label: 'কাজ চলছে', tone: 'ok' },
@@ -60,7 +61,7 @@ export function statusMeta(status, side) {
     expired: { label: 'মেয়াদ শেষ', tone: 'off' },
   })[status] || { label: status, tone: 'off' };
 }
-export const isLive = (s) => ['requested', 'accepted', 'on_way', 'working'].includes(s);
+export const isLive = (s) => ['requested', 'countered', 'accepted', 'on_way', 'working'].includes(s);
 
 export function telHref(phone) { return 'tel:' + String(phone || '').replace(/[^\d+]/g, ''); }
 export function waHref(phone) {
