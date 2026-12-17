@@ -38,9 +38,9 @@ const MAX_JOINED = 3500;
 
 // ---------- কাস্টমারের কাছে যাওয়া লেখা (সব এখানে) ----------
 export const T = {
-  greet: 'আসসালামু আলাইকুম, Smart Feni-তে স্বাগতম! 🙏\nকী আনতে হবে আর কোথায় পৌঁছাতে হবে লিখুন। যেমন: "ট্রাংক রোডের ফার্মেসি থেকে নাপা ২ পাতা, দাউদপুর, ফোন 01XXXXXXXXX"',
+  greet: 'আসসালামু আলাইকুম 🌿\nস্মার্ট ফেনীতে আপনাকে স্বাগতম!\n\nফেনীর যেকোনো দোকান থেকে খাবার, ওষুধ, বাজার বা যেকোনো জিনিস আমরা আপনার ঠিকানায় পৌঁছে দিই।\n\n🛵 অর্ডার করতে এক মেসেজে লিখুন:\n১. কী লাগবে (কোন দোকান থেকে)\n২. কোথায় পৌঁছাবে\n৩. আপনার ফোন নম্বর\n\n📸 লিস্ট বা প্রেসক্রিপশনের ছবি, কিংবা 🎤 ভয়েস পাঠালেও চলবে।',
   notUnderstood: 'দুঃখিত, ঠিক বুঝতে পারিনি। 🙏 কী আনতে হবে, কোথায় পৌঁছাতে হবে আর আপনার ফোন নম্বর লিখে দিন।',
-  ask: (missing: string[]) => 'ধন্যবাদ! অর্ডারটা নিতে আর লাগবে: ' + missing.join(', ') + '। লিখে পাঠান।',
+  ask: (missing: string[]) => 'ধন্যবাদ! অর্ডারটা নিতে আর শুধু লাগবে:\n' + missing.map((m) => '• ' + m).join('\n'),
   summary: (f: OrderFields, night: boolean, fee?: number | null) =>
     '📝 আপনার অর্ডার:\n'
     + (f.pickup_name ? '• কোথা থেকে: ' + f.pickup_name + '\n' : '')
@@ -66,7 +66,7 @@ export const T = {
   codOk: 'ধন্যবাদ! 😊',
   mediaAsk: 'দুঃখিত, ছবি/ভয়েসটা পরিষ্কার বুঝতে পারিনি। 🙏 অনুগ্রহ করে লিখে পাঠান।',
   noActive: 'আপনার এখন কোনো চালু অর্ডার নেই। কিছু আনাতে চাইলে লিখুন: কী আনতে হবে, কোথায় পৌঁছাতে হবে আর আপনার ফোন নম্বর।',
-  handoff: 'ধন্যবাদ, আপনার মেসেজ আমাদের প্রতিনিধির কাছে পাঠানো হয়েছে। একজন প্রতিনিধি শীঘ্রই উত্তর দেবেন। 🙏',
+  handoff: 'আপনার মেসেজটি আমাদের প্রতিনিধির কাছে পৌঁছে দিয়েছি। 🙏\nএকজন প্রতিনিধি একটু পরেই নিজে উত্তর দেবেন।',
   afterOrder: (no: string) => 'আপনার অর্ডার #' + no + ' চলছে। আপনার মেসেজ প্রতিনিধির কাছে পাঠানো হয়েছে, শীঘ্রই উত্তর দেবেন। 🙏',
   activeAsk: (nos: string) => 'আপনার অর্ডার #' + nos + ' চলছে। নতুন আরেকটা অর্ডার দিতে চান, নাকি চলমান অর্ডার নিয়ে কিছু বলবেন? নিচ থেকে বেছে নিন।',
   advanceMissing: (no: string, bkash: string) => 'অর্ডার #' + no + '-এর অগ্রিম এখনো পাইনি। এই বিকাশ নম্বরে Send Money করুন: ' + bkash + '\nতারপর TrxID অথবা যে নম্বর থেকে পাঠিয়েছেন তার শেষ ৪ সংখ্যা লিখে পাঠান।',
@@ -80,7 +80,7 @@ export const T = {
 
 // ইংরেজি (কাস্টমার শুধু ইংরেজিতে লিখলে; Meta-র রিভিউয়াররাও ইংরেজিতে লেখেন)
 export const T_EN: typeof T = {
-  greet: 'Hello, welcome to Smart Feni! 🙏\nTell us what to buy and where to deliver. For example: "2 strips of Napa from Life Pharmacy, deliver to Daudpur, phone 01XXXXXXXXX"',
+  greet: 'Hello, welcome to Smart Feni! 🌿\n\nWe deliver anything from any shop in Feni — food, medicine, groceries and more.\n\n🛵 To order, write in one message:\n1. What you need (and from which shop)\n2. Where to deliver\n3. Your phone number\n\n📸 A photo of your list or prescription, or a 🎤 voice message, also works.',
   notUnderstood: 'Sorry, I did not understand. 🙏 Please write what to buy, where to deliver and your phone number.',
   ask: (missing: string[]) => 'Thank you! To take your order we still need: ' + missing.join(', ') + '. Please send it.',
   summary: (f: OrderFields, night: boolean, fee?: number | null) =>
@@ -542,6 +542,8 @@ async function handleIntent(ctx: Ctx, conv: any, state: any, r: BrainOut, mode: 
     case 'smalltalk': {
       if (mode === 'mid' && missing.length) { await say(ctx, conv, t.ask(missing)); return true; }
       if (mode === 'mid') return false;
+      // কথা চলার মাঝে ছোট কথা ("ঠিক আছে", "ধন্যবাদ") — মুখস্থ উত্তর নয়
+      if (await talkingRecently(ctx, conv.id)) return true;
       // একই ভদ্রতা-উত্তর পরপর দুবার নয় (কমেন্ট থেকে আসা "ইনশাআল্লাহ", "ধন্যবাদ" ইত্যাদি)
       if ((await lastOutText(ctx, conv.id)) === t.smalltalk) return true;
       await say(ctx, conv, t.smalltalk);
@@ -570,6 +572,13 @@ async function handleIntent(ctx: Ctx, conv: any, state: any, r: BrainOut, mode: 
     case 'complaint': await handoff(ctx, conv, 'অভিযোগ'); return true;
     default: return false;
   }
+}
+
+// গত ১২ ঘণ্টায় বট/প্রতিনিধি এই কাস্টমারকে কিছু বলেছে কিনা (তাহলে কথা চলছে, নতুন করে স্বাগত নয়)
+async function talkingRecently(ctx: Ctx, convId: string): Promise<boolean> {
+  const since = new Date(Date.now() - 12 * 3600_000).toISOString();
+  const { data } = await ctx.db.from('messenger_messages').select('id').eq('conversation_id', convId).in('direction', ['out', 'admin']).gte('created_at', since).limit(1);
+  return !!(data && data.length);
 }
 
 async function askBrain(ctx: Ctx, conv: any, text: string): Promise<BrainOut | null> {
@@ -774,10 +783,9 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   // ভয়েস/ছবি/ফাইল (লেখা ছাড়া)
   if (!text && atts.length) {
     if (atts.every((a) => a?.payload?.sticker_id)) return; // লাইক/স্টিকার
-    const n = (conv.media_asked || 0) + 1;
-    await updateConv(ctx.db, conv.id, { media_asked: n });
-    if (n >= 2) await handoff(ctx, conv, 'ভয়েস/ছবি পাঠিয়েছেন');
-    else await say(ctx, conv, t.mediaAsk);
+    // AI বুঝতে পারেনি (বা AI নেই): মুখস্থ "লিখে পাঠান" নয়, সরাসরি প্রতিনিধি
+    await updateConv(ctx.db, conv.id, { media_asked: (conv.media_asked || 0) + 1 });
+    await handoff(ctx, conv, 'ভয়েস/ছবি বোঝা যায়নি');
     return;
   }
   if (!text) return;
@@ -795,6 +803,8 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
 
   const texts: string[] = [...(Array.isArray(state.texts) ? state.texts : []), text.slice(0, 1000)].slice(-MAX_TEXTS);
   if (RE_GREET_ONLY.test(text) && !state.fields) {
+    // কথা চলার মাঝে "ok/ধন্যবাদ/হাই" — আবার মুখস্থ স্বাগত নয়; চুপ থাকা (প্রসঙ্গ বুঝে উত্তর না হলে উত্তর নয়)
+    if (await talkingRecently(ctx, conv.id)) return;
     await updateConv(ctx.db, conv.id, { state: { ...state, texts, step: 'collect' } });
     // ইংরেজি অক্ষরে শুধু "Hi" — ভাষা নিশ্চিত না, তাই দুই ভাষায় স্বাগত (পরের মেসেজে ভাষা ঠিক হয়)
     const unsure = ENGLISH_REPLIES && lang === 'bn' && !/[ঀ-৿]/.test(text);
@@ -856,7 +866,9 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
       await quoteAndSummarize(ctx, conv, { ...state, texts }, fields, isNight(st.nightFrom, st.nightTo));
       return;
     }
-    await say(ctx, conv, missing.length === REQUIRED.length ? t.notUnderstood : t.ask(missing));
+    // কিছুই বোঝা যায়নি: মুখস্থ "বুঝিনি" নয়, প্রতিনিধি দেখবেন
+    if (missing.length === REQUIRED.length) { await handoff(ctx, conv, 'বট প্রসঙ্গ বুঝতে পারেনি'); return; }
+    await say(ctx, conv, t.ask(missing));
     return;
   }
 
