@@ -35,8 +35,11 @@ const MAX_FAQ = 80;
 const CATEGORY_URL_OVERRIDE: Record<string, string> = { 'local-ride': '/ride', clubs: '/clubs' };
 const categoryUrl = (slug: string) => CATEGORY_URL_OVERRIDE[slug] || `/services/${slug}`;
 
+// সাইটের মূল পাতা (ক্যাটাগরির বাইরে) — বট লিংক দিতে পারে
+const EXTRA_PATHS = ['/market', '/ride', '/magic-map', '/kajer-hero', '/services/blood', '/services/doctor-directory', '/my-orders'];
+
 export function allowedPaths(): Set<string> {
-  const set = new Set<string>(['/']);
+  const set = new Set<string>(['/', ...EXTRA_PATHS]);
   for (const c of categories as any[]) if (!c.hidden && c.slug) set.add(categoryUrl(c.slug));
   for (const f of chatFeatures as any[]) if (f.url) set.add(f.url);
   return set;
@@ -104,6 +107,37 @@ export async function buildKnowledge(db: any): Promise<string> {
       .map((m) => ({ name: String(m.name).trim(), aliases: String(m.aliases || ''), images: m.images.filter((u: any) => typeof u === 'string' && /^https:\/\//.test(u)).slice(0, 5) }))
       .filter((m) => m.images.length);
   } catch { /* মেনু ছাড়া */ }
+  // ---------- লাইভ তথ্য (১০ মিনিট ক্যাশ) ----------
+  const hm = (t: any) => (typeof t === 'string' && /^\d{1,2}:\d{2}/.test(t) ? t.slice(0, 5) : null);
+  let shops = '';
+  try {
+    const { data } = await db.from('delivery_shops')
+      .select('name, upazila, opens_at, closes_at, is_open, prep_minutes, delivery_kind')
+      .eq('is_active', true).eq('is_test', false).order('sort_order', { ascending: true }).limit(80);
+    shops = (data || []).filter((r: any) => r?.name).map((r: any) => {
+      const time = hm(r.opens_at) && hm(r.closes_at) ? `${hm(r.opens_at)}–${hm(r.closes_at)}` : '';
+      const kind = r.delivery_kind === 'preorder' ? ' · আগাম অর্ডার' : '';
+      return `- ${String(r.name).trim()}${r.upazila ? ' (' + r.upazila + ')' : ''}${time ? ' · খোলা ' + time : ''}${r.is_open === false ? ' · এখন বন্ধ' : ''}${kind}`;
+    }).join('\n');
+  } catch { /* দোকানের তালিকা ছাড়া */ }
+  let rideFares = '';
+  try {
+    const [f, v] = await Promise.all([
+      db.from('local_ride_fare_settings').select('vehicle_type_id, base_fare, per_km, min_fare'),
+      db.from('local_ride_vehicle_types').select('id, name_bn, is_active'),
+    ]);
+    const vm = new Map((v.data || []).filter((x: any) => x.is_active !== false).map((x: any) => [x.id, x.name_bn]));
+    rideFares = (f.data || []).filter((r: any) => vm.has(r.vehicle_type_id))
+      .map((r: any) => `- ${vm.get(r.vehicle_type_id)}: শুরু ৳${Number(r.base_fare)} + প্রতি কিমি ৳${Number(r.per_km)}, সর্বনিম্ন ৳${Number(r.min_fare)}`).join('\n');
+  } catch { /* ভাড়া ছাড়া */ }
+  let khCats = '';
+  try {
+    const { data } = await db.from('kh_categories').select('name_bn, rate_hour_min, rate_hour_max, rate_day_min, rate_day_max').eq('is_active', true).order('sort_order', { ascending: true }).limit(60);
+    const rng = (a: any, b: any, u: string) => (a && b ? `৳${Number(a)}–${Number(b)}/${u}` : '');
+    khCats = (data || []).filter((r: any) => r?.name_bn)
+      .map((r: any) => `- ${r.name_bn}${[rng(r.rate_hour_min, r.rate_hour_max, 'ঘণ্টা'), rng(r.rate_day_min, r.rate_day_max, 'দিন')].filter(Boolean).map((x) => ' · ' + x).join('')}`).join('\n');
+  } catch { /* ক্যাটাগরি ছাড়া */ }
+
   const menuList = menus.map((m) => `- ${m.name}${m.aliases.trim() ? ' (অন্য নাম: ' + m.aliases.trim() + ')' : ''}`).join('\n');
 
   const cats = (categories as any[]).filter((c) => !c.hidden).map((c) => `- ${c.name} (${c.desc}) — ${SITE}${categoryUrl(c.slug)}`).join('\n');
@@ -138,6 +172,24 @@ ${feats}
 
 ## যেসব রেস্টুরেন্ট/দোকানের মেনুর ছবি আমাদের কাছে আছে
 ${menuList || '(এখনো নেই)'}
+
+## কুইক ডেলিভারির দোকান (অ্যাপ/সাইটে সরাসরি অর্ডার: ${SITE}/market)
+${shops || '(তালিকা পাওয়া যায়নি)'}
+- এখানে নেই এমন দোকান থেকেও Messenger-এ অর্ডার নেওয়া হয় (রাইডার কিনে আনেন)।
+
+## লোকাল রাইড (সিএনজি/অটো) — ${SITE}/ride
+- অ্যাপ/সাইটে পিকআপ আর গন্তব্য দিলে কাছের চালকরা দাম জানান, কাস্টমার পছন্দেরটা নেন। Messenger-এ রাইড বুক হয় না, লিংক দিতে হবে।
+- সাজেস্টেড ভাড়া (চূড়ান্ত দাম চালকের সাথে ঠিক হয়):
+${rideFares || '(ভাড়ার তালিকা পাওয়া যায়নি)'}
+
+## কাজের হিরো (মিস্ত্রি/কারিগর ঘণ্টা বা দিন হিসেবে) — ${SITE}/kajer-hero
+${khCats || '(ক্যাটাগরি পাওয়া যায়নি)'}
+- রেট আনুমানিক; হিরো নিজের দাম দেন। ম্যাপে কাছের হিরো/গাড়ি দেখে সরাসরি ডাকা যায়: ${SITE}/magic-map
+
+## ডাক্তার ও রক্ত
+- ডাক্তার খোঁজা ও সিরিয়ালের অনুরোধ: ${SITE}/services/doctor-directory (কোন ডাক্তার দেখাবেন বুঝতে না পারলে সেখানে "ডাক্তার সাজেশন" চাইলে প্রতিনিধি সাহায্য করেন)। বট নিজে কোনো চিকিৎসা পরামর্শ দেবে না।
+- রক্ত লাগলে: ${SITE}/services/blood পেজে "রক্তদাতা চাই" দিয়ে রিকোয়েস্ট; আগ্রহী ডোনার যোগাযোগ করেন।
+- নিজের অর্ডারের খবর অ্যাপে: ${SITE}/my-orders
 
 ## অ্যাডমিনের লেখা প্রশ্নোত্তর (এগুলো সবচেয়ে নির্ভরযোগ্য)
 ${faq || '(এখনো নেই)'}
