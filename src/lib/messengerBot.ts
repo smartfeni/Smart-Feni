@@ -340,15 +340,17 @@ async function say(ctx: Ctx, conv: any, text: string, qr?: any[]) {
 const tOf = (conv: any) => (conv?.state?.lang === 'en' ? T_EN : T);
 const qrOf = (conv: any) => (conv?.state?.lang === 'en' ? QR_EN : QR);
 
-async function handoff(ctx: Ctx, conv: any, reason: string, text = tOf(conv).handoff) {
+// প্রতিনিধির কাছে পাঠানো: বট থামে, অ্যাডমিনকে নোটিফিকেশন। কাস্টমারকে কিছু লেখে শুধু তখন, যখন বোঝা গেছে কী
+// চান আর এই কথার জন্য লেখা উত্তর আছে (text); না বুঝলে কিছু না লিখে চুপ (SF ১৭ ডিসে: মুখস্থ কথা নয়)।
+async function handoff(ctx: Ctx, conv: any, reason: string, text?: string | null) {
   if (ctx.sandbox) {
     // পরীক্ষায় কথোপকথন অ্যাডমিনের কাছে যায় না, নোটিফিকেশনও না; বট পরের মেসেজেও উত্তর দেয়
-    await say(ctx, conv, text);
-    ctx.sandbox.out.push('🧪 [আসলে এখানে অ্যাডমিনের কাছে যেত: ' + reason + ']');
+    if (text) await say(ctx, conv, text);
+    ctx.sandbox.out.push('🧪 [বট থামত' + (text ? '' : ', কাস্টমারকে কিছু লিখত না') + '; অ্যাডমিনের কাছে যেত: ' + reason + ']');
     return;
   }
   await updateConv(ctx.db, conv.id, { status: 'human', handoff_reason: reason.slice(0, 200) });
-  await say(ctx, conv, text);
+  if (text) await say(ctx, conv, text);
   const who = conv.customer_name || 'একজন কাস্টমার';
   await ctx.db.rpc('notify_admins_and_moderators', {
     p_message: '💬 Messenger: ' + who + '-এর সাথে কথা বলা দরকার (' + reason + ')',
@@ -844,22 +846,8 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   if (!text) return;
 
   if (RE_DELETE.test(text)) { await handoff(ctx, conv, 'তথ্য মুছতে চান'); return; }
-  if (RE_HUMAN.test(text)) { await handoff(ctx, conv, 'মানুষ চেয়েছেন'); return; }
-  if (RE_COMPLAINT.test(text)) { await handoff(ctx, conv, 'অভিযোগ'); return; }
-  if (RE_COD.test(text)) {
-    const n = (conv.cod_asked || 0) + 1;
-    await updateConv(ctx.db, conv.id, { cod_asked: n });
-    if (n >= 2) await handoff(ctx, conv, 'COD চান');
-    else await say(ctx, conv, t.codExplain, qr.cod);
-    return;
-  }
+  // মানুষ চাওয়া, অভিযোগ, ক্যাশ অন ডেলিভারি: শব্দ মিলিয়ে বাঁধা উত্তর নয়, নিচে AI প্রসঙ্গ দেখে ঠিক করে
 
-  // এলাকা চাওয়ার পর গ্রাম/ইউনিয়ন/উপজেলা লিখলে (পুরনো বাটনের ধাপও): লেখাটা ঠিকানার সাথে মিলিয়ে চার্জ
-  if ((state.step === 'ask_area' || state.step === 'pick_upazila' || state.step === 'pick_union') && REQUIRED_OK(state.fields)
-      && text.length <= 160 && !/\?|？/.test(text)) {
-    await quoteAndSummarize(ctx, conv, { ...state, area_hint: text, area_asked: true, union: null, geo: null }, state.fields, isNight(st.nightFrom, st.nightTo));
-    return;
-  }
 
   if (!ctx.apiKey) { await handoff(ctx, conv, 'AI চালু নেই'); return; }
 
@@ -875,7 +863,7 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
     active: active.map((o) => ({ no: o.order_no, status: o.status, awaiting: o.awaiting })),
   }, ctx.apiKey, AI_TIMEOUT_MS + 2000);
   if (!d) { await handoff(ctx, conv, 'বট এখন বুঝতে পারছে না'); return; }
-  if (!d.confident && d.action !== 'ignore') { await handoff(ctx, conv, d.reason || 'বট নিশ্চিত নয়', d.reply || undefined); return; }
+  if (!d.confident && d.action !== 'ignore') { await handoff(ctx, conv, d.reason || 'বট বুঝতে পারেনি'); return; } // না বুঝলে চুপ
   // একই উত্তর আবার দিতে হলে (কাস্টমার একই সমস্যা বারবার বলছেন) → প্রতিনিধি
   if (d.reply && (d.action === 'reply' || d.action === 'order') && history.some((m) => m.direction === 'out' && sameText(m.text, d.reply))) {
     await handoff(ctx, conv, 'একই উত্তর আবার লাগত'); return;
@@ -913,6 +901,12 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
       break;
   }
 
+  // এলাকা চাওয়ার পর কাস্টমার গ্রাম/ইউনিয়ন/উপজেলা লিখলে (AI order বললে তবেই; "ক্যান্সেল"/প্রশ্ন উপরে আলাদা)
+  if ((state.step === 'ask_area' || state.step === 'pick_upazila' || state.step === 'pick_union') && REQUIRED_OK(state.fields) && d.action === 'order') {
+    await quoteAndSummarize(ctx, conv, { ...state, area_hint: text.slice(0, 160), area_asked: true, union: null, geo: null }, state.fields, isNight(st.nightFrom, st.nightTo));
+    return;
+  }
+
   // ---------- অর্ডার: শুধু অর্ডারের মেসেজগুলো থেকে তথ্য (প্রশ্ন/অন্য কথা খসড়ায় মেশে না) ----------
   if (!collecting && active.length >= MAX_ACTIVE_ORDERS) { await handoff(ctx, conv, 'একসাথে ৩টার বেশি অর্ডার'); return; }
   const texts: string[] = [...(collecting && Array.isArray(state.texts) ? state.texts : []), text.slice(0, 1000)].slice(-MAX_TEXTS);
@@ -938,13 +932,15 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
     await updateConv(ctx.db, conv.id, { fail_count: n, state: { ...base, texts, fields, step: base.step && COLLECT_STEPS.includes(base.step) ? base.step : 'collect' } });
     if (n >= 3) { await handoff(ctx, conv, 'বট ৩ বার তথ্য পায়নি'); return; }
     if (base.step === 'confirm' && !missing.length) { await say(ctx, conv, t.summary(fields, isNight(st.nightFrom, st.nightTo), base.fee, !!base.fee_free), qr.confirm); return; }
-    await say(ctx, conv, d.reply || t.ask(missing));
+    if (!d.reply) { await handoff(ctx, conv, 'অর্ডারের কথা বোঝা যায়নি'); return; }
+    await say(ctx, conv, d.reply);
     return;
   }
   if (missing.length) {
     await updateConv(ctx.db, conv.id, { fail_count: 0, state: { ...base, texts, fields, step: 'collect' } });
     // AI-র উত্তরে পণ্যের দাম/অফার আর পরের প্রশ্ন থাকে; না থাকলে ছাঁচের প্রশ্ন
-    await say(ctx, conv, d.action === 'order' && d.reply ? d.reply : t.ask(missing));
+    if (!d.reply) { await handoff(ctx, conv, 'অর্ডারের বাকি তথ্য চাওয়ার উত্তর AI দেয়নি'); return; }
+    await say(ctx, conv, d.reply);
     return;
   }
   await updateConv(ctx.db, conv.id, { fail_count: 0 });
