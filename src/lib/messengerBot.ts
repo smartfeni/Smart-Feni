@@ -23,6 +23,7 @@ import { reportServerError } from './serverErrorReporter.js';
 import { routeMessage, buildKnowledge, findMenu, humanizeReply, decideTurn, type BrainOut, type HistoryItem } from './messengerBrain';
 import { understandMedia, mediaKindOf } from './messengerMedia';
 import { findPlace, confirmPlace } from './messengerPlace';
+import { addLabel, RE_KHEJUR, RE_PRICE } from './messengerLabels';
 import { detectArea, pickupOutsideTown, coordsFromLink, mapLink, parseAreaPayload, UPAZILA_NAMES } from './messengerFare';
 
 export const GRAPH_URL = 'https://graph.facebook.com/v21.0';
@@ -351,6 +352,9 @@ async function handoff(ctx: Ctx, conv: any, reason: string, text?: string | null
   }
   await updateConv(ctx.db, conv.id, { status: 'human', handoff_reason: reason.slice(0, 200) });
   if (text) await say(ctx, conv, text);
+  // Meta Business Suite-এর ইনবক্সে লেবেল (messengerLabels.ts)
+  if (/অভিযোগ/.test(reason)) await addLabel(ctx, conv, 'complaint');
+  await addLabel(ctx, conv, 'admin');
   const who = conv.customer_name || 'একজন কাস্টমার';
   await ctx.db.rpc('notify_admins_and_moderators', {
     p_message: '💬 Messenger: ' + who + '-এর সাথে কথা বলা দরকার (' + reason + ')',
@@ -442,6 +446,7 @@ async function createOrder(ctx: Ctx, conv: any) {
       if (!published) await reportServerError(ctx.db, { route: ROUTE, action: 'messenger_publish', title: 'Messenger বট: অর্ডার প্রকাশ হয়নি', message: String(pubErr?.message || pub?.reason || 'unknown').slice(0, 200), code: pubErr?.code || null });
     }
   }
+  await addLabel(ctx, conv, 'confirmed');
   await say(ctx, conv, published ? tOf(conv).published(order.order_no) : queuedMin ? tOf(conv).queued(order.order_no) : tOf(conv).confirmed(order.order_no));
   const why = conv.state?.fee_free ? 'খেঁজুরের রস ৫+ লিটার, ডেলিভারি ফ্রি' : !fee ? 'চার্জ ঠিক হয়নি' : outside ? 'দোকান শহরের বাইরে' : 'নিজে প্রকাশ হয়নি';
   await ctx.db.rpc('notify_admins_and_moderators', {
@@ -863,6 +868,10 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
     active: active.map((o) => ({ no: o.order_no, status: o.status, awaiting: o.awaiting })),
   }, ctx.apiKey, AI_TIMEOUT_MS + 2000);
   if (!d) { await handoff(ctx, conv, 'বট এখন বুঝতে পারছে না'); return; }
+  // বিষয়ের লেবেল (ইনবক্সে ফিল্টারের জন্য): খেজুর রস, দামের প্রশ্ন, অর্ডার
+  if (RE_KHEJUR.test(text)) await addLabel(ctx, conv, 'khejur');
+  if (d.action === 'reply' && RE_PRICE.test(text)) await addLabel(ctx, conv, 'price');
+  if (d.action === 'order' || d.action === 'confirm' || collecting) await addLabel(ctx, conv, 'order');
   if (!d.confident && d.action !== 'ignore') { await handoff(ctx, conv, d.reason || 'বট বুঝতে পারেনি'); return; } // না বুঝলে চুপ
   // একই উত্তর আবার দিতে হলে (কাস্টমার একই সমস্যা বারবার বলছেন) → প্রতিনিধি
   if (d.reply && (d.action === 'reply' || d.action === 'order') && history.some((m) => m.direction === 'out' && sameText(m.text, d.reply))) {
