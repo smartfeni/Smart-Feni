@@ -20,7 +20,7 @@
 
 import { extractOrderFields, cleanPhone, toAsciiDigits, type OrderFields } from './orderExtract';
 import { reportServerError } from './serverErrorReporter.js';
-import { routeMessage, buildKnowledge, findMenu, humanizeReply, type BrainOut, type HistoryItem } from './messengerBrain';
+import { routeMessage, buildKnowledge, findMenu, humanizeReply, decideTurn, type BrainOut, type HistoryItem } from './messengerBrain';
 import { understandMedia, mediaKindOf } from './messengerMedia';
 import { detectArea, pickupOutsideTown, coordsFromLink, mapLink, upazilaButtons, unionButtons, upazilaIndex, parseAreaPayload, UPAZILA_NAMES } from './messengerFare';
 
@@ -72,6 +72,7 @@ export const T = {
   codExplain: soft('দুঃখিত, আমাদের এখানে ক্যাশ অন ডেলিভারির সুবিধা নেই। রাইডার নিজের টাকায় দোকান থেকে পণ্য কিনে আনেন, তাই অর্ডার নিশ্চিত করতে অগ্রিম নেওয়া হয়। শুধু ডেলিভারি চার্জটি অগ্রিম দিলেই চলবে, পণ্যের দাম হাতে পেয়ে পরিশোধ করতে পারবেন।'),
   codOk: soft('ধন্যবাদ।'),
   mediaAsk: soft('দুঃখিত, ছবি বা ভয়েসটি পরিষ্কার বুঝতে পারিনি। একটু লিখে জানাবেন?'),
+  cancelled: soft('ঠিক আছে, অর্ডারটি বাতিল করা হলো। পরে কিছু প্রয়োজন হলে জানাবেন।'),
   noActive: soft('এই মুহূর্তে আপনার কোনো চলমান অর্ডার নেই। নতুন কিছু অর্ডার করতে চাইলে কী প্রয়োজন, ঠিকানা আর মোবাইল নম্বর জানালেই হবে।'),
   handoff: soft('আপনার বার্তাটি আমাদের একজন প্রতিনিধির কাছে পাঠিয়েছি। তিনি কিছুক্ষণের মধ্যেই আপনার সাথে যোগাযোগ করবেন।'),
   afterOrder: (no: string) => soft('আপনার অর্ডার #' + no + ' প্রক্রিয়াধীন আছে। আপনার বার্তাটি প্রতিনিধির কাছে পাঠিয়েছি, তিনি শিগগিরই উত্তর দেবেন।'),
@@ -114,6 +115,7 @@ export const T_EN: typeof T = {
   codExplain: 'We do not offer cash on delivery. 🙏 Our rider buys the items from the shop with their own money, so a cancelled order is a loss for them. An advance is needed to confirm the order; the delivery charge alone is enough. You can pay the rest when you receive the items.',
   codOk: 'Thank you! 😊',
   mediaAsk: 'Sorry, I could not clearly understand that photo/voice. 🙏 Please type it.',
+  cancelled: 'Okay, the order has been cancelled. Let us know whenever you need anything.',
   noActive: 'You have no active order right now. To order, write what to buy, where to deliver and your phone number.',
   handoff: 'Thank you, your message has been forwarded to our team. A representative will reply shortly. 🙏',
   afterOrder: (no: string) => 'Your order #' + no + ' is in progress. Your message has been forwarded to our team, they will reply shortly. 🙏',
@@ -302,7 +304,7 @@ const numOf = (conv: any, n: number) => (conv?.state?.lang === 'en' ? String(n) 
 
 async function say(ctx: Ctx, conv: any, text: string, qr?: any[]) {
   if (text.startsWith(SOFT_MARK)) {
-    const draft = text.slice(SOFT_MARK.length);
+    const draft = text.split(SOFT_MARK).join('');
     text = draft;
     if (ctx.apiKey) {
       try {
@@ -536,8 +538,15 @@ function metaOf(ev: any): Record<string, any> | null {
 }
 
 // শেষ কয়েকটা মেসেজ (এখনকারটা বাদ) — AI-কে প্রসঙ্গ বোঝাতে
-async function recentHistory(ctx: Ctx, convId: string): Promise<HistoryItem[]> {
-  const { data } = await ctx.db.from('messenger_messages').select('direction, text').eq('conversation_id', convId).order('created_at', { ascending: false }).limit(7);
+// দুই লেখা প্রায় একই কিনা (একই উত্তর বারবার ঠেকাতে)
+function sameText(a: any, b: any): boolean {
+  const n = (x: any) => String(x || '').replace(/[\s\p{P}\p{S}]+/gu, '').slice(0, 300);
+  const x = n(a); const y = n(b);
+  return !!x && x.length > 20 && x === y;
+}
+
+async function recentHistory(ctx: Ctx, convId: string, limit = 7): Promise<HistoryItem[]> {
+  const { data } = await ctx.db.from('messenger_messages').select('direction, text').eq('conversation_id', convId).order('created_at', { ascending: false }).limit(limit);
   return ((data || []) as HistoryItem[]).slice(1).reverse();
 }
 
@@ -653,7 +662,11 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   if (!text && !payload && atts.length && ctx.apiKey) {
     const media = atts.find((a) => mediaKindOf(a));
     if (media) {
-      const u = await understandMedia(media, ctx.apiKey);
+      let why = '';
+      const u = await understandMedia(media, ctx.apiKey, (w) => { why = w; });
+      if (!u && why && !why.startsWith('unreadable')) {
+        await reportServerError(ctx.db, { route: ROUTE, action: 'messenger_media', title: 'Messenger: ' + (mediaKindOf(media) === 'voice' ? 'ভয়েস' : 'ছবি') + ' বোঝা যায়নি', message: why.slice(0, 300), code: null, status: 502 });
+      }
       if (u) {
         text = u.trxid && !u.text.includes(u.trxid) ? u.text + ' TrxID ' + u.trxid : u.text;
         const label = (u.kind === 'voice' ? '[ভয়েস] ' : '[ছবি] ') + text;
@@ -742,34 +755,21 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
     await updateConv(ctx.db, conv.id, { state, fail_count: 0 });
   }
 
-  // চালু অর্ডার থাকলে (নতুন অর্ডারের তথ্য নেওয়ার মাঝে না হলে): অগ্রিম, নতুন অর্ডার নাকি চলমান অর্ডার নিয়ে কথা
-  const wantsHuman = !!text && (RE_DELETE.test(text) || RE_HUMAN.test(text) || RE_COMPLAINT.test(text));
+  // ---------- চালু অর্ডার আর অগ্রিম (TrxID) ----------
   const collecting = COLLECT_STEPS.includes(state.step);
   const ref = text ? parseAdvanceRef(text) : null;
-  // তথ্য নেওয়ার মাঝে শুধু স্পষ্ট TrxID (ফোন নম্বর/৪ সংখ্যা নয়, ওগুলো অর্ডারের তথ্যও হতে পারে)
-  if (!collecting || (ref?.startsWith('TrxID') && text.length <= 40)) {
-    const list = await activeOrders(ctx, conv.id);
-    if (list === null) { await handoff(ctx, conv, 'বট এখন বুঝতে পারছে না'); return; }
-    const awaiting = list.filter((o) => o.awaiting);
-    if (ref && awaiting.length === 1) { await recordAdvance(ctx, conv, state, awaiting[0].id, ref); return; }
-    if (ref && awaiting.length > 1) {
+  const active = await activeOrders(ctx, conv.id);
+  if (active === null) { await handoff(ctx, conv, 'বট এখন বুঝতে পারছে না'); return; }
+  {
+    const awaiting = active.filter((o) => o.awaiting);
+    // তথ্য নেওয়ার মাঝে শুধু স্পষ্ট TrxID (ফোন নম্বর/৪ সংখ্যা নয়, ওগুলো অর্ডারের তথ্যও হতে পারে)
+    if (ref && awaiting.length && (!collecting || (ref.startsWith('TrxID') && text.length <= 40))) {
+      if (awaiting.length === 1) { await recordAdvance(ctx, conv, state, awaiting[0].id, ref); return; }
       await updateConv(ctx.db, conv.id, { state: { ...state, pending_ref: ref } });
       await say(ctx, conv, t.whichOrder, awaiting.slice(0, 13).map((o) => ({ content_type: 'text', title: ('#' + o.order_no).slice(0, 20), payload: 'SF_ADV:' + o.id })));
       return;
     }
-    if (!collecting && list.length && !wantsHuman) {
-      if (!text && atts.length && atts.every((a) => a?.payload?.sticker_id)) return; // লাইক/স্টিকার
-      if (text && !ref) {
-        const b = await askBrain(ctx, conv, text);
-        if (b && b.intent !== 'order' && b.intent !== 'unclear' && (await handleIntent(ctx, conv, state, b, 'active', [], text))) return;
-      }
-      if (state.active_asked) { await handoff(ctx, conv, 'অর্ডারের পর মেসেজ', t.afterOrder(orderNos(list))); return; }
-      await updateConv(ctx.db, conv.id, { state: { ...state, active_asked: 1 } });
-      const a = awaiting.length === 1 ? awaiting[0] : null;
-      await say(ctx, conv, (a ? t.advanceMissing(a.order_no, a.bkash || '') + '\n\n' : '') + t.activeAsk(orderNos(list)), qr.active);
-      return;
-    }
-    if (!collecting && !list.length && (state.step || conv.status === 'done')) {
+    if (!collecting && !active.length && (state.step || conv.status === 'done')) {
       // আগের সব অর্ডার শেষ/বাতিল → নতুন করে শুরু
       state = { lang };
       conv = { ...conv, status: 'bot', state, fail_count: 0, cod_asked: 0, media_asked: 0 };
@@ -800,7 +800,8 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
     if (atts.every((a) => a?.payload?.sticker_id)) return; // লাইক/স্টিকার
     // AI বুঝতে পারেনি (বা AI নেই): মুখস্থ "লিখে পাঠান" নয়, সরাসরি প্রতিনিধি
     await updateConv(ctx.db, conv.id, { media_asked: (conv.media_asked || 0) + 1 });
-    await handoff(ctx, conv, 'ভয়েস/ছবি বোঝা যায়নি');
+    const kindOf = atts.some((a) => a?.type === 'video') ? 'ভিডিও পাঠিয়েছেন' : atts.some((a) => a?.type === 'file') ? 'ফাইল পাঠিয়েছেন' : 'ভয়েস/ছবি বোঝা যায়নি';
+    await handoff(ctx, conv, kindOf);
     return;
   }
   if (!text) return;
@@ -813,17 +814,6 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
     await updateConv(ctx.db, conv.id, { cod_asked: n });
     if (n >= 2) await handoff(ctx, conv, 'COD চান');
     else await say(ctx, conv, t.codExplain, qr.cod);
-    return;
-  }
-
-  const texts: string[] = [...(Array.isArray(state.texts) ? state.texts : []), text.slice(0, 1000)].slice(-MAX_TEXTS);
-  if (RE_GREET_ONLY.test(text) && !state.fields) {
-    // কথা চলার মাঝে "ok/ধন্যবাদ/হাই" — আবার মুখস্থ স্বাগত নয়; চুপ থাকা (প্রসঙ্গ বুঝে উত্তর না হলে উত্তর নয়)
-    if (await talkingRecently(ctx, conv.id)) return;
-    await updateConv(ctx.db, conv.id, { state: { ...state, texts, step: 'collect' } });
-    // ইংরেজি অক্ষরে শুধু "Hi" — ভাষা নিশ্চিত না, তাই দুই ভাষায় স্বাগত (পরের মেসেজে ভাষা ঠিক হয়)
-    const unsure = ENGLISH_REPLIES && lang === 'bn' && !/[ঀ-৿]/.test(text);
-    await say(ctx, conv, unsure ? `${T.greet}\n\n${T_EN.greet}` : t.greet);
     return;
   }
 
@@ -840,59 +830,92 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   }
 
   if (!ctx.apiKey) { await handoff(ctx, conv, 'AI চালু নেই'); return; }
-  // অর্ডারের তথ্য নেওয়ার মাঝে না থাকলে আগে দেখা: এটা অর্ডার, প্রশ্ন, দোকানদার নাকি ছোট কথা
-  const midOrder = !!state.fields && COLLECT_STEPS.includes(state.step);
-  // মোবাইল নম্বর থাকলে নিশ্চিত অর্ডারের তথ্য — AI-কে জিজ্ঞেস না করেই অর্ডারের পথে
-  const hasMobile = /01[3-9]\d{8}/.test(toAsciiDigits(text).replace(/[\s-]/g, ''));
-  if (!midOrder && !hasMobile) {
-    const b = await askBrain(ctx, conv, text);
-    if (b && (await handleIntent(ctx, conv, state, b, 'fresh', [], text))) return;
+
+  // ---------- AI সিদ্ধান্ত: পুরো প্রসঙ্গ দেখে কী করা হবে ----------
+  const [history, knowledge, recent] = await Promise.all([
+    recentHistory(ctx, conv.id, 13),
+    buildKnowledge(ctx.db),
+    talkingRecently(ctx, conv.id),
+  ]);
+  const d = await decideTurn({
+    text, history, knowledge, fresh: !recent, name: conv.customer_name || null,
+    draft: collecting ? state.fields || null : null, step: state.step || null,
+    active: active.map((o) => ({ no: o.order_no, status: o.status, awaiting: o.awaiting })),
+  }, ctx.apiKey, AI_TIMEOUT_MS + 2000);
+  if (!d) { await handoff(ctx, conv, 'বট এখন বুঝতে পারছে না'); return; }
+  if (!d.confident && d.action !== 'ignore') { await handoff(ctx, conv, d.reason || 'বট নিশ্চিত নয়', d.reply || undefined); return; }
+  // একই উত্তর আবার দিতে হলে (কাস্টমার একই সমস্যা বারবার বলছেন) → প্রতিনিধি
+  if (d.reply && (d.action === 'reply' || d.action === 'order') && history.some((m) => m.direction === 'out' && sameText(m.text, d.reply))) {
+    await handoff(ctx, conv, 'একই উত্তর আবার লাগত'); return;
   }
+
+  switch (d.action) {
+    case 'ignore':
+      return;
+    case 'handoff':
+      await handoff(ctx, conv, d.reason || 'প্রতিনিধি দরকার', d.reply || undefined);
+      return;
+    case 'reply':
+      if (!d.reply) { await handoff(ctx, conv, d.reason || 'প্রশ্ন'); return; }
+      await say(ctx, conv, d.reply);
+      return;
+    case 'menu':
+      await handleIntent(ctx, conv, state, { intent: 'menu', menu: d.menu, answer: null, confident: true }, collecting ? 'mid' : 'fresh', [], text);
+      return;
+    case 'cancel': {
+      if (collecting && state.fields) {
+        state = { lang };
+        await updateConv(ctx.db, conv.id, { status: 'bot', state, fail_count: 0 });
+        await say(ctx, { ...conv, state }, d.reply || t.cancelled);
+        return;
+      }
+      // কনফার্ম হওয়া অর্ডার বাতিল প্রতিনিধি করবেন
+      if (active.length) { await handoff(ctx, conv, 'অর্ডার বাতিল করতে চান', d.reply || t.afterOrder(orderNos(active))); return; }
+      await say(ctx, conv, d.reply || t.cancelled);
+      return;
+    }
+    case 'confirm':
+      if (state.step === 'confirm' && REQUIRED_OK(state.fields)) { await createOrder(ctx, conv); return; }
+      break; // খসড়া নেই: অর্ডারের তথ্য হিসেবে দেখা
+    default:
+      break;
+  }
+
+  // ---------- অর্ডার: শুধু অর্ডারের মেসেজগুলো থেকে তথ্য (প্রশ্ন/অন্য কথা খসড়ায় মেশে না) ----------
+  if (!collecting && active.length >= MAX_ACTIVE_ORDERS) { await handoff(ctx, conv, 'একসাথে ৩টার বেশি অর্ডার'); return; }
+  const texts: string[] = [...(collecting && Array.isArray(state.texts) ? state.texts : []), text.slice(0, 1000)].slice(-MAX_TEXTS);
   let joined = texts.join('\n');
   if (joined.length > MAX_JOINED) joined = joined.slice(-MAX_JOINED);
   const r = await extractOrderFields(joined, ctx.apiKey, AI_TIMEOUT_MS);
   if (!r.ok) {
     await reportServerError(ctx.db, { route: ROUTE, action: 'messenger_' + r.action, title: 'Messenger বট: ' + r.title, message: r.message, code: r.code });
-    await updateConv(ctx.db, conv.id, { state: { ...state, texts } });
     await handoff(ctx, conv, 'বট এখন বুঝতে পারছে না');
     return;
   }
-  const before: any = state.fields || {};
+  const before: any = collecting ? state.fields || {} : {};
   const fields = mergeFields(before, r.fields);
   if (fields.customer_phone) fields.customer_phone = cleanPhone(fields.customer_phone);
   const area: any = fields.drop_address !== before.drop_address ? { union: null, area_skip: false } : {};
   const missing = REQUIRED.filter(([k]) => !fields[k]).map(([, bn, en]) => (lang === 'en' ? en : bn));
   const progressed = REQUIRED.some(([k]) => fields[k] && fields[k] !== before[k]) || fields.pickup_name !== before.pickup_name;
+  const base = collecting ? state : { lang };
 
-  if (missing.length === REQUIRED.length || !progressed) {
-    // তথ্য নেওয়ার মাঝে নতুন তথ্য নেই: হয়তো প্রশ্ন ("চার্জ কত?") বা ছোট কথা — তাহলে উত্তর দিয়ে বাকি তথ্য চাওয়া, ভুল গোনা নয়
-    if (midOrder) {
-      const b = await askBrain(ctx, conv, text);
-      if (b && (await handleIntent(ctx, conv, state, b, 'mid', missing, text))) return;
-    }
+  if (!progressed) {
+    // অর্ডার শুরু করতে চান কিন্তু তথ্য এখনো দেননি ("খাবার অর্ডার করব") — AI-র স্বাভাবিক প্রশ্ন
     const n = (conv.fail_count || 0) + 1;
-    await updateConv(ctx.db, conv.id, { fail_count: n, state: { ...state, texts, fields, step: state.step || 'collect' } });
-    if (n >= 2) { await handoff(ctx, conv, 'বট ২ বার বুঝতে পারেনি'); return; }
-    if (state.step === 'confirm' && !missing.length) {
-      await say(ctx, conv, t.summary(fields, isNight(st.nightFrom, st.nightTo), state.fee), qr.confirm);
-      return;
-    }
-    if (!missing.length) { // এলাকা বাছার ধাপে অন্য কিছু লিখেছেন → আবার বাটন/সারাংশ
-      await quoteAndSummarize(ctx, conv, { ...state, texts }, fields, isNight(st.nightFrom, st.nightTo));
-      return;
-    }
-    // কিছুই বোঝা যায়নি: মুখস্থ "বুঝিনি" নয়, প্রতিনিধি দেখবেন
-    if (missing.length === REQUIRED.length) { await handoff(ctx, conv, 'বট প্রসঙ্গ বুঝতে পারেনি'); return; }
-    await say(ctx, conv, t.ask(missing));
+    await updateConv(ctx.db, conv.id, { fail_count: n, state: { ...base, texts, fields, step: base.step && COLLECT_STEPS.includes(base.step) ? base.step : 'collect' } });
+    if (n >= 3) { await handoff(ctx, conv, 'বট ৩ বার তথ্য পায়নি'); return; }
+    if (base.step === 'confirm' && !missing.length) { await say(ctx, conv, t.summary(fields, isNight(st.nightFrom, st.nightTo), base.fee), qr.confirm); return; }
+    await say(ctx, conv, d.reply || t.ask(missing));
     return;
   }
-
   if (missing.length) {
-    await updateConv(ctx.db, conv.id, { fail_count: 0, state: { ...state, texts, fields, step: 'collect' } });
+    await updateConv(ctx.db, conv.id, { fail_count: 0, state: { ...base, texts, fields, step: 'collect' } });
     await say(ctx, conv, t.ask(missing));
     return;
   }
-  await quoteAndSummarize(ctx, conv, { ...state, ...area, texts }, fields, isNight(st.nightFrom, st.nightTo));
+  await updateConv(ctx.db, conv.id, { fail_count: 0 });
+  await quoteAndSummarize(ctx, conv, { ...base, ...area, texts }, fields, isNight(st.nightFrom, st.nightTo));
 }
 
 // ---------- webhook সই যাচাই (X-Hub-Signature-256) ----------

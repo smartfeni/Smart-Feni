@@ -50,27 +50,31 @@ function b64(buf: ArrayBuffer): string {
   return btoa(s);
 }
 
-async function loadBytes(a: any, kind: MediaKind): Promise<{ data: string; mime: string } | null> {
+async function loadBytes(a: any, kind: MediaKind, fail: (why: string) => void): Promise<{ data: string; mime: string } | null> {
   const max = kind === 'image' ? MAX_IMAGE : MAX_AUDIO;
   // বট-পরীক্ষা: ব্রাউজার থেকে base64
   if (typeof a?.payload?.data === 'string') {
     const data = a.payload.data.replace(/^data:[^,]*,/, '');
-    if (data.length * 0.75 > max) return null;
+    if (data.length * 0.75 > max) { fail('too_big'); return null; }
     const mime = geminiMime(kind, a.payload.mime || '');
+    if (!mime) fail('mime ' + String(a.payload.mime || '').slice(0, 40));
     return mime ? { data, mime } : null;
   }
   const url = a?.payload?.url;
-  if (typeof url !== 'string' || !/^https:\/\//i.test(url)) return null;
+  if (typeof url !== 'string' || !/^https:\/\//i.test(url)) { fail('no_url'); return null; }
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-    if (!res.ok) return null;
+    if (!res.ok) { fail('fetch HTTP ' + res.status); return null; }
     const len = Number(res.headers.get('content-length') || 0);
-    if (len > max) return null;
+    if (len > max) { fail('too_big ' + len); return null; }
     const buf = await res.arrayBuffer();
-    if (!buf.byteLength || buf.byteLength > max) return null;
-    const mime = geminiMime(kind, res.headers.get('content-type') || '');
+    if (!buf.byteLength || buf.byteLength > max) { fail('too_big/empty ' + buf.byteLength); return null; }
+    const ct = res.headers.get('content-type') || '';
+    const mime = geminiMime(kind, ct);
+    if (!mime) fail('mime ' + ct.slice(0, 40));
     return mime ? { data: b64(buf), mime } : null;
-  } catch {
+  } catch (e: any) {
+    fail('fetch ' + String(e?.name || 'error'));
     return null;
   }
 }
@@ -101,7 +105,7 @@ trxid: ভয়েসে বিকাশ/নগদের TrxID স্পষ্�
 - সেলফি, শুভেচ্ছার ছবি, মিম বা বোঝার মতো কিছু না থাকলে readable=false।`;
 }
 
-async function callGemini(apiKey: string, kind: MediaKind, media: { data: string; mime: string }, model?: string): Promise<{ status: number; out: MediaOut | null }> {
+async function callGemini(apiKey: string, kind: MediaKind, media: { data: string; mime: string }, model?: string): Promise<{ status: number; out: MediaOut | null; err?: string }> {
   try {
     const res = await fetch(geminiUrl(apiKey, model), {
       method: 'POST',
@@ -121,13 +125,16 @@ async function callGemini(apiKey: string, kind: MediaKind, media: { data: string
         },
       }),
     });
-    if (!res.ok) return { status: res.status, out: null };
+    if (!res.ok) {
+      const body: any = await res.json().catch(() => null);
+      return { status: res.status, out: null, err: 'AI HTTP ' + res.status + ' ' + media.mime + ' ' + String(body?.error?.message || '').slice(0, 160) };
+    }
     const data: any = await res.json().catch(() => null);
     const parts = data?.candidates?.[0]?.content?.parts;
     const raw = Array.isArray(parts) ? parts.filter((p: any) => typeof p?.text === 'string' && !p?.thought).map((p: any) => p.text).join('') : '';
     let j: any = null;
     try { j = JSON.parse(raw.trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim()); } catch { j = null; }
-    if (!j || j.readable !== true || typeof j.text !== 'string') return { status: 200, out: null };
+    if (!j || j.readable !== true || typeof j.text !== 'string') return { status: 200, out: null, err: 'unreadable ' + media.mime };
     const text = j.text.replace(/[\u0000-\u0009\u000b-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_TEXT);
     if (!text) return { status: 200, out: null };
     const trx = typeof j.trxid === 'string' ? j.trxid.replace(/[^A-Za-z0-9]/g, '').toUpperCase() : '';
@@ -138,15 +145,21 @@ async function callGemini(apiKey: string, kind: MediaKind, media: { data: string
 }
 
 // null = বোঝা যায়নি / ফাইল আনা যায়নি / AI কাজ করেনি
-export async function understandMedia(a: any, apiKey: string | undefined): Promise<MediaOut | null> {
+// onFail: কেন বোঝা গেল না (এরর লগে যায়, যাতে ভয়েসের ফরম্যাট সমস্যা ধরা যায়); "unreadable" মানে ফাইল ঠিক, বিষয় অস্পষ্ট
+export async function understandMedia(a: any, apiKey: string | undefined, onFail?: (why: string) => void): Promise<MediaOut | null> {
+  const fail = (why: string) => { try { onFail?.(why); } catch { /* উপেক্ষা */ } };
   const kind = mediaKindOf(a);
   if (!kind || !apiKey) return null;
-  const media = await loadBytes(a, kind);
+  const media = await loadBytes(a, kind, fail);
   if (!media) return null;
   const first = await callGemini(apiKey, kind, media);
   if (first.out) return first.out;
   if (GEMINI_FALLBACK_MODEL && (first.status === 0 || first.status === 429 || first.status >= 500)) {
-    return (await callGemini(apiKey, kind, media, GEMINI_FALLBACK_MODEL)).out;
+    const second = await callGemini(apiKey, kind, media, GEMINI_FALLBACK_MODEL);
+    if (second.out) return second.out;
+    fail(second.err || 'AI ' + second.status);
+    return null;
   }
+  fail(first.err || 'AI ' + first.status);
   return null;
 }
