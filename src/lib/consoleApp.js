@@ -122,6 +122,9 @@ export async function initConsole() {
     refreshSupportBadge();
     setInterval(() => { if (document.visibilityState === 'visible') refreshSupportBadge(); }, 60000);
   }
+  // নজরের ব্যাজ (নোটিফিকেশন আসে না এমন কাজ): মেনু, হোমের "নজর রাখুন"
+  refreshWatchBadges();
+  setInterval(() => { if (document.visibilityState === 'visible') refreshWatchBadges(); }, 90000);
   markNotifFromUrl().finally(refreshInboxBadge);
   focusFromUrl();
   setInterval(() => { if (document.visibilityState === 'visible') refreshInboxBadge(); }, 60000);
@@ -243,6 +246,49 @@ export async function refreshSupportBadge() {
       b.textContent = n > 99 ? '৯৯+' : bn(n);
       b.hidden = n === 0;
     });
+  } catch (_) { /* উপেক্ষা */ }
+}
+
+// ---------- নজরের ব্যাজ (admin_watch_counts) ----------
+// প্রতি key: { n, hot } — hot = লাল (নতুন, কাজ লাগবে), না হলে নেভি (চলমান, শুধু নজর)
+export function watchView(key, c) {
+  const v = (k) => Number(c && c[k]) || 0;
+  switch (key) {
+    case 'preorder': return v('preorder_new') ? { n: v('preorder_new'), hot: true } : { n: v('preorder_live'), hot: false };
+    case 'kh': return v('kh_new') ? { n: v('kh_new') + v('kh_live'), hot: v('kh_late') > 0 || v('kh_new') > 0 } : { n: v('kh_live'), hot: false };
+    case 'magic': return { n: v('magic_ride') + v('magic_kh'), hot: false };
+    case 'serial': return v('serial_wait') ? { n: v('serial_wait'), hot: true } : { n: v('serial_processing'), hot: false };
+    case 'blood': return { n: v('blood_open'), hot: false };
+    case 'ride': return v('ride_open') ? { n: v('ride_open'), hot: true } : { n: v('ride_confirmed'), hot: false };
+    default: return { n: 0, hot: false };
+  }
+}
+export let watchCounts = null;
+const watchListeners = [];
+export function onWatchCounts(cb) { watchListeners.push(cb); if (watchCounts) { try { cb(watchCounts); } catch (_) {} } }
+function paintBadge(b, n, hot) {
+  b.textContent = n > 99 ? '৯৯+' : bn(n);
+  b.hidden = n === 0;
+  b.classList.toggle('cs-badge-live', !hot);
+}
+export async function refreshWatchBadges() {
+  try {
+    const { data, error } = await supabase.rpc('admin_watch_counts');
+    if (error || !data) return;
+    watchCounts = data;
+    let hotTotal = 0;
+    document.querySelectorAll('[data-cs-watch]').forEach((b) => {
+      const w = watchView(b.getAttribute('data-cs-watch'), data);
+      paintBadge(b, w.n, w.hot);
+    });
+    document.querySelectorAll('[data-cs-watch-sec]').forEach((b) => {
+      let n = 0; let hot = false;
+      b.getAttribute('data-cs-watch-sec').split(',').forEach((k) => { const w = watchView(k, data); n += w.n; hot = hot || (w.hot && w.n > 0); });
+      paintBadge(b, n, hot);
+    });
+    ['preorder', 'kh', 'serial', 'ride'].forEach((k) => { const w = watchView(k, data); if (w.hot) hotTotal += w.n; });
+    document.querySelectorAll('[data-cs-watch-total]').forEach((b) => paintBadge(b, hotTotal, true));
+    watchListeners.forEach((cb) => { try { cb(data); } catch (_) {} });
   } catch (_) { /* উপেক্ষা */ }
 }
 

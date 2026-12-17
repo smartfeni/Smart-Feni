@@ -1,0 +1,256 @@
+---
+// ============================================================
+// /console/magic-bookings — ম্যাজিক ম্যাপ থেকে সরাসরি বুকিং (গাড়ি + মিস্ত্রি) এক জায়গায়
+// গাড়ি: local_ride_requests (target_driver_id আছে); মিস্ত্রি: kh_bookings (via_map = true)।
+// অনুমতি: /admin/local-rides বা /admin/kajer-hero — যার যেটা আছে, সেটার তালিকাই আসে।
+// ৬০ সেকেন্ড পরপর (পেজ খোলা থাকলে) নিজে রিফ্রেশ। ইউজারের লেখা সব textContent দিয়ে।
+// ============================================================
+export const prerender = false;
+import ConsoleShell from '../../components/console/ConsoleShell.astro';
+---
+
+<ConsoleShell title="ম্যাজিক ম্যাপ বুকিং" active="menu">
+  <div class="cs-pad mb-page">
+    <div class="mb-head">
+      <a href="/console/menu#orders" class="mb-back" aria-label="মেনুতে ফিরে যান"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></a>
+      <h1 class="cs-h">ম্যাজিক ম্যাপ বুকিং</h1>
+    </div>
+    <div id="mbDeny" class="cs-card mb-empty" hidden>এই পেজ দেখার অনুমতি নেই।</div>
+    <div id="mbBody" hidden>
+      <div class="mb-chips" id="mbKind" role="group" aria-label="ধরন"></div>
+      <div class="mb-chips sm" id="mbState" role="group" aria-label="অবস্থা"></div>
+      <div class="mb-map" id="mbMap" aria-label="চলমান বুকিংয়ের ম্যাপ"></div>
+      <div class="mb-list" id="mbList"><div class="mb-empty">লোড হচ্ছে…</div></div>
+    </div>
+  </div>
+</ConsoleShell>
+
+<style is:global>
+  .mb-page { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; padding-bottom: 90px; }
+  .mb-head { display: flex; align-items: center; gap: 10px; }
+  .mb-back { width: 38px; height: 38px; border-radius: 12px; background: #fff; display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 3px rgba(27,42,74,.08); }
+  .mb-back svg { width: 18px; height: 18px; fill: none; stroke: #1B2A4A; stroke-width: 2.4; stroke-linecap: round; }
+  #mbBody { display: flex; flex-direction: column; gap: 10px; }
+  #mbBody[hidden], #mbDeny[hidden] { display: none !important; }
+  .mb-chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+  .mb-chips button { flex: none; height: 34px; padding: 0 12px; border-radius: 17px; border: 1px solid #E3DDD4; background: #fff; color: #1B2A4A; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .mb-chips.sm button { height: 30px; font-size: 12.5px; color: #5F6B7E; }
+  .mb-chips button[aria-pressed="true"] { background: #1B2A4A; border-color: #1B2A4A; color: #fff; }
+  .mb-chips.sm button[aria-pressed="true"] { background: #fff; color: #1B2A4A; border-color: #1B2A4A; }
+  .mb-map { height: 190px; border-radius: 16px; overflow: hidden; background: #EEF0E8; }
+  .mb-list { display: flex; flex-direction: column; gap: 10px; }
+  .mb-card { background: #fff; border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; box-shadow: 0 1px 3px rgba(27,42,74,.06); border: 1.5px solid transparent; }
+  .mb-card.late { border-color: #F4C9AE; }
+  .mb-row { display: flex; align-items: center; gap: 8px; }
+  .mb-row b { font-size: 14px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mb-kind { font-size: 11px; font-weight: 600; color: #fff; border-radius: 6px; padding: 2px 8px; flex: none; }
+  .mb-kind.ride { background: #C2410C; }
+  .mb-kind.kh { background: #1B2A4A; }
+  .mb-st { font-size: 11px; font-weight: 600; border-radius: 6px; padding: 2px 8px; flex: none; }
+  .mb-st.wait { background: #FFF1E8; color: #B23A0B; }
+  .mb-st.ok { background: #E8F6EC; color: #15803D; }
+  .mb-st.off { background: #F1F5F9; color: #475569; }
+  .mb-st.done { background: #E0E7FF; color: #1E3A8A; }
+  .mb-line { font-size: 12.5px; color: #5F6B7E; overflow-wrap: anywhere; }
+  .mb-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+  .mb-acts a { flex: 1 1 120px; height: 36px; border-radius: 10px; border: 1px solid #E3DDD4; background: #fff; color: #1B2A4A; font-size: 13px; font-weight: 600; display: flex; align-items: center; justify-content: center; text-decoration: none; }
+  .mb-acts a.navy { background: #1B2A4A; border-color: #1B2A4A; color: #fff; }
+  .mb-empty { padding: 28px 16px; text-align: center; color: #5F6B7E; font-size: 14px; }
+</style>
+
+<script>
+  import { supabase } from '../../lib/supabase.js';
+  import { onConsoleReady, canOpenAdminPath, agoLabel, timeLabel, bn } from '../../lib/consoleApp.js';
+  import { createSFMap, sfIcon } from '../../lib/sfMap.js';
+  import { FENI_CENTER } from '../../lib/rideMap.js';
+
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  const taka = (v) => '৳' + bn(Math.round(Number(v) || 0));
+  const tel = (p) => 'tel:' + String(p || '').replace(/[^\d+]/g, '');
+  const LATE_MS = 5 * 60000;
+  const st = { kind: 'all', state: 'live' };
+  let canRide = false; let canKh = false;
+  let items = [];
+  let sfm = null; let layer = null; let sig = '';
+
+  const RIDE_ST = {
+    open: ['সাড়ার অপেক্ষায়', 'wait'], confirmed: ['কনফার্ম', 'ok'], completed: ['সম্পন্ন', 'done'],
+    cancelled: ['বাতিল', 'off'], expired: ['মেয়াদ শেষ', 'off'],
+  };
+  const KH_ST = {
+    requested: ['সাড়ার অপেক্ষায়', 'wait'], countered: ['পাল্টা দাম', 'wait'], accepted: ['কনফার্ম', 'ok'], on_way: ['পথে আছে', 'ok'],
+    working: ['কাজ চলছে', 'ok'], completed: ['সম্পন্ন', 'done'], rejected: ['ফিরিয়ে দিয়েছে', 'off'], cancelled: ['বাতিল', 'off'], expired: ['মেয়াদ শেষ', 'off'],
+  };
+  function group(it) {
+    if (it.kind === 'ride') {
+      if (it.status === 'open') return new Date(it.expires_at) > new Date() ? 'live' : 'expired';
+      if (it.status === 'confirmed') return 'live';
+      return it.status === 'completed' ? 'done' : (it.status === 'expired' ? 'expired' : 'declined');
+    }
+    if (['requested', 'countered', 'accepted', 'on_way', 'working'].includes(it.status)) return 'live';
+    if (it.status === 'completed') return 'done';
+    if (it.status === 'expired') return 'expired';
+    return 'declined';
+  }
+
+  async function load() {
+    const since = new Date(Date.now() - 30 * 86400000).toISOString();
+    const out = [];
+    const jobs = [];
+    if (canRide) jobs.push((async () => {
+      const { data } = await supabase.from('local_ride_requests')
+        .select('id, request_no, customer_id, pickup_text, drop_text, pickup_lat, pickup_lng, drop_lat, drop_lng, fare, final_price, status, target_driver_id, accepted_driver_id, expires_at, created_at, confirmed_at, arrived_at, started_at, completed_at, cancelled_at, cancelled_by')
+        .not('target_driver_id', 'is', null).gte('created_at', since).order('created_at', { ascending: false }).limit(200);
+      const rows = data || [];
+      const drvIds = [...new Set(rows.map((r) => r.target_driver_id))];
+      const ids = rows.map((r) => r.id);
+      const [dr, of] = await Promise.all([
+        drvIds.length ? supabase.from('local_ride_drivers').select('id, user_id, vehicle_type_id').in('id', drvIds) : { data: [] },
+        ids.length ? supabase.from('local_ride_offers').select('request_id, offer_price, status').in('request_id', ids) : { data: [] },
+      ]);
+      const drv = new Map((dr.data || []).map((d) => [d.id, d]));
+      const uids = [...new Set([...rows.map((r) => r.customer_id), ...(dr.data || []).map((d) => d.user_id)])];
+      const [pf, vt] = await Promise.all([
+        uids.length ? supabase.from('profiles').select('id, full_name, phone').in('id', uids) : { data: [] },
+        supabase.from('local_ride_vehicle_types').select('id, name_bn'),
+      ]);
+      const pm = new Map((pf.data || []).map((p) => [p.id, p]));
+      const vm = new Map((vt.data || []).map((v) => [v.id, v.name_bn]));
+      const om = new Map(); (of.data || []).forEach((o) => { om.set(o.request_id, o); });
+      rows.forEach((r) => {
+        const d = drv.get(r.target_driver_id) || {};
+        const dp = pm.get(d.user_id) || {};
+        const cp = pm.get(r.customer_id) || {};
+        out.push({ kind: 'ride', id: r.id, no: r.request_no, status: r.status, expires_at: r.expires_at, created_at: r.created_at,
+          title: (vm.get(d.vehicle_type_id) || 'গাড়ি') + ' · ' + (dp.full_name || 'চালক'),
+          who: 'কাস্টমার: ' + (cp.full_name || '—'),
+          route: (r.pickup_text || 'পিকআপ') + ' → ' + (r.drop_text || 'গন্তব্য'),
+          price: r.final_price ? 'দাম ঠিক ' + taka(r.final_price) + (om.get(r.id) && Number(om.get(r.id).offer_price) !== Number(r.fare) ? ' (চাওয়া ' + taka(r.fare) + ', কাউন্টার ' + taka(om.get(r.id).offer_price) + ')' : '') : 'চাওয়া ' + taka(r.fare) + (om.get(r.id) ? ' · কাউন্টার ' + taka(om.get(r.id).offer_price) : ''),
+          times: [['পাঠানো', r.created_at], ['গ্রহণ', r.confirmed_at], ['পৌঁছেছে', r.arrived_at], ['শুরু', r.started_at], ['শেষ', r.completed_at], ['বাতিল', r.cancelled_at]].filter((x) => x[1]).map((x) => x[0] + ' ' + timeLabel(x[1])).join(' · '),
+          lat: r.pickup_lat, lng: r.pickup_lng,
+          pro: dp.phone, cust: cp.phone,
+          link: '/console/local-rides?open=' + encodeURIComponent(r.request_no || '') });
+      });
+    })());
+    if (canKh) jobs.push((async () => {
+      const { data } = await supabase.from('kh_bookings')
+        .select('id, booking_no, worker_id, customer_id, unit, qty, rate, est_total, proposed_price, counter_price, upazila, address, lat, lng, description, customer_phone, status, created_at, responded_at, started_at, completed_at, cancelled_at, expires_at')
+        .eq('via_map', true).gte('created_at', since).order('created_at', { ascending: false }).limit(200);
+      const rows = data || [];
+      const wIds = [...new Set(rows.map((r) => r.worker_id))];
+      const cIds = [...new Set(rows.map((r) => r.customer_id))];
+      const [wk, pf] = await Promise.all([
+        wIds.length ? supabase.from('kh_workers').select('id, display_name, phone').in('id', wIds) : { data: [] },
+        cIds.length ? supabase.from('profiles').select('id, full_name').in('id', cIds) : { data: [] },
+      ]);
+      const wm = new Map((wk.data || []).map((w) => [w.id, w]));
+      const pm = new Map((pf.data || []).map((p) => [p.id, p]));
+      const unit = (u) => (u === 'hour' ? 'ঘণ্টা' : u === 'day' ? 'দিন' : 'কাজ');
+      rows.forEach((r) => {
+        const w = wm.get(r.worker_id) || {};
+        out.push({ kind: 'kh', id: r.id, no: r.booking_no, status: r.status, expires_at: r.expires_at, created_at: r.created_at,
+          title: 'মিস্ত্রি · ' + (w.display_name || 'হিরো'),
+          who: 'কাস্টমার: ' + ((pm.get(r.customer_id) || {}).full_name || '—'),
+          route: [r.description, r.address, r.upazila].filter(Boolean).join(' · '),
+          price: taka(r.rate) + '/' + unit(r.unit) + ' × ' + bn(r.qty || 1) + (r.counter_price ? ' · কাউন্টার ' + taka(r.counter_price) : ''),
+          times: [['পাঠানো', r.created_at], ['সাড়া', r.responded_at], ['শুরু', r.started_at], ['শেষ', r.completed_at], ['বাতিল', r.cancelled_at]].filter((x) => x[1]).map((x) => x[0] + ' ' + timeLabel(x[1])).join(' · '),
+          lat: r.lat, lng: r.lng,
+          pro: w.phone, cust: r.customer_phone,
+          link: '/console/kajer-hero?tab=bookings' });
+      });
+    })());
+    await Promise.all(jobs);
+    out.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    const s = JSON.stringify(out.map((x) => [x.id, x.status]));
+    items = out;
+    if (s !== sig) { sig = s; render(); }
+  }
+
+  function isWaitLate(it) {
+    return (it.status === 'open' || it.status === 'requested' || it.status === 'countered') && group(it) === 'live' && Date.now() - new Date(it.created_at).getTime() > LATE_MS;
+  }
+
+  function chips() {
+    const k = $('mbKind'); const s = $('mbState');
+    k.textContent = ''; s.textContent = '';
+    const live = items.filter((x) => group(x) === 'live');
+    const kinds = [['all', 'সব', live.length]];
+    if (canRide) kinds.push(['ride', 'গাড়ি', live.filter((x) => x.kind === 'ride').length]);
+    if (canKh) kinds.push(['kh', 'মিস্ত্রি', live.filter((x) => x.kind === 'kh').length]);
+    kinds.forEach(([v, l, n]) => {
+      const b = el('button', null, l + ' ' + bn(n)); b.type = 'button';
+      b.setAttribute('aria-pressed', String(st.kind === v));
+      b.addEventListener('click', () => { st.kind = v; render(); });
+      k.appendChild(b);
+    });
+    [['live', 'চলমান'], ['done', 'সম্পন্ন'], ['declined', 'ফিরিয়ে দিয়েছে/বাতিল'], ['expired', 'মেয়াদ শেষ']].forEach(([v, l]) => {
+      const b = el('button', null, l); b.type = 'button';
+      b.setAttribute('aria-pressed', String(st.state === v));
+      b.addEventListener('click', () => { st.state = v; render(); });
+      s.appendChild(b);
+    });
+  }
+
+  function card(it) {
+    const late = isWaitLate(it);
+    const c = el('article', 'mb-card' + (late ? ' late' : ''));
+    const top = el('div', 'mb-row');
+    top.appendChild(el('span', 'mb-kind ' + it.kind, it.kind === 'ride' ? 'গাড়ি' : 'মিস্ত্রি'));
+    top.appendChild(el('b', null, it.title));
+    const m = (it.kind === 'ride' ? RIDE_ST : KH_ST)[it.status] || [it.status, 'off'];
+    const label = it.kind === 'ride' && it.status === 'open' && group(it) === 'expired' ? ['মেয়াদ শেষ', 'off'] : m;
+    top.appendChild(el('span', 'mb-st ' + (late ? 'wait' : label[1]), late ? 'সাড়া নেই · ' + agoLabel(it.created_at) : label[0]));
+    c.appendChild(top);
+    c.appendChild(el('div', 'mb-line', it.route));
+    c.appendChild(el('div', 'mb-line', it.who + ' · ' + it.price));
+    if (it.times) c.appendChild(el('div', 'mb-line', it.times));
+    const acts = el('div', 'mb-acts');
+    if (group(it) === 'live') {
+      if (it.pro) { const a = el('a', 'navy', it.kind === 'ride' ? 'চালককে কল' : 'হিরোকে কল'); a.href = tel(it.pro); acts.appendChild(a); }
+      if (it.cust) { const a = el('a', null, 'কাস্টমারে কল'); a.href = tel(it.cust); acts.appendChild(a); }
+    }
+    const d = el('a', null, 'বিস্তারিত'); d.href = it.link; acts.appendChild(d);
+    c.appendChild(acts);
+    return c;
+  }
+
+  function render() {
+    chips();
+    const list = items.filter((x) => (st.kind === 'all' || x.kind === st.kind) && group(x) === st.state);
+    list.sort((a, b) => (isWaitLate(b) - isWaitLate(a)) || (new Date(b.created_at) - new Date(a.created_at)));
+    const box = $('mbList');
+    box.textContent = '';
+    if (!list.length) box.appendChild(el('div', 'mb-empty', st.state === 'live' ? 'এখন ম্যাপ থেকে কোনো চলমান বুকিং নেই।' : 'এই ফিল্টারে কিছু নেই (৩০ দিন)।'));
+    list.forEach((x) => box.appendChild(card(x)));
+    paintMap();
+  }
+
+  async function paintMap() {
+    const live = items.filter((x) => group(x) === 'live' && x.lat != null && x.lng != null && (st.kind === 'all' || x.kind === st.kind));
+    try {
+      if (!sfm) {
+        sfm = await createSFMap($('mbMap'), { center: FENI_CENTER, zoom: 11, poi: false, overlay: { labels: false }, mapOptions: { zoomControl: false, attributionControl: false } });
+        layer = sfm.L.layerGroup().addTo(sfm.map);
+      }
+      layer.clearLayers();
+      const pts = [];
+      live.forEach((x) => {
+        const ll = [Number(x.lat), Number(x.lng)];
+        pts.push(ll);
+        sfm.L.marker(ll, { icon: x.kind === 'ride' ? sfIcon.pickup(sfm.L) : sfIcon.person(sfm.L) }).addTo(layer);
+      });
+      if (pts.length === 1) sfm.map.setView(pts[0], 14);
+      else if (pts.length > 1) sfm.map.fitBounds(pts, { padding: [24, 24], maxZoom: 15 });
+    } catch (_) { /* ম্যাপ না এলেও তালিকা চলে */ }
+  }
+
+  onConsoleReady((data) => {
+    canRide = canOpenAdminPath('/admin/local-rides', data);
+    canKh = canOpenAdminPath('/admin/kajer-hero', data);
+    if (!canRide && !canKh) { $('mbDeny').hidden = false; return; }
+    $('mbBody').hidden = false;
+    load();
+    setInterval(() => { if (document.visibilityState === 'visible') load(); }, 60000);
+  });
+</script>

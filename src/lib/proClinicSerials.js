@@ -480,6 +480,7 @@ export function mountClinicSerials(root, ctx) {
     });
   }
 
+  const seenSent = new Set();
   async function load(silent) {
     if (stopped) return;
     const my = ++loadSeq;
@@ -508,6 +509,12 @@ export function mountClinicSerials(root, ctx) {
       return;
     }
     const next = data || [];
+    // কনসোলে "কে দেখেছে" — খোলা অনুরোধ প্রতিনিধির তালিকায় এলে একবার জানানো
+    const unseen = next.filter((r) => (r.status === 'pending' || r.status === 'processing') && !seenSent.has(r.id)).map((r) => r.id);
+    if (unseen.length) {
+      unseen.forEach((id) => seenSent.add(id));
+      supabase.rpc('serial_mark_seen', { p_ids: unseen }).then(() => {}, () => {});
+    }
     const s = JSON.stringify(next) + '|' + Math.floor(Date.now() / 600000); // ১০ মিনিটে একবার "কতক্ষণ আগে" নতুন করে
     if (s === sig && rows) return;
     sig = s;

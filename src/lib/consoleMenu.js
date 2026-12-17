@@ -63,12 +63,13 @@ export const MENU = [
     icon: '<path d="M3 7h13v10H3z"/><path d="M16 10h3l2 3v4h-5"/><circle cx="7" cy="18" r="1.8"/><circle cx="17.5" cy="18" r="1.8"/>',
     items: [
       { name: 'ডেলিভারি অর্ডার', desc: 'নতুন, চলমান ও শেষ হওয়া অর্ডার, খোঁজা ও বিস্তারিত', href: '/console/orders', perm: '/admin/delivery-orders', keys: 'কুইক ডেলিভারি' },
-      { name: 'প্রি-অর্ডার', desc: 'দোকানে যাওয়া আগাম অর্ডার ট্র্যাক করা', href: '/console/preorders', perm: '/admin/delivery-orders', keys: 'আগাম অর্ডার দোকান' },
+      { name: 'প্রি-অর্ডার', desc: 'দোকানে যাওয়া আগাম অর্ডার ট্র্যাক করা', href: '/console/preorders', perm: '/admin/delivery-orders', keys: 'আগাম অর্ডার দোকান', watch: 'preorder' },
       { name: 'ম্যানুয়াল অর্ডার', desc: 'ফোন বা চ্যাটে আসা অর্ডার তোলা ও পাঠানো', href: '/console/manual-orders', perm: '/admin/manual-orders', keys: 'ফোন অর্ডার' },
       { name: 'Messenger', desc: 'ফেসবুক পেজের মেসেজ: বটের অর্ডার আর যেখানে মানুষ লাগবে', href: '/console/messenger', perm: '/admin/manual-orders', perm2: '/admin/messenger-bot', keys: 'ফেসবুক মেসেজ বট চ্যাট inbox' },
-      { name: 'লোকাল রাইড', desc: 'সিএনজি/অটো রাইড: চলমান, কনফার্ম, সম্পন্ন, বাতিল', href: '/console/local-rides', perm: '/admin/local-rides', keys: 'রাইড' },
+      { name: 'লোকাল রাইড', desc: 'সিএনজি/অটো রাইড: চলমান, কনফার্ম, সম্পন্ন, বাতিল', href: '/console/local-rides', perm: '/admin/local-rides', keys: 'রাইড', watch: 'ride' },
+      { name: 'ম্যাজিক ম্যাপ বুকিং', desc: 'ম্যাপ থেকে সরাসরি গাড়ি/মিস্ত্রি: কে পাঠাল, কে নিল, দাম, অবস্থা', href: '/console/magic-bookings', perm: '/admin/local-rides', perm2: '/admin/kajer-hero', keys: 'ম্যাপ সরাসরি গাড়ি মিস্ত্রি বুকিং', watch: 'magic' },
       { name: 'লোকাল রাইড লাইভ ম্যাপ', desc: 'অনলাইন চালক, খোলা রিকোয়েস্ট ও চলমান ট্রিপ ম্যাপে', href: '/console/local-rides?tab=map', perm: '/admin/local-rides', keys: 'ম্যাপ চালক লাইভ লোকেশন' },
-      { name: 'ব্লাড রিকোয়েস্ট', desc: 'রক্তের অনুরোধ ও ডোনার সাড়া', href: '/console/blood-requests', perm: '/admin/blood-requests', keys: 'রক্ত ডোনার' },
+      { name: 'ব্লাড রিকোয়েস্ট', desc: 'রক্তের অনুরোধ ও ডোনার সাড়া', href: '/console/blood-requests', perm: '/admin/blood-requests', keys: 'রক্ত ডোনার', watch: 'blood' },
     ],
   },
   {
@@ -117,6 +118,7 @@ export const MENU = [
     icon: '<path d="M12 21s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.5-7 10-7 10z"/><path d="M12 9v5M9.5 11.5h5"/>',
     items: [
       { name: 'ডাক্তার ও চেম্বার', desc: 'ডাক্তার যোগ, চেম্বারের সময়, মার্জ, ছবি', href: '/console/doctors', perm: '/admin/doctors', keys: 'চেম্বার মার্জ' },
+      { name: 'সিরিয়াল ও ডাক্তার সাজেশন', desc: 'অনুরোধ কার কাছে গেছে, কে দেখেছে, কে প্রসেস করছে', href: '/console/doctors?tab=serials', perm: '/admin/doctors', keys: 'সিরিয়াল সাজেশন প্রতিনিধি', watch: 'serial' },
       { name: 'ক্লিনিক ও প্রতিনিধি', desc: 'ক্লিনিক যোগ ও প্রতিনিধি নিয়োগ', href: '/console/clinics', perm: '/admin/clinics', noLegacy: true },
       { name: 'সিরিয়ালের পরিসংখ্যান', desc: 'কোন ডাক্তারে কত সিরিয়াল', href: '/console/doctors?tab=stats', perm: '/admin/doctors', keys: 'পরিসংখ্যান' },
     ],
@@ -126,6 +128,7 @@ export const MENU = [
     icon: '<path d="M14.7 6.3a4 4 0 0 1-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 1 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/>',
     items: [
       { name: 'কাজের হিরো', desc: 'আবেদন যাচাই, NID, স্কিল মেলানো, চালু ও সাসপেন্ড হিরো', href: '/console/kajer-hero', perm: '/admin/kajer-hero', keys: 'মিস্ত্রি কারিগর ইলেকট্রিশিয়ান প্লাম্বার গিগ' },
+      { name: 'কাজের হিরো: চলমান কাজ', desc: 'প্রতিটা বুকিং: অনুরোধ → কনফার্ম → শুরু → শেষ, দেরি হলে লাল', href: '/console/kajer-hero?tab=bookings', perm: '/admin/kajer-hero', keys: 'বুকিং চলমান ট্র্যাক মিস্ত্রি', watch: 'kh' },
     ],
   },
   {
@@ -205,6 +208,14 @@ export function itemEl(item) {
   t.appendChild(b);
   t.appendChild(s);
   a.appendChild(t);
+  if (item.watch) {
+    // নজরের ব্যাজ (admin_watch_counts, consoleApp.refreshWatchBadges ভরে)
+    const wb = document.createElement('span');
+    wb.className = 'cs-badge';
+    wb.setAttribute('data-cs-watch', item.watch);
+    wb.hidden = true;
+    a.appendChild(wb);
+  }
   if (item.soon) {
     const badge = document.createElement('span');
     badge.className = 'cm-badge';

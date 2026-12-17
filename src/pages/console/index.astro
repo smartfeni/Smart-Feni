@@ -17,6 +17,15 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       <h1 class="cs-h">আজকের অবস্থা</h1>
     </div>
 
+    <section class="hm-sec" data-fold="watch" id="hmWatchSec" hidden>
+      <button type="button" class="hm-fold" aria-expanded="true" aria-controls="hmWatchBody">
+        <h2 class="cs-h">নজর রাখুন</h2>
+        <span class="cs-muted hm-fold-note">নোটিফিকেশন আসে না এমন কাজ</span>
+        <svg class="hm-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <div id="hmWatchBody" class="hm-body"><div class="hm-watch" id="hmWatch"></div></div>
+    </section>
+
     <section class="hm-sec" data-fold="kpi">
       <button type="button" class="hm-fold" aria-expanded="true" aria-controls="hmKpiBody">
         <h2 class="cs-h">মূল সংখ্যা</h2>
@@ -98,6 +107,14 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   .hm-link { font-size: 13px; color: #C2410C !important; font-weight: 600; padding: 4px 0; }
   .hm-all { align-self: flex-start; }
 
+  .hm-watch { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 30%), 1fr)); gap: 8px; }
+  .hm-w { background: #fff; border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; color: #1B2A4A; text-decoration: none; box-shadow: 0 1px 3px rgba(27,42,74,.06); min-width: 0; }
+  .hm-w .l { font-size: 12px; color: #5F6B7E; }
+  .hm-w .v { display: flex; align-items: baseline; gap: 4px; }
+  .hm-w .v b { font-size: 22px; line-height: 1.2; }
+  .hm-w .v small, .hm-w .s { font-size: 11.5px; }
+  .hm-w.hot .v b, .hm-w.hot .v small { color: #C2410C; }
+  .hm-w .s.hot { color: #C2410C; }
   .hm-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(160px, 45%), 1fr)); overflow: hidden; }
   .hm-kpi { padding: 16px; display: flex; flex-direction: column; gap: 6px; border-right: 1px solid #EFEBE5; border-bottom: 1px solid #EFEBE5; margin: 0 -1px -1px 0; }
   .hm-kpi .l { font-size: 13px; color: #5F6B7E; }
@@ -146,7 +163,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   import { supabase } from '../../lib/supabase.js';
   import { ADMIN_PAGES } from '../../lib/adminPages.js';
   import { consoleUrl } from '../../lib/consoleLinks.js';
-  import { onConsoleReady, canOpenAdminPath, entityLabel, agoLabel, bn, ENTITY_BN, ACTION_META } from '../../lib/consoleApp.js';
+  import { onConsoleReady, onWatchCounts, canOpenAdminPath, entityLabel, agoLabel, bn, ENTITY_BN, ACTION_META } from '../../lib/consoleApp.js';
 
   const $ = (id) => document.getElementById(id);
   const FOLD_KEY = 'sf_console_fold';
@@ -363,6 +380,34 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
 
   $('hmDate').textContent = new Date().toLocaleDateString('bn-BD', { weekday: 'long', day: 'numeric', month: 'long' });
   initFolds();
+
+  // ---------- নজর রাখুন (admin_watch_counts; null = অনুমতি নেই, টাইল লুকানো) ----------
+  function renderWatch(c) {
+    const box = $('hmWatch');
+    if (!box) return;
+    const has = (k) => c[k] !== null && c[k] !== undefined;
+    const n = (k) => Number(c[k]) || 0;
+    const tiles = [];
+    if (has('preorder_new')) tiles.push({ href: '/console/preorders', l: 'প্রি-অর্ডার', v: n('preorder_new') || n('preorder_live'), vl: n('preorder_new') ? 'নতুন' : 'চলমান', hot: n('preorder_new') > 0, s: n('preorder_late') ? bn(n('preorder_late')) + ' দেরি (২ ঘণ্টা+)' : bn(n('preorder_live')) + ' চলমান', sh: n('preorder_late') > 0 });
+    if (has('kh_live')) tiles.push({ href: '/console/kajer-hero?tab=bookings', l: 'কাজের হিরো', v: n('kh_new') + n('kh_live'), vl: 'চলমান', hot: false, s: n('kh_late') ? bn(n('kh_late')) + ' সাড়া নেই' : bn(n('kh_new')) + ' অপেক্ষায়', sh: n('kh_late') > 0 });
+    if (has('serial_wait')) tiles.push({ href: '/console/doctors?tab=serials', l: 'সিরিয়াল/সাজেশন', v: n('serial_wait'), vl: 'অপেক্ষায়', hot: n('serial_wait') > 0, s: n('serial_unseen') ? 'কেউ দেখেনি ' + bn(n('serial_unseen')) : 'প্রসেসিং ' + bn(n('serial_processing')), sh: n('serial_unseen') > 0 });
+    if (has('magic_ride') || has('magic_kh')) tiles.push({ href: '/console/magic-bookings', l: 'ম্যাজিক ম্যাপ', v: n('magic_ride') + n('magic_kh'), vl: 'চলমান', hot: false, s: 'গাড়ি ' + bn(n('magic_ride')) + ' · মিস্ত্রি ' + bn(n('magic_kh')) });
+    if (has('blood_open')) tiles.push({ href: '/console/blood-requests', l: 'ব্লাড রিকোয়েস্ট', v: n('blood_open'), vl: 'খোলা', hot: false, s: 'রক্তের অনুরোধ' });
+    if (has('ride_open')) tiles.push({ href: '/console/local-rides', l: 'লোকাল রাইড', v: n('ride_confirmed'), vl: 'কনফার্ম', hot: false, s: 'খোলা ' + bn(n('ride_open')), sh: n('ride_open') > 0 });
+    box.textContent = '';
+    tiles.forEach((t) => {
+      const a = el('a', 'hm-w' + (t.hot ? ' hot' : ''));
+      a.href = t.href;
+      a.appendChild(el('span', 'l', t.l));
+      const v = el('span', 'v');
+      v.append(el('b', null, bn(t.v)), el('small', null, t.vl));
+      a.appendChild(v);
+      a.appendChild(el('span', 's' + (t.sh ? ' hot' : ''), t.s));
+      box.appendChild(a);
+    });
+    $('hmWatchSec').hidden = tiles.length === 0;
+  }
+  onWatchCounts(renderWatch);
 
   onConsoleReady((data) => {
     ctx = data;

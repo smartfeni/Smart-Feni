@@ -87,7 +87,7 @@ function isLate(r) {
 }
 
 export function mountConsoleSerials(root, opts = {}) {
-  const state = { chip: 'open', clinic: '', doctor: '', days: 30, q: '', rows: [], names: {}, chambers: {} };
+  const state = { chip: 'open', clinic: '', doctor: '', days: 30, q: '', rows: [], names: {}, chambers: {}, track: {} };
   const busy = new Set();
   let seq = 0;
   let timer = null;
@@ -157,6 +157,13 @@ export function mountConsoleSerials(root, opts = {}) {
       (chs || []).forEach((x) => { state.chambers[x.id] = x; });
       if (my !== seq) return;
     }
+    // খোলা অনুরোধ: কার কার কাছে গেছে, কে দেখেছে, কে প্রসেস করছে (admin_serial_tracking)
+    const openIds = state.rows.filter(isOpen).map((r) => r.id).slice(0, 200);
+    if (openIds.length) {
+      const { data: tr } = await supabase.rpc('admin_serial_tracking', { p_ids: openIds });
+      if (my !== seq) return;
+      state.track = tr || {};
+    } else state.track = {};
     if (typeof opts.onCount === 'function') opts.onCount(state.rows.filter(isOpen).length);
     fillSelects();
     render();
@@ -278,6 +285,7 @@ export function mountConsoleSerials(root, opts = {}) {
     }
     c.appendChild(pt);
     if (isOpen(r) && !isHelp(r)) c.appendChild(chamberBox(r));
+    if (isOpen(r) && state.track[r.id]) c.appendChild(trackBox(r, state.track[r.id]));
 
     const info = el('div', 'csr-info');
     if (isHelp(r)) info.appendChild(el('span', 'csr-pill help', 'ডাক্তার সাজেস্ট চাই'));
@@ -323,6 +331,52 @@ export function mountConsoleSerials(root, opts = {}) {
     return c;
   }
   const n = (v) => Number(v) || 0;
+
+  // কতজন প্রতিনিধির কাছে গেছে / কে দেখেছে / কে প্রসেস করছে
+  function trackBox(r, t) {
+    const reps = Array.isArray(t.reps) ? t.reps : [];
+    const seen = reps.filter((x) => x.seen_at).length;
+    const proc = r.status === 'processing' ? 1 : 0;
+    const box = el('div', 'csr-track');
+    box.style.cssText = 'display:flex;flex-direction:column;gap:8px;margin-top:10px;';
+    const grid = el('div');
+    grid.style.cssText = 'display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;text-align:center;';
+    const stat = (v, l, tone) => {
+      const b = el('div');
+      const bg = tone === 'bad' ? '#FFF1E8' : tone === 'blue' ? '#EAF2FF' : '#F7F5F2';
+      const fg = tone === 'bad' ? '#B23A0B' : tone === 'blue' ? '#1D4FA8' : '#1B2A4A';
+      b.style.cssText = 'background:' + bg + ';border-radius:10px;padding:6px 0;display:flex;flex-direction:column;color:' + fg + ';';
+      const bb = el('b', '', bn(v)); bb.style.fontSize = '17px';
+      const sm = el('small', '', l); sm.style.fontSize = '11.5px';
+      b.append(bb, sm);
+      return b;
+    };
+    grid.append(
+      stat(reps.length, 'জনের কাছে গেছে', reps.length ? '' : 'bad'),
+      stat(seen, 'জন দেখেছে', reps.length && !seen ? 'bad' : ''),
+      stat(proc, 'প্রসেস করছে', proc ? 'blue' : ''),
+    );
+    box.appendChild(grid);
+    if (!reps.length) {
+      const w = el('div', '', isHelp(r) ? 'কোনো সক্রিয় সাজেশন প্রতিনিধি নেই — অ্যাডমিনকেই দেখতে হবে' : 'এই ক্লিনিকে সিরিয়াল পাওয়া সক্রিয় প্রতিনিধি নেই');
+      w.style.cssText = 'font-size:12.5px;color:#B23A0B;';
+      box.appendChild(w);
+      return box;
+    }
+    reps.forEach((x) => {
+      const row = el('div');
+      row.style.cssText = 'display:flex;align-items:center;gap:8px;font-size:13px;';
+      const av = el('span', '', String(x.name || '?').trim().charAt(0) || '?');
+      av.style.cssText = 'width:26px;height:26px;border-radius:13px;flex:none;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12px;background:' + (x.handling ? '#EAF2FF;color:#1D4FA8' : '#F0ECE6;color:#1B2A4A') + ';';
+      const nm = el('span', '', (x.name || 'নামহীন') + (x.clinic ? ' · ' + x.clinic : ''));
+      nm.style.cssText = 'flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
+      const stt = el('span', '', x.handling && r.status === 'processing' ? 'প্রসেসিং' + (r.processing_at ? ' · ' + ago(r.processing_at) : '') : x.seen_at ? 'দেখেছে · ' + ago(x.seen_at) : 'দেখেনি');
+      stt.style.cssText = 'flex:none;font-weight:600;color:' + (x.handling && r.status === 'processing' ? '#1D4FA8' : x.seen_at ? '#5F6B7E' : '#B23A0B') + ';';
+      row.append(av, nm, stt);
+      box.appendChild(row);
+    });
+    return box;
+  }
 
   // চেম্বারে সিরিয়াল নেওয়ার নম্বর (রোগীর নম্বর থেকে আলাদা রঙ/লেখা)
   function chamberBox(r) {

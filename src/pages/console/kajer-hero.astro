@@ -71,6 +71,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   .kh-adm-reason { background: #FDF6F4; border-radius: 10px; padding: 8px 10px; font-size: 13.5px; overflow-wrap: anywhere; }
   .kh-adm-acts { display: flex; gap: 8px; flex-wrap: wrap; }
   .kh-adm-btn { flex: 1 1 140px; min-height: 46px; border-radius: 12px; border: 1px solid #E7E2DA; background: #fff; color: #1B2A4A; font: inherit; font-size: 14.5px; font-weight: 600; cursor: pointer; }
+  a.kh-adm-btn { display: flex; align-items: center; justify-content: center; text-decoration: none; min-height: 40px; font-size: 13.5px; }
   .kh-adm-btn.ok { background: #17663F; border-color: #17663F; color: #fff; }
   .kh-adm-btn.red { color: #B3261E; border-color: #F2B8A0; }
   .kh-adm-btn.redfill { background: #B3261E; border-color: #B3261E; color: #fff; }
@@ -93,6 +94,15 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   .kh-adm-st.done { background: #E0E7FF; color: #1E3A8A; }
   .kh-adm-st.off { background: #F1F5F9; color: #475569; }
   .kh-adm-st.late { background: #B3261E; color: #fff; }
+  .kh-adm-steps { display: flex; align-items: center; gap: 4px; margin-top: 6px; font-size: 11px; color: #5F6B7E; }
+  .kh-adm-step { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+  .kh-adm-step > i { width: 9px; height: 9px; border-radius: 5px; border: 2px solid #CBD5E1; box-sizing: border-box; }
+  .kh-adm-step.done > i { background: #15803D; border-color: #15803D; }
+  .kh-adm-step.now > i { background: #FF6B35; border-color: #FF6B35; }
+  .kh-adm-step.late > i { background: #B3261E; border-color: #B3261E; }
+  .kh-adm-step.now, .kh-adm-step.late { color: #1B2A4A; font-weight: 600; }
+  .kh-adm-bar { flex: 1; height: 2px; min-width: 8px; background: #E5E7EB; }
+  .kh-adm-bar.on { background: #15803D; }
   .kh-adm-offer { display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; padding: 6px 0; border-top: 1px dashed #E7E2DA; overflow-wrap: anywhere; }
 </style>
 
@@ -104,7 +114,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
 
   const $ = (id) => document.getElementById(id);
   const toast = (t, type = 'success') => window.showToast?.(t, type);
-  const TABS = [['pending', 'আবেদন'], ['approved', 'চালু'], ['rejected', 'বাতিল'], ['suspended', 'সাসপেন্ড'], ['bookings', 'বুকিং'], ['requests', 'রিকোয়েস্ট'], ['reports', 'রিপোর্ট']];
+  const TABS = [['pending', 'আবেদন'], ['approved', 'চালু'], ['rejected', 'বাতিল'], ['suspended', 'সাসপেন্ড'], ['bookings', 'চলমান কাজ'], ['requests', 'রিকোয়েস্ট'], ['reports', 'রিপোর্ট']];
   let bookings = [];
   let requests = [];
   const mon = { status: 'live', days: '7' };
@@ -149,10 +159,10 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       b.setAttribute('aria-selected', String(k === st.tab));
       b.appendChild(document.createTextNode(name));
       const n = k === 'reports' ? reports.filter((r) => r.status === 'open').length
-        : k === 'bookings' ? bookings.filter(isLate).length
+        : k === 'bookings' ? bookings.filter((b) => LIVE.includes(b.status)).length
         : k === 'requests' ? requests.filter((r) => r.status === 'open' && new Date(r.expires_at) > new Date()).length
         : workers.filter((w) => w.status === k).length;
-      if (n) b.appendChild(el('i', k === 'pending' || k === 'reports' || k === 'bookings' ? 'hot' : null, bn(n)));
+      if (n) b.appendChild(el('i', k === 'pending' || k === 'reports' || (k === 'bookings' && bookings.some(isLate)) ? 'hot' : null, bn(n)));
       b.addEventListener('click', () => { st.tab = k; render(); });
       box.appendChild(b);
     });
@@ -402,8 +412,8 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   }
 
   // ================= বুকিং মনিটর =================
-  const LIVE = ['requested', 'accepted', 'on_way', 'working'];
-  function isLate(b) { return b.status === 'requested' && Date.now() - new Date(b.created_at).getTime() > LATE_MS; }
+  const LIVE = ['requested', 'countered', 'accepted', 'on_way', 'working'];
+  function isLate(b) { return (b.status === 'requested' || b.status === 'countered') && Date.now() - new Date(b.created_at).getTime() > LATE_MS; }
   const workerOf = (id) => workers.find((w) => w.id === id) || {};
   const tel = (n) => { const a = el('a', null, n); a.href = 'tel:' + String(n).replace(/[^\d+]/g, ''); return a; };
   function inDays(iso) { return mon.days === 'all' || Date.now() - new Date(iso).getTime() <= Number(mon.days) * 86400000; }
@@ -440,6 +450,21 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       .forEach(([l, n]) => { const c = el('div', 'kh-adm-stat'); c.appendChild(el('b', null, bn(n))); c.appendChild(el('span', null, l)); s.appendChild(c); });
     box.appendChild(s);
   }
+  // অনুরোধ → কনফার্ম → শুরু → শেষ (কার্ডের উপরেই, খোলা ছাড়া দেখা যায়)
+  function stepper(b) {
+    const order = { requested: 0, countered: 0, accepted: 1, on_way: 1, working: 2, completed: 3 };
+    const at = order[b.status] ?? 0;
+    const late = isLate(b);
+    const row = el('span', 'kh-adm-steps');
+    ['অনুরোধ', 'কনফার্ম', 'শুরু', 'শেষ'].forEach((l, i) => {
+      if (i) row.appendChild(el('i', 'kh-adm-bar' + (i <= at ? ' on' : '')));
+      const d = el('span', 'kh-adm-step' + (i < at || (i === at && b.status === 'completed') ? ' done' : i === at ? (late ? ' late' : ' now') : ''));
+      d.appendChild(el('i'));
+      d.appendChild(document.createTextNode(l));
+      row.appendChild(d);
+    });
+    return row;
+  }
   function bookingCard(b) {
     const w = workerOf(b.worker_id);
     const cu = b.customer || {};
@@ -455,10 +480,19 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     nm.appendChild(el('span', 'kh-adm-st ' + (isLate(b) ? 'late' : m.tone), isLate(b) ? 'সাড়া নেই ' + agoLabel(b.created_at) : (b.status === 'requested' ? 'অপেক্ষায়' : m.label)));
     t.appendChild(nm);
     t.appendChild(el('span', 'kh-adm-line', b.description));
-    t.appendChild(el('span', 'kh-adm-line', [whenText(b), qtyText(b), '৳' + bn(b.est_total), b.source === 'request' ? 'রিকোয়েস্ট থেকে' : 'সরাসরি'].filter(Boolean).join(' · ')));
+    t.appendChild(el('span', 'kh-adm-line', [whenText(b), qtyText(b), '৳' + bn(b.est_total), b.via_map ? 'ম্যাজিক ম্যাপ থেকে' : b.source === 'request' ? 'রিকোয়েস্ট থেকে' : 'সরাসরি'].filter(Boolean).join(' · ')));
+    if (LIVE.includes(b.status) || b.status === 'completed') t.appendChild(stepper(b));
     const arr = el('span', 'kh-adm-arrow', open.has(b.id) ? '▴' : '▾');
     top.append(t, arr);
     c.appendChild(top);
+    if (LIVE.includes(b.status) && (w.phone || b.customer_phone)) {
+      const q = el('div', 'kh-adm-acts');
+      q.style.cssText = 'padding:0 14px 12px;';
+      const callBtn = (label, num, navy) => { const a = el('a', 'kh-adm-btn' + (navy ? ' navy' : ''), label); a.href = 'tel:' + String(num).replace(/[^\d+]/g, ''); return a; };
+      if (w.phone) q.appendChild(callBtn('হিরোকে কল', w.phone, true));
+      if (b.customer_phone) q.appendChild(callBtn('কাস্টমারে কল', b.customer_phone, false));
+      c.appendChild(q);
+    }
     const body = el('div', 'kh-adm-body');
     body.id = bodyId;
     body.hidden = !open.has(b.id);
