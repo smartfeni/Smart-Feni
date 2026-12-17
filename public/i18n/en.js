@@ -5116,4 +5116,12 @@ window.SF_I18N_EN = {
 "চালকদের ভাড়া প্রস্তাবের অপেক্ষা": "Waiting for drivers' fare offers",
 "ফেনী জেলায় ডেলিভারি করে আয় করুন। আবেদন অনুমোদন হলে Smart Feni Pro অ্যাপে অর্ডার পাবেন।": "Earn by delivering in Feni district. Once approved, you'll get orders in the Smart Feni Pro app.",
 "কিছু অর্ডার করতে চান? কুইক ডেলিভারি ›": "Want to order something? Quick Delivery ›",
+"অ্যাডমিন দোকানটি বন্ধ রেখেছেন": "Admin has closed this shop",
+"দোকান নিজে বন্ধ হয়েছে": "The shop closed automatically",
+"কাস্টমার এখন দোকান দেখছেন না। চালু করতে অ্যাডমিনের সাথে যোগাযোগ করুন।": "Customers can't see the shop now. Contact the admin to reopen it.",
+"কাস্টমার এখন দোকান দেখছেন না। চালু করতে সাপোর্টে অ্যাডমিনকে মেসেজ দিন।": "Customers can't see the shop now. Message the admin from Support to reopen it.",
+"২৪ ঘণ্টায় অর্ডার প্রসেস না করায় দোকান নিজে বন্ধ হয়েছে। চালু করতে সাপোর্টে অ্যাডমিনকে মেসেজ দিন।": "The shop closed automatically because an order wasn't processed within 24 hours. Message the admin from Support to reopen it.",
+"সাপোর্টে মেসেজ দিন": "Message Support",
+"অ্যাডমিন দোকানটি বন্ধ রেখেছেন। চালু করতে অ্যাডমিনের সাথে যোগাযোগ করুন।": "Admin has closed this shop. Contact the admin to reopen it.",
+"চালু করতে সাপোর্টে অ্যাডমিনকে মেসেজ দিন": "Message the admin from Support to reopen",
 };

@@ -80,6 +80,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     .csp-th-t span { display: block; font-size: 13px; color: #5F6B7E; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .csp-th-r { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-size: 11.5px; color: #5F6B7E; flex: none; }
     .csp-un { min-width: 20px; height: 20px; border-radius: 10px; background: #25D366; color: #fff; font-size: 11.5px; font-weight: 700; display: flex; align-items: center; justify-content: center; padding: 0 5px; }
+    .csp-role { font-size: 12px; font-weight: 700; color: #1B2A4A; display: block; overflow-wrap: anywhere; }
     .csp-tag { font-size: 11px; border-radius: 999px; padding: 1px 7px; background: #F4F1EC; }
     .csp-empty { text-align: center; color: #5F6B7E; padding: 24px; }
     .csp-empty[hidden], .csp-cwrap[hidden], .csp-info[hidden], .csp-ib[hidden] { display: none; }
@@ -113,6 +114,18 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
 
     let filter = 'waiting', q = '', threads = [], cur = null, curRow = null, curSig = '', canManage = false;
     let listT = 0, pollT = 0, chatFile = null, sending = false;
+    // Pro থেকে আসা চ্যাটে ইউজারের রোল (RPC admin_users_pro_roles; রাইডার, দোকান: নাম, ক্লাব, ক্লিনিক প্রতিনিধি…)
+    const proRoles = {};
+    async function loadProRoles(ids) {
+      const need = [...new Set(ids.filter((id) => id && !(id in proRoles)))];
+      if (!need.length) return false;
+      const { data, error } = await supabase.rpc('admin_users_pro_roles', { p_users: need });
+      if (error) return false;
+      need.forEach((id) => { proRoles[id] = ''; });
+      (data || []).forEach((r) => { proRoles[r.user_id] = r.roles || ''; });
+      return true;
+    }
+    const roleText = (t) => (t && t.app === 'pro' ? 'Pro' + (proRoles[t.user_id] ? ' · ' + proRoles[t.user_id] : '') : '');
 
     function avatar(box, p) {
       box.textContent = '';
@@ -133,6 +146,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       if (!error) {
         threads = (data || []).filter((t) => !q || /^\d+$/.test(q) || String((t.user && t.user.full_name) || '').toLowerCase().includes(q.toLowerCase()) || String((t.user && t.user.phone) || '').includes(q));
         renderList();
+        loadProRoles(threads.filter((t) => t.app === 'pro').map((t) => t.user_id)).then((got) => { if (got) renderList(); });
         supabase.rpc('support_mark', { p_thread_id: null, p_seen: false }).then(() => {}, () => {});
       }
       const w = await supabase.from('support_threads').select('id', { count: 'exact', head: true }).eq('status', 'open').eq('last_sender', 'user');
@@ -149,7 +163,9 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
         const tt = el('span', 'csp-th-t');
         const nm = el('b', null, ((t.user && t.user.full_name) || 'ইউজার') + ' · #' + bn(t.ticket_no)); nm.setAttribute('data-no-i18n', '');
         const pv = el('span', null, (t.last_sender === 'admin' ? 'আপনি: ' : '') + (t.last_preview || '')); pv.setAttribute('data-no-i18n', '');
-        tt.append(nm, pv);
+        tt.append(nm);
+        if (t.app === 'pro') { const rl = el('span', 'csp-role', roleText(t)); rl.setAttribute('data-no-i18n', ''); tt.appendChild(rl); }
+        tt.appendChild(pv);
         const r = el('span', 'csp-th-r');
         r.appendChild(el('span', null, agoText(t.last_message_at)));
         if (t.admin_unread > 0) r.appendChild(el('span', 'csp-un', bn(t.admin_unread)));
@@ -175,7 +191,8 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       const u = curRow.user || {};
       $('cspName').textContent = u.full_name || 'ইউজার';
       avatar($('cspAv'), u);
-      $('cspSub').textContent = '#' + bn(curRow.ticket_no) + ' · ' + topicLabel(curRow.topic) + (curRow.app === 'pro' ? ' · Pro' : '') + (curRow.status === 'open' ? '' : ' · বন্ধ');
+      if (curRow.app === 'pro' && !(curRow.user_id in proRoles)) await loadProRoles([curRow.user_id]);
+      $('cspSub').textContent = '#' + bn(curRow.ticket_no) + ' · ' + topicLabel(curRow.topic) + (curRow.app === 'pro' ? ' · ' + roleText(curRow) : '') + (curRow.status === 'open' ? '' : ' · বন্ধ');
       if (u.phone) { $('cspCall').hidden = false; $('cspCall').href = 'tel:' + String(u.phone).replace(/[^0-9+]/g, ''); } else $('cspCall').hidden = true;
       paintInfo();
       const sig = JSON.stringify(list.map((m) => [m.id, m.delivered_at, m.seen_at])) + curRow.status;
