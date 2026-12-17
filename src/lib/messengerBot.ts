@@ -20,7 +20,7 @@
 
 import { extractOrderFields, cleanPhone, toAsciiDigits, type OrderFields } from './orderExtract';
 import { reportServerError } from './serverErrorReporter.js';
-import { routeMessage, buildKnowledge, findMenu, type BrainOut, type HistoryItem } from './messengerBrain';
+import { routeMessage, buildKnowledge, findMenu, humanizeReply, type BrainOut, type HistoryItem } from './messengerBrain';
 import { understandMedia, mediaKindOf } from './messengerMedia';
 import { detectArea, pickupOutsideTown, coordsFromLink, mapLink, upazilaButtons, unionButtons, upazilaIndex, parseAreaPayload, UPAZILA_NAMES } from './messengerFare';
 
@@ -37,45 +37,52 @@ const MAX_TEXTS = 12;
 const MAX_JOINED = 3500;
 
 // ---------- কাস্টমারের কাছে যাওয়া লেখা (সব এখানে) ----------
+// SOFT_MARK দিয়ে শুরু = কথোপকথনের বার্তা: পাঠানোর আগে AI (humanizeReply) প্রসঙ্গ মিলিয়ে মানুষের মতো করে লেখে;
+// AI না পারলে এই লেখাই যায়। দাম/নম্বর/বিকাশ/অর্ডারের সারাংশ (SOFT_MARK ছাড়া) হুবহু যায়।
+export const SOFT_MARK = '\u2063';
+const soft = (s: string) => SOFT_MARK + s;
+const bnJoin = (a: string[]) => (a.length <= 1 ? a.join('') : a.slice(0, -1).join(', ') + ' এবং ' + a[a.length - 1]);
+
+// ---------- কাস্টমারের কাছে যাওয়া লেখা (সব এখানে) — ভদ্র, পেশাদার, মানুষের মতো ----------
 export const T = {
-  greet: 'আসসালামু আলাইকুম 🌿\nস্মার্ট ফেনীতে আপনাকে স্বাগতম!\n\nফেনীর যেকোনো দোকান থেকে খাবার, ওষুধ, বাজার বা যেকোনো জিনিস আমরা আপনার ঠিকানায় পৌঁছে দিই।\n\n🛵 অর্ডার করতে এক মেসেজে লিখুন:\n১. কী লাগবে (কোন দোকান থেকে)\n২. কোথায় পৌঁছাবে\n৩. আপনার ফোন নম্বর\n\n📸 লিস্ট বা প্রেসক্রিপশনের ছবি, কিংবা 🎤 ভয়েস পাঠালেও চলবে।',
-  notUnderstood: 'দুঃখিত, ঠিক বুঝতে পারিনি। 🙏 কী আনতে হবে, কোথায় পৌঁছাতে হবে আর আপনার ফোন নম্বর লিখে দিন।',
-  ask: (missing: string[]) => 'ধন্যবাদ! অর্ডারটা নিতে আর শুধু লাগবে:\n' + missing.map((m) => '• ' + m).join('\n'),
+  greet: soft('আসসালামু আলাইকুম, স্মার্ট ফেনীতে আপনাকে স্বাগত জানাচ্ছি।\n\nফেনী জেলার যেকোনো দোকান থেকে খাবার, ওষুধ, বাজারসহ প্রয়োজনীয় জিনিস আমরা আপনার ঠিকানায় পৌঁছে দিই।\n\nকী প্রয়োজন, কোথায় পৌঁছে দিতে হবে আর আপনার মোবাইল নম্বরটি জানালেই অর্ডারটি নিয়ে নিচ্ছি। চাইলে লিস্টের ছবি বা ভয়েস মেসেজও পাঠাতে পারেন।'),
+  notUnderstood: soft('দুঃখিত, বিষয়টি ঠিক বুঝতে পারিনি। একটু বিস্তারিত জানাবেন?'),
+  ask: (missing: string[]) => soft('ধন্যবাদ। অর্ডারটি এগিয়ে নিতে অনুগ্রহ করে ' + bnJoin(missing) + ' জানাবেন।'),
   summary: (f: OrderFields, night: boolean, fee?: number | null) =>
-    '📝 আপনার অর্ডার:\n'
-    + (f.pickup_name ? '• কোথা থেকে: ' + f.pickup_name + '\n' : '')
-    + '• কী: ' + f.details + '\n'
-    + '• ঠিকানা: ' + f.drop_address + '\n'
-    + '• ফোন: ' + f.customer_phone + '\n'
-    + (f.is_asap ? '• সময়: যত দ্রুত সম্ভব\n' : f.delivery_date || f.delivery_time ? '• সময়: ' + [f.delivery_date, f.delivery_time].filter(Boolean).join(' ') + '\n' : '')
-    + (fee ? '• ডেলিভারি চার্জ: ৳' + fee + '\n' : '')
-    + '\nপণ্যের দাম দোকানের বিল অনুযায়ী।' + (fee ? '' : ' ডেলিভারি চার্জ প্রতিনিধি জানাবেন।')
-    + '\nঅর্ডার নিশ্চিত করতে অগ্রিম দিতে হবে (শুধু ডেলিভারি চার্জ, আংশিক বা পুরো টাকা)।'
-    + (night ? '\n🌙 এখন রাত, রাইডার সকালে রওনা দিতে পারেন।' : '')
-    + '\n\nসব ঠিক থাকলে "কনফার্ম" চাপুন।',
-  confirmed: (no: string) => '✅ অর্ডার #' + no + ' নেওয়া হয়েছে। প্রতিনিধি চার্জ ঠিক করে রাইডার দেবেন, তারপর অগ্রিম পাঠানোর বিকাশ নম্বর জানানো হবে। ধন্যবাদ!',
-  published: (no: string) => '✅ অর্ডার #' + no + ' নেওয়া হয়েছে, রাইডারদের কাছে পাঠানো হয়েছে। রাইডার অর্ডার নিলে অগ্রিম পাঠানোর বিকাশ নম্বর জানানো হবে। ধন্যবাদ!',
-  askUpazila: 'চার্জ হিসাবের জন্য: আপনার ঠিকানা কোন উপজেলায়? নিচ থেকে বেছে নিন।',
-  askUnion: (up: string) => up + '-এর কোন ইউনিয়ন/পৌরসভায়? নিচ থেকে বেছে নিন।',
+    'আপনার অর্ডারের বিবরণ একবার মিলিয়ে নিন:\n\n'
+    + (f.pickup_name ? 'দোকান: ' + f.pickup_name + '\n' : '')
+    + 'পণ্য: ' + f.details + '\n'
+    + 'ঠিকানা: ' + f.drop_address + '\n'
+    + 'মোবাইল: ' + f.customer_phone + '\n'
+    + (f.is_asap ? 'সময়: যত দ্রুত সম্ভব\n' : f.delivery_date || f.delivery_time ? 'সময়: ' + [f.delivery_date, f.delivery_time].filter(Boolean).join(' ') + '\n' : '')
+    + (fee ? 'ডেলিভারি চার্জ: ৳' + fee + '\n' : '')
+    + '\nপণ্যের দাম দোকানের রসিদ অনুযায়ী হবে।' + (fee ? '' : ' ডেলিভারি চার্জ আমাদের প্রতিনিধি জানিয়ে দেবেন।')
+    + '\nঅর্ডারটি নিশ্চিত করতে অন্তত ডেলিভারি চার্জটি অগ্রিম পাঠাতে হবে।'
+    + (night ? '\nএখন রাত, তাই রাইডার সকালে রওনা দিতে পারেন।' : '')
+    + '\n\nসব ঠিক থাকলে "কনফার্ম" চাপুন, কিছু বদলাতে চাইলে "বদলাতে চাই"।',
+  confirmed: (no: string) => 'ধন্যবাদ, আপনার অর্ডার #' + no + ' গ্রহণ করা হয়েছে। আমাদের প্রতিনিধি ডেলিভারি চার্জ নিশ্চিত করে রাইডার ঠিক করবেন, এরপর অগ্রিম পাঠানোর বিকাশ নম্বর আপনাকে জানানো হবে।',
+  published: (no: string) => 'ধন্যবাদ, আপনার অর্ডার #' + no + ' গ্রহণ করা হয়েছে এবং রাইডারদের কাছে পাঠানো হয়েছে। একজন রাইডার অর্ডারটি নিলেই অগ্রিম পাঠানোর বিকাশ নম্বর আপনাকে জানিয়ে দেব।',
+  askUpazila: 'ডেলিভারি চার্জ হিসাব করতে জানতে চাইছি, ঠিকানাটি কোন উপজেলায়? নিচ থেকে বেছে নিন।',
+  askUnion: (up: string) => up + '-এর কোন ইউনিয়ন বা পৌরসভায়? নিচ থেকে বেছে নিন।',
   unknown: 'জানি না',
-  locationOk: '📍 লোকেশন পেয়েছি, ধন্যবাদ!',
-  advanceGot: '✅ ধন্যবাদ! অগ্রিমের তথ্য রাইডারকে পাঠানো হয়েছে। রাইডার বিকাশ মিলিয়ে রওনা দেবেন।',
-  advanceHow: (bkash: string) => 'অগ্রিম এই বিকাশ নম্বরে Send Money করুন: ' + bkash + '\nতারপর TrxID (যেমন: BJK7A1B2C3) অথবা যে নম্বর থেকে পাঠিয়েছেন তার শেষ ৪ সংখ্যা লিখে পাঠান।',
-  editAsk: 'ঠিক আছে, কী বদলাতে চান লিখে পাঠান।',
-  codExplain: 'আমাদের ক্যাশ অন ডেলিভারি নেই। 🙏 রাইডার নিজের টাকায় দোকান থেকে পণ্য কিনে আনেন, শেষে অর্ডার ফেরত দিলে তাঁর ক্ষতি হয়। তাই অর্ডার নিশ্চিত করতে অগ্রিম লাগে, শুধু ডেলিভারি চার্জ দিলেও চলবে। বাকি টাকা পণ্য হাতে পেয়ে দিতে পারবেন।',
-  codOk: 'ধন্যবাদ! 😊',
-  mediaAsk: 'দুঃখিত, ছবি/ভয়েসটা পরিষ্কার বুঝতে পারিনি। 🙏 অনুগ্রহ করে লিখে পাঠান।',
-  noActive: 'আপনার এখন কোনো চালু অর্ডার নেই। কিছু আনাতে চাইলে লিখুন: কী আনতে হবে, কোথায় পৌঁছাতে হবে আর আপনার ফোন নম্বর।',
-  handoff: 'আপনার মেসেজটি আমাদের প্রতিনিধির কাছে পৌঁছে দিয়েছি। 🙏\nএকজন প্রতিনিধি একটু পরেই নিজে উত্তর দেবেন।',
-  afterOrder: (no: string) => 'আপনার অর্ডার #' + no + ' চলছে। আপনার মেসেজ প্রতিনিধির কাছে পাঠানো হয়েছে, শীঘ্রই উত্তর দেবেন। 🙏',
-  activeAsk: (nos: string) => 'আপনার অর্ডার #' + nos + ' চলছে। নতুন আরেকটা অর্ডার দিতে চান, নাকি চলমান অর্ডার নিয়ে কিছু বলবেন? নিচ থেকে বেছে নিন।',
-  advanceMissing: (no: string, bkash: string) => 'অর্ডার #' + no + '-এর অগ্রিম এখনো পাইনি। এই বিকাশ নম্বরে Send Money করুন: ' + bkash + '\nতারপর TrxID অথবা যে নম্বর থেকে পাঠিয়েছেন তার শেষ ৪ সংখ্যা লিখে পাঠান।',
-  whichOrder: 'কোন অর্ডারের অগ্রিম পাঠিয়েছেন? নিচ থেকে বেছে নিন।',
-  newOrderAsk: 'ঠিক আছে! নতুন অর্ডারে কী আনতে হবে, কোথায় পৌঁছাতে হবে আর আপনার ফোন নম্বর লিখুন।',
-  menuHint: 'বাটন না দেখলে নম্বর লিখে পাঠান:',
-  smalltalk: 'ধন্যবাদ! 🙏 কিছু আনাতে চাইলে লিখুন: কী আনতে হবে, কোথায় পৌঁছাতে হবে আর আপনার ফোন নম্বর।',
-  partnerReply: 'ধন্যবাদ যোগাযোগের জন্য! 🙏 আমাদের একজন প্রতিনিধি শীঘ্রই আপনার সাথে যোগাযোগ করবেন।',
-  menuAfter: (name: string) => 'উপরে ' + name + '-এর মেনু। মেনু থেকে কী কী নেবেন, আপনার ঠিকানা আর ফোন নম্বর লিখুন।',
+  locationOk: soft('ধন্যবাদ, আপনার লোকেশন পেয়েছি।'),
+  advanceGot: 'ধন্যবাদ, অগ্রিমের তথ্য পেয়েছি এবং রাইডারকে জানিয়ে দিয়েছি। যাচাই হলেই তিনি রওনা দেবেন।',
+  advanceHow: (bkash: string) => 'অগ্রিম পাঠাতে এই বিকাশ নম্বরে Send Money করুন: ' + bkash + '\nপাঠানোর পর TrxID (যেমন BJK7A1B2C3) অথবা যে নম্বর থেকে পাঠিয়েছেন তার শেষ ৪ সংখ্যা লিখে জানান।',
+  editAsk: soft('অবশ্যই। কোন তথ্যটি বদলাতে চান, লিখে জানান।'),
+  codExplain: soft('দুঃখিত, আমাদের এখানে ক্যাশ অন ডেলিভারির সুবিধা নেই। রাইডার নিজের টাকায় দোকান থেকে পণ্য কিনে আনেন, তাই অর্ডার নিশ্চিত করতে অগ্রিম নেওয়া হয়। শুধু ডেলিভারি চার্জটি অগ্রিম দিলেই চলবে, পণ্যের দাম হাতে পেয়ে পরিশোধ করতে পারবেন।'),
+  codOk: soft('ধন্যবাদ।'),
+  mediaAsk: soft('দুঃখিত, ছবি বা ভয়েসটি পরিষ্কার বুঝতে পারিনি। একটু লিখে জানাবেন?'),
+  noActive: soft('এই মুহূর্তে আপনার কোনো চলমান অর্ডার নেই। নতুন কিছু অর্ডার করতে চাইলে কী প্রয়োজন, ঠিকানা আর মোবাইল নম্বর জানালেই হবে।'),
+  handoff: soft('আপনার বার্তাটি আমাদের একজন প্রতিনিধির কাছে পাঠিয়েছি। তিনি কিছুক্ষণের মধ্যেই আপনার সাথে যোগাযোগ করবেন।'),
+  afterOrder: (no: string) => soft('আপনার অর্ডার #' + no + ' প্রক্রিয়াধীন আছে। আপনার বার্তাটি প্রতিনিধির কাছে পাঠিয়েছি, তিনি শিগগিরই উত্তর দেবেন।'),
+  activeAsk: (nos: string) => soft('আপনার অর্ডার #' + nos + ' এখন প্রক্রিয়াধীন। নতুন আরেকটি অর্ডার দিতে চান, নাকি চলমান অর্ডারটি নিয়ে কিছু জানতে চান?'),
+  advanceMissing: (no: string, bkash: string) => 'অর্ডার #' + no + '-এর অগ্রিম এখনো আমাদের কাছে পৌঁছায়নি। অনুগ্রহ করে এই বিকাশ নম্বরে Send Money করুন: ' + bkash + '\nএরপর TrxID অথবা যে নম্বর থেকে পাঠিয়েছেন তার শেষ ৪ সংখ্যা জানান।',
+  whichOrder: 'কোন অর্ডারের অগ্রিম পাঠিয়েছেন, নিচ থেকে বেছে নিন।',
+  newOrderAsk: soft('অবশ্যই। নতুন অর্ডারে কী কী প্রয়োজন, কোথায় পৌঁছে দিতে হবে এবং আপনার মোবাইল নম্বর জানান।'),
+  menuHint: 'বাটন দেখা না গেলে নম্বর লিখে উত্তর দিন:',
+  smalltalk: soft('আপনাকেও ধন্যবাদ। কিছু প্রয়োজন হলে জানাবেন।'),
+  partnerReply: soft('যোগাযোগের জন্য ধন্যবাদ। আমাদের একজন প্রতিনিধি শিগগিরই আপনার সাথে কথা বলবেন।'),
+  menuAfter: (name: string) => soft('উপরে ' + name + '-এর মেনু দেওয়া হলো। মেনু থেকে কী কী নিতে চান, সাথে ঠিকানা ও মোবাইল নম্বর জানালে অর্ডারটি নিয়ে নিচ্ছি।'),
 };
 
 // ইংরেজি (কাস্টমার শুধু ইংরেজিতে লিখলে; Meta-র রিভিউয়াররাও ইংরেজিতে লেখেন)
@@ -127,7 +134,7 @@ export const QR = {
   ],
   cod: [
     { content_type: 'text', title: 'ঠিক আছে, অগ্রিম দেব', payload: 'SF_COD_OK' },
-    { content_type: 'text', title: 'তবুও COD লাগবে', payload: 'SF_COD_NEED' },
+    { content_type: 'text', title: 'ক্যাশ অন ডেলিভারি চাই', payload: 'SF_COD_NEED' },
   ],
   active: [
     { content_type: 'text', title: '🆕 নতুন অর্ডার', payload: 'SF_NEW_ORDER' },
@@ -294,6 +301,16 @@ const BN_DIGITS = '০১২৩৪৫৬৭৮৯';
 const numOf = (conv: any, n: number) => (conv?.state?.lang === 'en' ? String(n) : String(n).replace(/\d/g, (d) => BN_DIGITS[+d]));
 
 async function say(ctx: Ctx, conv: any, text: string, qr?: any[]) {
+  if (text.startsWith(SOFT_MARK)) {
+    const draft = text.slice(SOFT_MARK.length);
+    text = draft;
+    if (ctx.apiKey) {
+      try {
+        const history = await recentHistory(ctx, conv.id);
+        text = (await humanizeReply(draft, history, conv.customer_name || null, ctx.apiKey)) || draft;
+      } catch { text = draft; }
+    }
+  }
   if (qr?.length) {
     text = text + '\n\n' + tOf(conv).menuHint + '\n' + qr.map((b, i) => numOf(conv, i + 1) + '. ' + b.title).join('\n');
     const { data: cur } = await ctx.db.from('messenger_conversations').select('state').eq('id', conv.id).maybeSingle();
@@ -336,9 +353,9 @@ async function handoff(ctx: Ctx, conv: any, reason: string, text = tOf(conv).han
 
 // ---------- অর্ডার ----------
 const REQUIRED: [keyof OrderFields, string, string][] = [
-  ['details', 'কী আনতে হবে', 'what to buy'],
-  ['drop_address', 'পৌঁছানোর ঠিকানা', 'delivery address'],
-  ['customer_phone', 'ফোন নম্বর', 'phone number'],
+  ['details', 'কী কী প্রয়োজন', 'what to buy'],
+  ['drop_address', 'কোথায় পৌঁছে দিতে হবে', 'delivery address'],
+  ['customer_phone', 'আপনার মোবাইল নম্বর', 'phone number'],
 ];
 
 function mergeFields(old: any, fresh: OrderFields): OrderFields {
@@ -544,8 +561,6 @@ async function handleIntent(ctx: Ctx, conv: any, state: any, r: BrainOut, mode: 
       if (mode === 'mid') return false;
       // কথা চলার মাঝে ছোট কথা ("ঠিক আছে", "ধন্যবাদ") — মুখস্থ উত্তর নয়
       if (await talkingRecently(ctx, conv.id)) return true;
-      // একই ভদ্রতা-উত্তর পরপর দুবার নয় (কমেন্ট থেকে আসা "ইনশাআল্লাহ", "ধন্যবাদ" ইত্যাদি)
-      if ((await lastOutText(ctx, conv.id)) === t.smalltalk) return true;
       await say(ctx, conv, t.smalltalk);
       return true;
     }
