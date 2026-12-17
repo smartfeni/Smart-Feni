@@ -163,6 +163,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   import { supabase } from '../../lib/supabase.js';
   import { ADMIN_PAGES } from '../../lib/adminPages.js';
   import { consoleUrl } from '../../lib/consoleLinks.js';
+  import { TODO_TYPE } from '../../lib/consoleMenu.js';
   import { onConsoleReady, onWatchCounts, canOpenAdminPath, entityLabel, agoLabel, bn, ENTITY_BN, ACTION_META } from '../../lib/consoleApp.js';
 
   const $ = (id) => document.getElementById(id);
@@ -251,7 +252,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   // ---------- করণীয় ----------
   function todoRow(href, icon, title, sub, n) {
     const a = el('a', 'hm-todo' + (n > 0 ? ' hot' : ''));
-    a.href = consoleUrl(href); // অনুমতির চাবি /admin/..., লিংক কনসোলের পেজ
+    a.href = href.startsWith('/console') ? href : consoleUrl(href); // অনুমতির চাবি /admin/..., লিংক কনসোলের পেজ
     const ic = el('span', 'hm-todo-ic');
     ic.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[icon] + '</svg>';
     a.appendChild(ic);
@@ -263,17 +264,31 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     return a;
   }
 
-  function renderTodo(s) {
+  // নিচের "করণীয়" ট্যাবের সংখ্যা যেখান থেকে আসে (admin_todo), হোমেও সেখান থেকে: যা অপেক্ষায় আছে সবই দেখায়
+  async function renderTodo(s) {
     const box = $('hmTodo');
-    box.textContent = '';
     const items = [];
-    if (canOpenAdminPath('/admin/errors', ctx, true)) items.push(['/admin/errors', 'error', 'অমীমাংসিত এরর', 'অ্যাপ ও সার্ভারের সমস্যা', s.errors_open]);
-    if (canOpenAdminPath('/admin/listings', ctx)) items.push(['/admin/listings', 'listing', 'লিস্টিং অনুমোদন', 'অনুমোদনের অপেক্ষায়', s.listings_pending]);
-    if (canOpenAdminPath('/admin/delivery-shop-applications', ctx)) items.push(['/admin/delivery-shop-applications', 'shop', 'শপ আবেদন', 'নতুন আবেদন', s.shop_apps_pending]);
+    if (canOpenAdminPath('/admin/errors', ctx, true)) items.push(['/admin/errors', 'error', 'অমীমাংসিত এরর', 'অ্যাপ ও সার্ভারের সমস্যা', Number(s.errors_open) || 0]);
+    let counts = null;
+    try {
+      const { data, error } = await supabase.rpc('admin_todo', { p_limit: 1 });
+      if (!error && data && data.counts) counts = data.counts;
+    } catch (_) { /* নিচে পুরনো সংখ্যা */ }
+    if (counts) {
+      Object.entries(TODO_TYPE).forEach(([type, meta]) => {
+        const n = Number(counts[type]) || 0;
+        if (n > 0) items.push([meta.href, type === 'shop_app' ? 'shop' : 'listing', meta.name, 'অপেক্ষায় আছে', n]);
+      });
+    } else {
+      if (canOpenAdminPath('/admin/listings', ctx)) items.push(['/admin/listings', 'listing', 'লিস্টিং অনুমোদন', 'অনুমোদনের অপেক্ষায়', Number(s.listings_pending) || 0]);
+    }
+    box.textContent = '';
     if (!items.length) { $('hmTodoSec').hidden = true; return; }
+    $('hmTodoSec').hidden = false;
     items.forEach((i) => box.appendChild(todoRow(...i)));
-    const left = items.filter((i) => i[4] > 0).length;
-    $('hmTodoNote').textContent = left ? bn(left) + 'টা কাজ বাকি' : 'সব শেষ';
+    const left = items.reduce((t, i) => t + (i[4] > 0 && i[1] !== 'error' ? i[4] : 0), 0);
+    const errs = items.some((i) => i[1] === 'error' && i[4] > 0);
+    $('hmTodoNote').textContent = left ? bn(left) + 'টা কাজ বাকি' : errs ? 'এরর দেখুন' : 'সব শেষ';
   }
 
   // ---------- চার্ট ----------
