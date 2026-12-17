@@ -62,6 +62,7 @@ export const T = {
     + '\n\nসব ঠিক থাকলে "কনফার্ম" চাপুন, কিছু বদলাতে চাইলে "বদলাতে চাই"।',
   confirmed: (no: string) => 'ধন্যবাদ, আপনার অর্ডার #' + no + ' গ্রহণ করা হয়েছে। আমাদের প্রতিনিধি ডেলিভারি চার্জ নিশ্চিত করে রাইডার ঠিক করবেন, এরপর অগ্রিম পাঠানোর বিকাশ নম্বর আপনাকে জানানো হবে।',
   published: (no: string) => 'ধন্যবাদ, আপনার অর্ডার #' + no + ' গ্রহণ করা হয়েছে এবং রাইডারদের কাছে পাঠানো হয়েছে। একজন রাইডার অর্ডারটি নিলেই অগ্রিম পাঠানোর বিকাশ নম্বর আপনাকে জানিয়ে দেব।',
+  queued: (no: string) => 'ধন্যবাদ, আপনার অর্ডার #' + no + ' গ্রহণ করা হয়েছে। কিছুক্ষণের মধ্যেই অর্ডারটি রাইডারদের কাছে পাঠানো হবে। একজন রাইডার অর্ডারটি নিলেই অগ্রিম পাঠানোর বিকাশ নম্বর আপনাকে জানিয়ে দেব।',
   askUpazila: 'ডেলিভারি চার্জ হিসাব করতে জানতে চাইছি, ঠিকানাটি কোন উপজেলায়? নিচ থেকে বেছে নিন।',
   askUnion: (up: string) => up + '-এর কোন ইউনিয়ন বা পৌরসভায়? নিচ থেকে বেছে নিন।',
   unknown: 'জানি না',
@@ -105,6 +106,7 @@ export const T_EN: typeof T = {
     + '\n\nIf everything is correct, tap "Confirm".',
   confirmed: (no: string) => '✅ Order #' + no + ' received. Our team will set the delivery charge and assign a rider, then we will send the bKash number for the advance. Thank you!',
   published: (no: string) => '✅ Order #' + no + ' received and sent to our riders. Once a rider accepts, we will send the bKash number for the advance. Thank you!',
+  queued: (no: string) => '✅ Order #' + no + ' received. It will be sent to our riders in a few minutes. Once a rider accepts, we will send the bKash number for the advance. Thank you!',
   askUpazila: 'To calculate the delivery charge: which upazila is your address in?',
   askUnion: (up: string) => 'Which union/municipality of ' + up + '?',
   unknown: "Don't know",
@@ -413,22 +415,35 @@ async function createOrder(ctx: Ctx, conv: any) {
     status: 'done', manual_order_id: order.id, fail_count: 0, cod_asked: 0, media_asked: 0,
     state: { step: 'ordered', ordered_at: new Date().toISOString(), order_no: order.order_no, lang: conv.state?.lang || 'bn' },
   });
-  // চার্জ ঠিক আর দোকান শহরে হলে নিজে প্রকাশ; না হলে খসড়া, অ্যাডমিন দেখবেন
-  let published = false;
+  // চার্জ ঠিক আর দোকান শহরে হলে টাইমার (site_settings.messenger_auto_publish_minutes, ডিফল্ট ১০):
+  // এই সময়ে অ্যাডমিন দেখে আগেই পাবলিশ বা রাইডার বসাতে পারেন, না হলে cron নিজে পাবলিশ করে। ০ = সাথে সাথে।
+  let published = false, queuedMin = 0;
   if (fee && !outside) {
-    const { data: pub, error: pubErr } = await ctx.db.rpc('bot_publish_manual_order', { p_order_id: order.id, p_fee: fee });
-    published = !pubErr && !!pub?.ok;
-    if (!published) await reportServerError(ctx.db, { route: ROUTE, action: 'messenger_publish', title: 'Messenger বট: অর্ডার প্রকাশ হয়নি', message: String(pubErr?.message || pub?.reason || 'unknown').slice(0, 200), code: pubErr?.code || null });
+    const { data: ms } = await ctx.db.from('site_settings').select('value').eq('key', 'messenger_auto_publish_minutes').maybeSingle();
+    const raw = parseInt(String(ms?.value ?? '10'), 10);
+    const mins = Number.isFinite(raw) ? Math.min(Math.max(raw, 0), 240) : 10;
+    if (mins > 0) {
+      const { error: qErr } = await ctx.db.from('manual_orders').update({ auto_publish_at: new Date(Date.now() + mins * 60000).toISOString() }).eq('id', order.id);
+      if (!qErr) queuedMin = mins;
+      else await reportServerError(ctx.db, { route: ROUTE, action: 'messenger_publish', title: 'Messenger বট: পাবলিশ টাইমার বসেনি', message: String(qErr.message).slice(0, 200), code: qErr.code || null });
+    }
+    if (!queuedMin) {
+      const { data: pub, error: pubErr } = await ctx.db.rpc('bot_publish_manual_order', { p_order_id: order.id, p_fee: fee });
+      published = !pubErr && !!pub?.ok;
+      if (!published) await reportServerError(ctx.db, { route: ROUTE, action: 'messenger_publish', title: 'Messenger বট: অর্ডার প্রকাশ হয়নি', message: String(pubErr?.message || pub?.reason || 'unknown').slice(0, 200), code: pubErr?.code || null });
+    }
   }
-  await say(ctx, conv, published ? tOf(conv).published(order.order_no) : tOf(conv).confirmed(order.order_no));
+  await say(ctx, conv, published ? tOf(conv).published(order.order_no) : queuedMin ? tOf(conv).queued(order.order_no) : tOf(conv).confirmed(order.order_no));
   const why = !fee ? 'চার্জ ঠিক হয়নি' : outside ? 'দোকান শহরের বাইরে' : 'নিজে প্রকাশ হয়নি';
   await ctx.db.rpc('notify_admins_and_moderators', {
     p_message: published
       ? '📩 Messenger অর্ডার #' + order.order_no + ' রাইডারদের কাছে নিজে প্রকাশ হয়েছে (চার্জ ৳' + fee + ')'
-      : '📩 Messenger থেকে নতুন অর্ডার #' + order.order_no + ' (' + (f.pickup_name || f.details).slice(0, 60) + '), ' + why + ', চার্জ বসিয়ে প্রকাশ করুন',
-    p_link_label: 'কথোপকথন খুলুন',
-    p_action_url: '/console/messenger?open=' + conv.id,
-    p_priority: published ? 'normal' : 'high',
+      : queuedMin
+        ? '📩 Messenger অর্ডার #' + order.order_no + ' (' + (f.pickup_name || f.details).slice(0, 60) + '), চার্জ ৳' + fee + '। ' + queuedMin + ' মিনিট পর নিজে রাইডারদের কাছে যাবে, আগে দেখতে চাইলে খুলুন'
+        : '📩 Messenger থেকে নতুন অর্ডার #' + order.order_no + ' (' + (f.pickup_name || f.details).slice(0, 60) + '), ' + why + ', চার্জ বসিয়ে প্রকাশ করুন',
+    p_link_label: queuedMin ? 'অর্ডার দেখুন' : 'কথোপকথন খুলুন',
+    p_action_url: queuedMin ? '/console/manual-orders?o=' + order.id : '/console/messenger?open=' + conv.id,
+    p_priority: published || queuedMin ? 'normal' : 'high',
   });
   return true;
 }
