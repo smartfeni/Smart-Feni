@@ -533,6 +533,16 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
           actionWrap.appendChild(label);
         }
 
+        // ===== পাসওয়ার্ড রিসেট লিংক — সাধারণ ইউজার; লিংক ব্রাউজারে খোলে (club.smartfeni.com), একবারই কাজ করে =====
+        if (user.role === 'user' && (currentUserRole === 'admin' || currentUserRole === 'moderator')) {
+          const resetBtn = document.createElement('button');
+          resetBtn.type = 'button';
+          resetBtn.innerHTML = '<i class="fas fa-key"></i> রিসেট লিংক';
+          resetBtn.style.cssText = 'background:#EEF1F5;color:#1B2A4A;border:none;padding:8px 14px;border-radius:10px;font-size:0.78rem;font-weight:700;cursor:pointer;white-space:nowrap;';
+          resetBtn.addEventListener('click', () => makeResetLink(user, resetBtn));
+          actionWrap.appendChild(resetBtn);
+        }
+
         // ===== স্থায়ী ডিলিট — শুধু admin, শুধু সাধারণ ইউজারের জন্য, ক্লাব/শপ ওনার বাদে =====
         if (currentUserRole === 'admin' && user.role === 'user' && !isUniqueAccount) {
           const deleteBtn = document.createElement('button');
@@ -604,6 +614,68 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       user.userListings = user.userListings.filter((l) => l.id !== listingId);
       user.listingCount = user.userListings.length;
       loadUsers();
+    }
+
+    // ---------- পাসওয়ার্ড রিসেট লিংক ----------
+    async function makeResetLink(user, btnEl) {
+      if (!confirm((user.full_name || user.phone || 'এই ইউজার') + '-এর জন্য পাসওয়ার্ড রিসেট লিংক বানাবেন? লিংকটা শুধু ওই ইউজারকেই পাঠাবেন।')) return;
+      const old = btnEl.innerHTML;
+      btnEl.disabled = true;
+      btnEl.textContent = 'বানানো হচ্ছে…';
+      try {
+        const res = await fetch('/api/admin/password-reset-link', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + currentAccessToken },
+          body: JSON.stringify({ targetUserId: user.id }),
+        });
+        const out = await res.json().catch(() => ({}));
+        if (!res.ok || !out.link) { (window.showToast || alert)(out.error || 'লিংক বানানো যায়নি', 'error'); return; }
+        showResetLink(out);
+      } catch (_) {
+        (window.showToast || alert)('নেটওয়ার্ক সমস্যা, আবার চেষ্টা করুন', 'error');
+      } finally {
+        btnEl.disabled = false;
+        btnEl.innerHTML = old;
+      }
+    }
+
+    function showResetLink(out) {
+      const msg = 'আসসালামু আলাইকুম' + (out.name ? ' ' + out.name : '') + '। স্মার্ট ফেনী অ্যাকাউন্টের পাসওয়ার্ড নতুন করে দিতে এই লিংকে চাপ দিন (লিংকটা ব্রাউজারে খুলবে, একবারই কাজ করবে):\n' + out.link + '\n\nনতুন পাসওয়ার্ড দেওয়ার পর অ্যাপে ফোন নম্বর আর নতুন পাসওয়ার্ড দিয়ে লগইন করুন।';
+      const wrap = document.createElement('div');
+      wrap.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.45);display:flex;align-items:flex-end;justify-content:center;';
+      const sheet = document.createElement('div');
+      sheet.style.cssText = 'background:#fff;width:100%;max-width:520px;border-radius:22px 22px 0 0;padding:18px 16px 26px;display:flex;flex-direction:column;gap:10px;';
+      const h = document.createElement('b'); h.style.cssText = 'font-size:1rem;color:#1B2A4A;';
+      h.textContent = 'পাসওয়ার্ড রিসেট লিংক' + (out.name ? ' · ' + out.name : '');
+      const p = document.createElement('p'); p.style.cssText = 'font-size:.82rem;color:#5F6B7E;margin:0;line-height:1.5;';
+      p.textContent = 'লিংকটা একবারই কাজ করে আর কিছু সময় পর বাতিল হয়ে যায়। অ্যাপ থাকলেও ব্রাউজারে খুলবে। শুধু এই ইউজারকেই পাঠান।';
+      const box = document.createElement('textarea'); box.readOnly = true; box.rows = 4; box.value = out.link;
+      box.style.cssText = 'width:100%;font-size:.78rem;border:1px solid #E7E2DA;border-radius:12px;padding:10px;resize:none;color:#1B2A4A;overflow-wrap:anywhere;';
+      box.setAttribute('data-no-i18n', '');
+      const row = document.createElement('div'); row.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;';
+      const mk = (txt, bg, fg) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = txt; b.style.cssText = 'flex:1;min-width:120px;min-height:42px;border:none;border-radius:12px;font-weight:700;font-size:.85rem;cursor:pointer;background:' + bg + ';color:' + fg + ';'; return b; };
+      const copyBtn = mk('মেসেজসহ কপি', '#1B2A4A', '#fff');
+      copyBtn.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(msg); (window.showToast || alert)('কপি হয়েছে'); }
+        catch (_) { box.value = msg; box.select(); document.execCommand && document.execCommand('copy'); }
+      });
+      row.appendChild(copyBtn);
+      const digits = String(out.phone || '').replace(/\D/g, '');
+      if (/^01[3-9]\d{8}$/.test(digits)) {
+        const wa = document.createElement('a');
+        wa.href = 'https://wa.me/88' + digits + '?text=' + encodeURIComponent(msg);
+        wa.target = '_blank'; wa.rel = 'noopener';
+        wa.textContent = 'WhatsApp-এ পাঠান';
+        wa.style.cssText = 'flex:1;min-width:120px;min-height:42px;border-radius:12px;font-weight:700;font-size:.85rem;background:#1F9D55;color:#fff;display:flex;align-items:center;justify-content:center;text-decoration:none;';
+        row.appendChild(wa);
+      }
+      const close = mk('বন্ধ করুন', '#EEF1F5', '#1B2A4A');
+      close.style.flexBasis = '100%';
+      close.addEventListener('click', () => wrap.remove());
+      wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.remove(); });
+      sheet.append(h, p, box, row, close);
+      wrap.appendChild(sheet);
+      document.body.appendChild(wrap);
     }
 
     async function permanentlyDeleteUser(userId, btnEl) {
