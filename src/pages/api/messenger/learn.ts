@@ -29,6 +29,16 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 }
 
+// প্রশ্নের তুলনা: বিরামচিহ্ন/ফাঁকা বাদ, শব্দের মিল দেখে একই প্রশ্ন আবার খসড়া হয় না
+const words = (q: string) => new Set(String(q || '').normalize('NFC').toLowerCase()
+  .replace(/[?？!।,.;:'"“”‘’()\-–—]/g, ' ').split(/\s+/).filter((w) => w.length > 1));
+function similar(a: Set<string>, b: Set<string>): boolean {
+  if (!a.size || !b.size) return false;
+  let inter = 0; a.forEach((w) => { if (b.has(w)) inter++; });
+  return inter / (a.size + b.size - inter) >= 0.6;
+}
+const LEARN_KEY = 'messenger_learn_until';
+
 const PII = /(01[3-9]\d{8}|\+?880\d{9,10}|TrxID|trx|#?SF[A-Z]?-?\d{3,})/i;
 
 export const POST: APIRoute = async ({ request }) => {
@@ -54,7 +64,14 @@ export const POST: APIRoute = async ({ request }) => {
     if (!allowed) return json({ error: 'এক ঘণ্টায় ৫ বারের বেশি নয়, পরে চেষ্টা করুন' }, 429);
 
     // ১) প্রতিনিধির উত্তর আর তার আগের কাস্টমারের মেসেজ (বট পরীক্ষার কথোপকথন বাদ)
-    const since = new Date(Date.now() - DAYS * 86400000).toISOString();
+    // আগের বার যেখানে শেষ হয়েছিল তার পরের উত্তরগুলোই (একই উত্তর থেকে বারবার খসড়া নয়)
+    const runAt = new Date().toISOString();
+    const { data: wm } = await db.from('site_settings').select('value').eq('key', LEARN_KEY).maybeSingle();
+    const floor = Date.now() - DAYS * 86400000;
+    const wmTime = wm?.value ? Date.parse(wm.value) : NaN;
+    const learnFrom = Number.isFinite(wmTime) && wmTime > floor ? wmTime : floor;
+    const markDone = () => db.from('site_settings').upsert({ key: LEARN_KEY, value: runAt, updated_at: runAt }, { onConflict: 'key' });
+    const since = new Date(floor).toISOString();
     const { data: convs } = await db.from('messenger_conversations').select('id, psid').gte('last_message_at', since).limit(400);
     const ids = (convs || []).filter((c: any) => !String(c.psid || '').startsWith(SANDBOX_PREFIX)).map((c: any) => c.id);
     if (!ids.length) return json({ ok: true, added: 0, note: 'গত ৩০ দিনে কোনো কথোপকথন নেই' });
@@ -67,6 +84,7 @@ export const POST: APIRoute = async ({ request }) => {
     for (const list of byConv.values()) {
       for (let i = 0; i < list.length && pairs.length < MAX_PAIRS; i++) {
         if (list[i].direction !== 'admin') continue;
+        if (Date.parse(list[i].created_at) <= learnFrom) continue;
         const ans = String(list[i].text).replace(/\s+/g, ' ').trim();
         if (ans.length < 8 || ans.startsWith('[')) continue;
         const qs: string[] = [];
@@ -78,9 +96,9 @@ export const POST: APIRoute = async ({ request }) => {
         pairs.push(`কাস্টমার: ${qs.join(' / ')}\nপ্রতিনিধি: ${ans.slice(0, 500)}`);
       }
     }
-    if (!pairs.length) return json({ ok: true, added: 0, note: 'শেখার মতো প্রতিনিধির উত্তর পাওয়া যায়নি' });
+    if (!pairs.length) { await markDone(); return json({ ok: true, added: 0, note: 'আগের বারের পর প্রতিনিধির নতুন কোনো উত্তর নেই' }); }
 
-    const { data: existing } = await db.from('bot_faq').select('question').limit(500);
+    const { data: existing } = await db.from('bot_faq').select('question').limit(1000);
     const known = (existing || []).map((r: any) => '- ' + String(r.question).slice(0, 150)).join('\n');
 
     // ২) AI: সাধারণ প্রশ্নোত্তর বের করা
@@ -124,14 +142,17 @@ ${pairs.join('\n\n')}
     let items: any[] = [];
     try { items = JSON.parse(raw.trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim())?.items || []; } catch { items = []; }
     const clean = (t: any, n: number) => String(t || '').replace(/[\u0000-\u0009\u000b-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+    const seen = (existing || []).map((r: any) => words(r.question));
     const rows = items
       .map((it) => ({ question: clean(it?.question, 500), answer: clean(it?.answer, 1500) }))
       .filter((r) => r.question.length >= 4 && r.answer.length >= 8 && !PII.test(r.question + ' ' + r.answer))
+      .filter((r) => { const w = words(r.question); if (seen.some((x) => similar(w, x))) return false; seen.push(w); return true; })
       .slice(0, MAX_NEW)
       .map((r) => ({ ...r, is_active: false, source: 'learned', created_by: u.user.id }));
-    if (!rows.length) return json({ ok: true, added: 0, note: 'নতুন কিছু পাওয়া যায়নি' });
+    if (!rows.length) { await markDone(); return json({ ok: true, added: 0, note: 'নতুন কিছু পাওয়া যায়নি, যা পাওয়া গেছে তা আগেই আছে' }); }
     const { error: insErr } = await db.from('bot_faq').insert(rows);
     if (insErr) throw insErr;
+    await markDone();
     clearKnowledgeCache();
     return json({ ok: true, added: rows.length });
   } catch (e: any) {
