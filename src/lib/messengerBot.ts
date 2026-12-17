@@ -11,7 +11,7 @@
 //   দ্বিতীয়বার ভয়েস/ছবি দিলে, পরপর ৩ বার না বুঝলে, AI কাজ না করলে। তখন কনসোলে নোটিফিকেশন যায়।
 // - পেজ থেকে কেউ নিজে উত্তর দিলে (echo) বট ওই কথোপকথনে ৬ ঘণ্টা চুপ।
 // - চার্জ (ধাপ ২ক, lib/messengerFare.ts + DB bot_quote_fare): ম্যাপ/লোকেশন দিলে দূরত্ব অনুযায়ী, না হলে ইউনিয়ন রেট
-//   (messenger_union_fares)। ঠিকানায় ইউনিয়ন না পেলে উপজেলা → ইউনিয়ন বাটনে জিজ্ঞেস।
+//   (messenger_union_fares)। ইউনিয়ন বাটন নেই: পিন → ঠিকানার গ্রাম থেকে লোকেশন (messengerPlace) → লেখায় ইউনিয়ন → একবার লোকেশন চাওয়া।
 // - কনফার্ম হলে manual_orders-এ অর্ডার (source 'messenger')। চার্জ ঠিক আর দোকান শহরে হলে bot_publish_manual_order
 //   দিয়ে নিজে প্রকাশ (রাইডার পান চার্জের messenger_rider_pay_pct %); না হলে খসড়া, কনসোল থেকে প্রকাশ।
 // - site_settings.messenger_bot_enabled = 'true' না হলে বট উত্তর দেয় না, শুধু মেসেজ জমা রাখে।
@@ -22,7 +22,8 @@ import { extractOrderFields, cleanPhone, toAsciiDigits, type OrderFields } from 
 import { reportServerError } from './serverErrorReporter.js';
 import { routeMessage, buildKnowledge, findMenu, humanizeReply, decideTurn, type BrainOut, type HistoryItem } from './messengerBrain';
 import { understandMedia, mediaKindOf } from './messengerMedia';
-import { detectArea, pickupOutsideTown, coordsFromLink, mapLink, upazilaButtons, unionButtons, upazilaIndex, parseAreaPayload, UPAZILA_NAMES } from './messengerFare';
+import { findPlace, confirmPlace } from './messengerPlace';
+import { detectArea, pickupOutsideTown, coordsFromLink, mapLink, parseAreaPayload, UPAZILA_NAMES } from './messengerFare';
 
 export const GRAPH_URL = 'https://graph.facebook.com/v21.0';
 export const ROUTE = '/api/messenger/webhook';
@@ -32,7 +33,7 @@ const MAX_ACTIVE_ORDERS = 3;
 // আগের মেসেজের এত ঘণ্টা পর অর্ধেক নেওয়া অর্ডারের খসড়া বাতিল (পুরনো কথা নতুন মেসেজে টানবে না)
 const STALE_DRAFT_HOURS = 6;
 // নতুন অর্ডারের তথ্য নেওয়ার ধাপ (এর বাইরে থাকলে আগে চালু অর্ডার দেখা হয়)
-const COLLECT_STEPS = ['collect', 'confirm', 'pick_upazila', 'pick_union'];
+const COLLECT_STEPS = ['collect', 'confirm', 'pick_upazila', 'pick_union', 'ask_area'];
 const MAX_TEXTS = 12;
 const MAX_JOINED = 3500;
 
@@ -67,6 +68,7 @@ export const T = {
   askUnion: (up: string) => up + '-এর কোন ইউনিয়ন বা পৌরসভায়? নিচ থেকে বেছে নিন।',
   unknown: 'জানি না',
   locationOk: soft('ধন্যবাদ, আপনার লোকেশন পেয়েছি।'),
+  askArea: soft('ঠিকানাটি ঠিক চিনতে পারছি না। সঠিক ডেলিভারি চার্জ জানাতে Messenger-এর + বাটন থেকে আপনার লোকেশনটি পাঠান, অথবা গ্রাম, ইউনিয়ন ও উপজেলার নাম লিখে দিন।'),
   advanceGot: 'ধন্যবাদ, অগ্রিমের তথ্য পেয়েছি এবং রাইডারকে জানিয়ে দিয়েছি। যাচাই হলেই তিনি রওনা দেবেন।',
   advanceHow: (bkash: string) => 'অগ্রিম পাঠাতে এই বিকাশ নম্বরে Send Money করুন: ' + bkash + '\nপাঠানোর পর TrxID (যেমন BJK7A1B2C3) অথবা যে নম্বর থেকে পাঠিয়েছেন তার শেষ ৪ সংখ্যা লিখে জানান।',
   editAsk: soft('অবশ্যই। কোন তথ্যটি বদলাতে চান, লিখে জানান।'),
@@ -111,6 +113,7 @@ export const T_EN: typeof T = {
   askUnion: (up: string) => 'Which union/municipality of ' + up + '?',
   unknown: "Don't know",
   locationOk: '📍 Location received, thank you!',
+  askArea: "We couldn't find this address. To get the correct delivery charge, please share your location (Messenger + button → Location), or write your village, union and upazila.",
   advanceGot: '✅ Thank you! We sent the advance details to the rider. The rider will check bKash and set out.',
   advanceHow: (bkash: string) => 'Please Send Money the advance to this bKash number: ' + bkash + '\nThen write the TrxID (e.g. BJK7A1B2C3) or the last 4 digits of the number you sent from.',
   editAsk: 'Sure, please write what you want to change.',
@@ -393,7 +396,10 @@ async function createOrder(ctx: Ctx, conv: any) {
   const fee: number | null = Number(conv.state?.fee) > 0 ? Number(conv.state.fee) : null;
   const outside = pickupOutsideTown(f.pickup_name);
   const coords = conv.state?.coords || null;
-  const area = conv.state?.union ? 'এলাকা: ' + conv.state.union : null;
+  const g = conv.state?.geo;
+  const area = !coords && g && conv.state?.fee_basis === 'address'
+    ? 'ঠিকানা থেকে আন্দাজি লোকেশন' + (g.label ? ' (' + String(g.label).slice(0, 60) + ')' : '') + ': ' + mapLink(g) + ' — যাচাই করুন'
+    : conv.state?.union ? 'এলাকা: ' + conv.state.union : (!coords && !Number(conv.state?.fee) ? 'এলাকা নিশ্চিত না, চার্জ বসান' : null);
   const note = ['🤖 Messenger বট', area, f.note].filter(Boolean).join(' · ').slice(0, 1000);
   const { data: order, error } = await ctx.db.from('manual_orders').insert({
     source: 'messenger',
@@ -448,32 +454,34 @@ async function createOrder(ctx: Ctx, conv: any) {
   return true;
 }
 
-// সব তথ্য আছে: এলাকা/লোকেশন থেকে চার্জ বের করে সারাংশ; এলাকা বোঝা না গেলে বাটনে জিজ্ঞেস
+// সব তথ্য আছে: চার্জ বের করে সারাংশ। উপজেলা/ইউনিয়ন বাটন নেই (SF ১৭ ডিসে); ক্রম:
+// ১) কাস্টমারের পিন/ম্যাপ লিংক ২) ঠিকানার গ্রাম/জায়গার নাম থেকে লোকেশন (ভুল ইউনিয়ন লিখলেও গ্রাম ধরে)
+// ৩) লেখায় ইউনিয়নের নাম ৪) একবার লোকেশন/গ্রাম-ইউনিয়ন চাওয়া ৫) তবুও না হলে চার্জ ছাড়া, প্রতিনিধি বসাবেন
 async function quoteAndSummarize(ctx: Ctx, conv: any, state: any, fields: OrderFields, night: boolean) {
   const t = tOf(conv);
-  const coords = state.coords || coordsFromLink(fields.drop_map_link);
+  const pin = state.coords || coordsFromLink(fields.drop_map_link);
+  const addrText = [fields.drop_address, state.area_hint].filter(Boolean).join(', ');
+  let geo: any = null;
   let union: string | null = state.union || null;
-  if (!coords && !union && !state.area_skip) {
-    const a = detectArea(fields.drop_address);
-    if (a.union) union = a.union;
-    else {
-      const upIdx = upazilaIndex(a.upazila);
-      if (upIdx >= 0) {
-        await updateConv(ctx.db, conv.id, { fail_count: 0, state: { ...state, fields, step: 'pick_union' } });
-        await say(ctx, conv, t.askUnion(UPAZILA_NAMES[upIdx]), unionButtons(upIdx, t.unknown));
-      } else {
-        await updateConv(ctx.db, conv.id, { fail_count: 0, state: { ...state, fields, step: 'pick_upazila' } });
-        await say(ctx, conv, t.askUpazila, upazilaButtons(t.unknown));
+  if (!pin && !union) {
+    geo = state.geo || (await findPlace(ctx.db, addrText));
+    if (!geo) {
+      const a = detectArea(addrText);
+      if (a.union) union = a.union;
+      else if (!state.area_asked && !state.area_skip) {
+        await updateConv(ctx.db, conv.id, { fail_count: 0, state: { ...state, fields, step: 'ask_area', area_asked: true } });
+        await say(ctx, conv, t.askArea);
+        return;
       }
-      return;
     }
   }
+  const coords = pin || (geo ? { lat: geo.lat, lng: geo.lng } : null);
   let fee: number | null = null;
   let basis: string | null = null;
-  const { data: q, error: qErr } = await ctx.db.rpc('bot_quote_fare', { p_lat: coords?.lat ?? null, p_lng: coords?.lng ?? null, p_union: union });
+  const { data: q, error: qErr } = await ctx.db.rpc('bot_quote_fare', { p_lat: coords?.lat ?? null, p_lng: coords?.lng ?? null, p_union: coords ? null : union });
   if (qErr) await reportServerError(ctx.db, { route: ROUTE, action: 'messenger_quote', title: 'Messenger বট: চার্জ হিসাব হয়নি', message: String(qErr.message || '').slice(0, 200), code: qErr.code || null });
-  else if (Number(q?.fare) > 0) { fee = Number(q.fare); basis = q.basis || null; }
-  await updateConv(ctx.db, conv.id, { fail_count: 0, state: { ...state, fields, union, coords: coords || null, fee, fee_basis: basis, step: 'confirm' } });
+  else if (Number(q?.fare) > 0) { fee = Number(q.fare); basis = geo && !pin && q.basis === 'map' ? 'address' : q.basis || null; }
+  await updateConv(ctx.db, conv.id, { fail_count: 0, state: { ...state, fields, union, coords: pin || null, geo: geo || null, fee, fee_basis: basis, step: 'confirm' } });
   await say(ctx, conv, t.summary(fields, night, fee), qrOf(conv).confirm);
 }
 
@@ -751,12 +759,10 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   }
   const areaPick = parseAreaPayload(payload);
   if (areaPick && REQUIRED_OK(state.fields)) {
-    if (areaPick.kind === 'up') {
-      await updateConv(ctx.db, conv.id, { state: { ...state, step: 'pick_union' } });
-      await say(ctx, conv, t.askUnion(UPAZILA_NAMES[areaPick.up]), unionButtons(areaPick.up, t.unknown));
-      return;
-    }
-    const next = areaPick.kind === 'union' ? { ...state, union: areaPick.union } : { ...state, area_skip: true };
+    // পুরনো উপজেলা/ইউনিয়ন বাটন (আগের কথোপকথনে থেকে যাওয়া): এখন আর নতুন বাটন নয়
+    const next = areaPick.kind === 'union' ? { ...state, union: areaPick.union, area_asked: true }
+      : areaPick.kind === 'up' ? { ...state, area_hint: UPAZILA_NAMES[areaPick.up], area_asked: true }
+      : { ...state, area_skip: true };
     await quoteAndSummarize(ctx, conv, next, state.fields, isNight(st.nightFrom, st.nightTo));
     return;
   }
@@ -797,7 +803,8 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   if (loc) {
     const c = { lat: Number(loc.payload.coordinates.lat), lng: Number(loc.payload.coordinates.long) };
     if (Number.isFinite(c.lat) && Number.isFinite(c.lng)) {
-      const next = { ...state, coords: c };
+      const next = { ...state, coords: c, geo: null };
+      if (state.fields?.drop_address && !ctx.sandbox) await confirmPlace(ctx.db, state.fields.drop_address, c);
       if (REQUIRED_OK(state.fields)) {
         await say(ctx, conv, t.locationOk);
         await quoteAndSummarize(ctx, conv, next, state.fields, isNight(st.nightFrom, st.nightTo));
@@ -832,16 +839,11 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
     return;
   }
 
-  // এলাকা বাছার ধাপে বাটন না চেপে নাম লিখলে
-  if ((state.step === 'pick_upazila' || state.step === 'pick_union') && REQUIRED_OK(state.fields)) {
-    const a = detectArea(text);
-    if (a.union) { await quoteAndSummarize(ctx, conv, { ...state, union: a.union }, state.fields, isNight(st.nightFrom, st.nightTo)); return; }
-    const upIdx = upazilaIndex(a.upazila);
-    if (upIdx >= 0) {
-      await updateConv(ctx.db, conv.id, { state: { ...state, step: 'pick_union' } });
-      await say(ctx, conv, t.askUnion(UPAZILA_NAMES[upIdx]), unionButtons(upIdx, t.unknown));
-      return;
-    }
+  // এলাকা চাওয়ার পর গ্রাম/ইউনিয়ন/উপজেলা লিখলে (পুরনো বাটনের ধাপও): লেখাটা ঠিকানার সাথে মিলিয়ে চার্জ
+  if ((state.step === 'ask_area' || state.step === 'pick_upazila' || state.step === 'pick_union') && REQUIRED_OK(state.fields)
+      && text.length <= 160 && !/\?|？/.test(text)) {
+    await quoteAndSummarize(ctx, conv, { ...state, area_hint: text, area_asked: true, union: null, geo: null }, state.fields, isNight(st.nightFrom, st.nightTo));
+    return;
   }
 
   if (!ctx.apiKey) { await handoff(ctx, conv, 'AI চালু নেই'); return; }
@@ -910,7 +912,7 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   const before: any = collecting ? state.fields || {} : {};
   const fields = mergeFields(before, r.fields);
   if (fields.customer_phone) fields.customer_phone = cleanPhone(fields.customer_phone);
-  const area: any = fields.drop_address !== before.drop_address ? { union: null, area_skip: false } : {};
+  const area: any = fields.drop_address !== before.drop_address ? { union: null, area_skip: false, geo: null, area_hint: null, area_asked: false } : {};
   const missing = REQUIRED.filter(([k]) => !fields[k]).map(([, bn, en]) => (lang === 'en' ? en : bn));
   const progressed = REQUIRED.some(([k]) => fields[k] && fields[k] !== before[k]) || fields.pickup_name !== before.pickup_name;
   const base = collecting ? state : { lang };
