@@ -2,7 +2,8 @@
 // ============================================================
 // ফেসবুক পেজের Messenger webhook (/api/messenger/webhook)।
 // GET: Meta-র যাচাই (hub.verify_token = MESSENGER_VERIFY_TOKEN হলে hub.challenge ফেরত)।
-// POST: X-Hub-Signature-256 (HMAC, MESSENGER_APP_SECRET) মিললে ইভেন্টগুলো lib/messengerBot.ts-এ।
+// POST: X-Hub-Signature-256 (HMAC, MESSENGER_APP_SECRET) মিললে ইভেন্টগুলো lib/messengerBot.ts-এ,
+//   পেজের পোস্টের কমেন্ট (entry.changes, field 'feed') lib/messengerComments.ts-এ।
 //   সই না মিললে 403। বাকি সব ক্ষেত্রে 200 (Meta যেন বারবার না পাঠায়); এরর রিপোর্টে যায়।
 // রেট লিমিট: প্রতি কাস্টমার (psid) মিনিটে ২০ ইভেন্ট।
 // env: MESSENGER_PAGE_TOKEN, MESSENGER_APP_SECRET, MESSENGER_VERIFY_TOKEN, GEMINI_API_KEY,
@@ -16,6 +17,7 @@ import { createClient } from '@supabase/supabase-js';
 import { reportServerError } from '../../../lib/serverErrorReporter.js';
 import { checkRateLimit } from '../../../lib/rateLimit.js';
 import { handleEvent, validSignature, ROUTE } from '../../../lib/messengerBot';
+import { handleFeedChange } from '../../../lib/messengerComments';
 
 const MAX_BODY = 200_000;
 
@@ -57,6 +59,21 @@ export const POST: APIRoute = async ({ request }) => {
 
   const ctx = { db, pageToken, apiKey };
   for (const entry of body.entry.slice(0, 20)) {
+    // পেজের পোস্টে কমেন্ট (field 'feed') — lib/messengerComments.ts
+    const changes: any[] = Array.isArray(entry?.changes) ? entry.changes.slice(0, 50) : [];
+    for (const ch of changes) {
+      try {
+        const subject = String(ch?.value?.from?.id || 'unknown').slice(0, 64);
+        const allowed = await checkRateLimit(db, { scope: 'messenger_comment', subject, windowMinutes: 10, limit: 10, route: ROUTE });
+        if (!allowed) continue;
+        await handleFeedChange(ctx, String(entry?.id || ''), ch);
+      } catch (err: any) {
+        await reportServerError(db, {
+          route: ROUTE, action: 'messenger_comment', title: 'পেজের কমেন্ট সামলানো যায়নি',
+          message: `${err?.name || 'Error'}: ${String(err?.message || err).slice(0, 150)}`, code: err?.code, status: 500,
+        });
+      }
+    }
     const events: any[] = Array.isArray(entry?.messaging) ? entry.messaging.slice(0, 50) : [];
     for (const ev of events) {
       try {
