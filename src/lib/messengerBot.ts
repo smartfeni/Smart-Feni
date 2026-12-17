@@ -49,16 +49,16 @@ export const T = {
   greet: soft('আসসালামু আলাইকুম, স্মার্ট ফেনীতে আপনাকে স্বাগত জানাচ্ছি।\n\nফেনী জেলার যেকোনো দোকান থেকে খাবার, ওষুধ, বাজারসহ প্রয়োজনীয় জিনিস আমরা আপনার ঠিকানায় পৌঁছে দিই।\n\nকী প্রয়োজন, কোথায় পৌঁছে দিতে হবে আর আপনার মোবাইল নম্বরটি জানালেই অর্ডারটি নিয়ে নিচ্ছি। চাইলে লিস্টের ছবি বা ভয়েস মেসেজও পাঠাতে পারেন।'),
   notUnderstood: soft('দুঃখিত, বিষয়টি ঠিক বুঝতে পারিনি। একটু বিস্তারিত জানাবেন?'),
   ask: (missing: string[]) => soft('ধন্যবাদ। অর্ডারটি এগিয়ে নিতে অনুগ্রহ করে ' + bnJoin(missing) + ' জানাবেন।'),
-  summary: (f: OrderFields, night: boolean, fee?: number | null) =>
+  summary: (f: OrderFields, night: boolean, fee?: number | null, free?: boolean) =>
     'আপনার অর্ডারের বিবরণ একবার মিলিয়ে নিন:\n\n'
     + (f.pickup_name ? 'দোকান: ' + f.pickup_name + '\n' : '')
     + 'পণ্য: ' + f.details + '\n'
     + 'ঠিকানা: ' + f.drop_address + '\n'
     + 'মোবাইল: ' + f.customer_phone + '\n'
     + (f.is_asap ? 'সময়: যত দ্রুত সম্ভব\n' : f.delivery_date || f.delivery_time ? 'সময়: ' + [f.delivery_date, f.delivery_time].filter(Boolean).join(' ') + '\n' : '')
-    + (fee ? 'ডেলিভারি চার্জ: ৳' + fee + '\n' : '')
-    + '\nপণ্যের দাম দোকানের রসিদ অনুযায়ী হবে।' + (fee ? '' : ' ডেলিভারি চার্জ আমাদের প্রতিনিধি জানিয়ে দেবেন।')
-    + '\nঅর্ডারটি নিশ্চিত করতে অন্তত ডেলিভারি চার্জটি অগ্রিম পাঠাতে হবে।'
+    + (free ? 'ডেলিভারি চার্জ: ফ্রি (৫ লিটার বা বেশি খেঁজুরের রস)\n' : fee ? 'ডেলিভারি চার্জ: ৳' + fee + '\n' : '')
+    + '\nপণ্যের দাম দোকানের রসিদ অনুযায়ী হবে।' + (free || fee ? '' : ' ডেলিভারি চার্জ আমাদের প্রতিনিধি জানিয়ে দেবেন।')
+    + (free ? '\nঅগ্রিমের বিষয়ে আমাদের প্রতিনিধি জানিয়ে দেবেন।' : '\nঅর্ডারটি নিশ্চিত করতে অন্তত ডেলিভারি চার্জটি অগ্রিম পাঠাতে হবে।')
     + (night ? '\nএখন রাত, তাই রাইডার সকালে রওনা দিতে পারেন।' : '')
     + '\n\nসব ঠিক থাকলে "কনফার্ম" চাপুন, কিছু বদলাতে চাইলে "বদলাতে চাই"।',
   confirmed: (no: string) => 'ধন্যবাদ, আপনার অর্ডার #' + no + ' গ্রহণ করা হয়েছে। আমাদের প্রতিনিধি ডেলিভারি চার্জ নিশ্চিত করে রাইডার ঠিক করবেন, এরপর অগ্রিম পাঠানোর বিকাশ নম্বর আপনাকে জানানো হবে।',
@@ -94,15 +94,15 @@ export const T_EN: typeof T = {
   greet: 'Hello, welcome to Smart Feni! 🌿\n\nWe deliver anything from any shop in Feni — food, medicine, groceries and more.\n\n🛵 To order, write in one message:\n1. What you need (and from which shop)\n2. Where to deliver\n3. Your phone number\n\n📸 A photo of your list or prescription, or a 🎤 voice message, also works.',
   notUnderstood: 'Sorry, I did not understand. 🙏 Please write what to buy, where to deliver and your phone number.',
   ask: (missing: string[]) => 'Thank you! To take your order we still need: ' + missing.join(', ') + '. Please send it.',
-  summary: (f: OrderFields, night: boolean, fee?: number | null) =>
+  summary: (f: OrderFields, night: boolean, fee?: number | null, free?: boolean) =>
     '📝 Your order:\n'
     + (f.pickup_name ? '• From: ' + f.pickup_name + '\n' : '')
     + '• Item: ' + f.details + '\n'
     + '• Address: ' + f.drop_address + '\n'
     + '• Phone: ' + f.customer_phone + '\n'
     + (f.is_asap ? '• Time: as soon as possible\n' : f.delivery_date || f.delivery_time ? '• Time: ' + [f.delivery_date, f.delivery_time].filter(Boolean).join(' ') + '\n' : '')
-    + (fee ? '• Delivery charge: ৳' + fee + '\n' : '')
-    + '\nProduct price is as per the shop bill.' + (fee ? '' : ' Our team will tell you the delivery charge.')
+    + (free ? '• Delivery charge: FREE (5+ litres of date juice)\n' : fee ? '• Delivery charge: ৳' + fee + '\n' : '')
+    + '\nProduct price is as per the shop bill.' + (free || fee ? '' : ' Our team will tell you the delivery charge.')
     + '\nAn advance payment is needed to confirm the order (just the delivery charge, part or full amount).'
     + (night ? '\n🌙 It is night now, the rider may set out in the morning.' : '')
     + '\n\nIf everything is correct, tap "Confirm".',
@@ -399,8 +399,9 @@ async function createOrder(ctx: Ctx, conv: any) {
   const g = conv.state?.geo;
   const area = !coords && g && conv.state?.fee_basis === 'address'
     ? 'ঠিকানা থেকে আন্দাজি লোকেশন' + (g.label ? ' (' + String(g.label).slice(0, 60) + ')' : '') + ': ' + mapLink(g) + ' — যাচাই করুন'
-    : conv.state?.union ? 'এলাকা: ' + conv.state.union : (!coords && !Number(conv.state?.fee) ? 'এলাকা নিশ্চিত না, চার্জ বসান' : null);
-  const note = ['🤖 Messenger বট', area, f.note].filter(Boolean).join(' · ').slice(0, 1000);
+    : conv.state?.union ? 'এলাকা: ' + conv.state.union : (!coords && !Number(conv.state?.fee) && !conv.state?.fee_free ? 'এলাকা নিশ্চিত না, চার্জ বসান' : null);
+  const freeNote = conv.state?.fee_free ? '🎁 খেঁজুরের রস ৫+ লিটার: কাস্টমারের ডেলিভারি ফ্রি' + (Number(conv.state?.fee_quote) > 0 ? ' (দূরত্ব অনুযায়ী চার্জ হতো ৳' + Number(conv.state.fee_quote) + ')' : '') + ', রাইডারের পেমেন্ট বসিয়ে পাবলিশ করুন' : null;
+  const note = ['🤖 Messenger বট', freeNote, area, f.note].filter(Boolean).join(' · ').slice(0, 1000);
   const { data: order, error } = await ctx.db.from('manual_orders').insert({
     source: 'messenger',
     customer_name: (f.customer_name || conv.customer_name || 'Messenger কাস্টমার').slice(0, 120),
@@ -440,18 +441,27 @@ async function createOrder(ctx: Ctx, conv: any) {
     }
   }
   await say(ctx, conv, published ? tOf(conv).published(order.order_no) : queuedMin ? tOf(conv).queued(order.order_no) : tOf(conv).confirmed(order.order_no));
-  const why = !fee ? 'চার্জ ঠিক হয়নি' : outside ? 'দোকান শহরের বাইরে' : 'নিজে প্রকাশ হয়নি';
+  const why = conv.state?.fee_free ? 'খেঁজুরের রস ৫+ লিটার, ডেলিভারি ফ্রি' : !fee ? 'চার্জ ঠিক হয়নি' : outside ? 'দোকান শহরের বাইরে' : 'নিজে প্রকাশ হয়নি';
   await ctx.db.rpc('notify_admins_and_moderators', {
     p_message: published
       ? '📩 Messenger অর্ডার #' + order.order_no + ' রাইডারদের কাছে নিজে প্রকাশ হয়েছে (চার্জ ৳' + fee + ')'
       : queuedMin
         ? '📩 Messenger অর্ডার #' + order.order_no + ' (' + (f.pickup_name || f.details).slice(0, 60) + '), চার্জ ৳' + fee + '। ' + queuedMin + ' মিনিট পর নিজে রাইডারদের কাছে যাবে, আগে দেখতে চাইলে খুলুন'
-        : '📩 Messenger থেকে নতুন অর্ডার #' + order.order_no + ' (' + (f.pickup_name || f.details).slice(0, 60) + '), ' + why + ', চার্জ বসিয়ে প্রকাশ করুন',
+        : '📩 Messenger থেকে নতুন অর্ডার #' + order.order_no + ' (' + (f.pickup_name || f.details).slice(0, 60) + '), ' + why + (conv.state?.fee_free ? ', রাইডারের পেমেন্ট বসিয়ে প্রকাশ করুন' : ', চার্জ বসিয়ে প্রকাশ করুন'),
     p_link_label: queuedMin ? 'অর্ডার দেখুন' : 'কথোপকথন খুলুন',
     p_action_url: queuedMin ? '/console/manual-orders?o=' + order.id : '/console/messenger?open=' + conv.id,
     p_priority: published || queuedMin ? 'normal' : 'high',
   });
   return true;
+}
+
+// খেঁজুরের রস ৫ লিটার বা বেশি? (বাংলা/ইংরেজি অঙ্ক, "৫ লিটার", "5L", "৫ লি.")
+export function khejurFree(f: OrderFields): boolean {
+  const text = [f.details, f.pickup_name, f.note].filter(Boolean).join(' ').replace(/[০-৯]/g, (d) => String(BN_DIGITS.indexOf(d)));
+  if (!/খে[ঁ]?জু[রড়]|khejur|kheju?r|date\s*juice/i.test(text)) return false;
+  let litres = 0;
+  for (const m of text.matchAll(/(\d+(?:\.\d+)?)\s*(?:লিটার|লি\.?|ltr|litre|liter|l\b)/gi)) litres += Number(m[1]) || 0;
+  return litres >= 5;
 }
 
 // সব তথ্য আছে: চার্জ বের করে সারাংশ। উপজেলা/ইউনিয়ন বাটন নেই (SF ১৭ ডিসে); ক্রম:
@@ -463,12 +473,13 @@ async function quoteAndSummarize(ctx: Ctx, conv: any, state: any, fields: OrderF
   const addrText = [fields.drop_address, state.area_hint].filter(Boolean).join(', ');
   let geo: any = null;
   let union: string | null = state.union || null;
+  const freeNow = khejurFree(fields); // ফ্রি ডেলিভারিতে এলাকা জানতে কাস্টমারকে আটকানো হবে না
   if (!pin && !union) {
     geo = state.geo || (await findPlace(ctx.db, addrText));
     if (!geo) {
       const a = detectArea(addrText);
       if (a.union) union = a.union;
-      else if (!state.area_asked && !state.area_skip) {
+      else if (!state.area_asked && !state.area_skip && !freeNow) {
         await updateConv(ctx.db, conv.id, { fail_count: 0, state: { ...state, fields, step: 'ask_area', area_asked: true } });
         await say(ctx, conv, t.askArea);
         return;
@@ -481,8 +492,12 @@ async function quoteAndSummarize(ctx: Ctx, conv: any, state: any, fields: OrderF
   const { data: q, error: qErr } = await ctx.db.rpc('bot_quote_fare', { p_lat: coords?.lat ?? null, p_lng: coords?.lng ?? null, p_union: coords ? null : union });
   if (qErr) await reportServerError(ctx.db, { route: ROUTE, action: 'messenger_quote', title: 'Messenger বট: চার্জ হিসাব হয়নি', message: String(qErr.message || '').slice(0, 200), code: qErr.code || null });
   else if (Number(q?.fare) > 0) { fee = Number(q.fare); basis = geo && !pin && q.basis === 'map' ? 'address' : q.basis || null; }
-  await updateConv(ctx.db, conv.id, { fail_count: 0, state: { ...state, fields, union, coords: pin || null, geo: geo || null, fee, fee_basis: basis, step: 'confirm' } });
-  await say(ctx, conv, t.summary(fields, night, fee), qrOf(conv).confirm);
+  // অফার: খেঁজুরের রস ৫ লিটার বা বেশি হলে কাস্টমারের ডেলিভারি চার্জ ফ্রি (SF ১৭ ডিসে); রাইডারের পেমেন্ট প্রতিনিধি বসান
+  const free = khejurFree(fields);
+  const fee_quote = fee;
+  if (free) { fee = null; basis = 'promo_khejur'; }
+  await updateConv(ctx.db, conv.id, { fail_count: 0, state: { ...state, fields, union, coords: pin || null, geo: geo || null, fee, fee_basis: basis, fee_free: free, fee_quote, step: 'confirm' } });
+  await say(ctx, conv, t.summary(fields, night, fee, free), qrOf(conv).confirm);
 }
 
 const REQUIRED_OK = (f: any) => REQUIRED.every(([k]) => !!f?.[k]);
@@ -736,7 +751,7 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
     return;
   } else if (payload === 'SF_COD_OK') {
     await say(ctx, conv, t.codOk);
-    if (state.step === 'confirm' && state.fields) await say(ctx, conv, t.summary(state.fields, isNight(st.nightFrom, st.nightTo), state.fee), qr.confirm);
+    if (state.step === 'confirm' && state.fields) await say(ctx, conv, t.summary(state.fields, isNight(st.nightFrom, st.nightTo), state.fee, !!state.fee_free), qr.confirm);
     return;
   } else if (payload === 'SF_COD_NEED') {
     await handoff(ctx, conv, 'COD চান');
@@ -922,7 +937,7 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
     const n = (conv.fail_count || 0) + 1;
     await updateConv(ctx.db, conv.id, { fail_count: n, state: { ...base, texts, fields, step: base.step && COLLECT_STEPS.includes(base.step) ? base.step : 'collect' } });
     if (n >= 3) { await handoff(ctx, conv, 'বট ৩ বার তথ্য পায়নি'); return; }
-    if (base.step === 'confirm' && !missing.length) { await say(ctx, conv, t.summary(fields, isNight(st.nightFrom, st.nightTo), base.fee), qr.confirm); return; }
+    if (base.step === 'confirm' && !missing.length) { await say(ctx, conv, t.summary(fields, isNight(st.nightFrom, st.nightTo), base.fee, !!base.fee_free), qr.confirm); return; }
     await say(ctx, conv, d.reply || t.ask(missing));
     return;
   }
