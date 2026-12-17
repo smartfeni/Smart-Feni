@@ -80,6 +80,15 @@ const guideSteps = [
           <button type="button" class="ps-subback" id="psSubBack"><i class="fas fa-arrow-left" aria-hidden="true"></i> হোম</button>
           <b id="psSubT"></b>
         </div>
+        <!-- অ্যাডমিন দোকান লুকিয়ে রাখলে (delivery_shops.is_active=false): দোকানদার চালু করতে পারেন না -->
+        <div class="ps-card ps-adminoff" id="psAdminOff" hidden role="status">
+          <i class="fas fa-lock" aria-hidden="true"></i>
+          <div>
+            <b>অ্যাডমিন দোকানটি বন্ধ রেখেছেন</b>
+            <small>কাস্টমার এখন দোকান দেখছেন না। চালু করতে অ্যাডমিনের সাথে যোগাযোগ করুন।</small>
+            <a class="ps-adminoff-a" href="/pro/support">যোগাযোগ করুন</a>
+          </div>
+        </div>
         <!-- খোলা/বন্ধ -->
         <div class="ps-card ps-openrow" id="psStatusCard">
           <div>
@@ -413,6 +422,12 @@ const guideSteps = [
     .ps-body { max-width: 520px; margin: 0 auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
     .ps-card { background: #fff; border-radius: 20px; box-shadow: 0 2px 12px rgba(27,42,74,.08); padding: 14px 16px; }
     .ps-muted { color: #5B6B86; font-size: 14px; padding: 8px 2px; }
+    .ps-adminoff { display: flex; gap: 12px; align-items: flex-start; background: #FFF1F2; border: 1px solid #FECDD3; }
+    .ps-adminoff[hidden] { display: none; }
+    .ps-adminoff > i { color: #BE123C; font-size: 18px; margin-top: 2px; }
+    .ps-adminoff b { display: block; font-size: 15px; color: #881337; }
+    .ps-adminoff small { display: block; color: #5B6B86; font-size: 13px; margin: 2px 0 8px; }
+    .ps-adminoff-a { display: inline-flex; align-items: center; min-height: 40px; padding: 0 16px; border-radius: 12px; background: #1B2A4A; color: #fff; font-weight: 700; font-size: 14px; text-decoration: none; }
     .ps-openrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     .ps-openrow b { display: block; font-size: 16px; }
     .ps-openrow small { color: #5B6B86; font-size: 12.5px; }
@@ -433,6 +448,7 @@ const guideSteps = [
     .ps-hrs-f .sf-t12 { flex: none; }
     .ps-hours form .ps-cta { flex: none; }
     .ps-hrs-f .required-mark { color: #D14343; font-style: normal; }
+    .ps-busy[hidden] { display: none; }
     .ps-busy { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13.5px; font-weight: 600; color: #5B6B86; }
 
     .ps-cta { height: 48px; border: 0; border-radius: 16px; background: #FF6B35; color: #1B2A4A; font-weight: 700; font-size: 16px; padding: 0 16px; cursor: pointer; flex: 1; }
@@ -662,6 +678,10 @@ const guideSteps = [
     function paintOpen() {
       if (!shop) return;
       const busyNow = shop.busy_until && new Date(shop.busy_until).getTime() > Date.now();
+      const adminOff = shop.is_active === false && !shop.is_test;
+      $('psAdminOff').hidden = !adminOff;
+      $('psOpenSw').disabled = adminOff;
+      $('psBusyRow').hidden = adminOff;
       setSw($('psOpenSw'), !!shop.is_open);
       $('psOpenTxt').textContent = shop.is_open ? 'দোকান খোলা' : 'দোকান বন্ধ';
       let sub = shop.is_open ? 'কাস্টমার অর্ডার দিতে পারবে' : 'কাস্টমার অর্ডার দিতে পারবে না';
@@ -672,6 +692,7 @@ const guideSteps = [
 
     async function setOpen(open, busyMin) {
       const { data, error } = await supabase.rpc('shop_set_open', { p_shop_id: shop.id, p_open: open, p_busy_minutes: busyMin || null });
+      if (error && /admin_closed/.test(error.message || '')) { shop.is_active = false; paintOpen(); toast('অ্যাডমিন দোকানটি বন্ধ রেখেছেন। চালু করতে অ্যাডমিনের সাথে যোগাযোগ করুন।', 'error'); return; }
       if (error || !data || !data.ok) { toast('বদলানো যায়নি, আবার চেষ্টা করুন', 'error'); return; }
       shop.is_open = open;
       shop.busy_until = busyMin ? new Date(Date.now() + busyMin * 60000).toISOString() : null;
@@ -679,7 +700,7 @@ const guideSteps = [
       if (tab === 'home') renderHome(true);
     }
 
-    $('psOpenSw').addEventListener('click', () => setOpen($('psOpenSw').getAttribute('aria-checked') !== 'true', 0));
+    $('psOpenSw').addEventListener('click', () => shop && shop.is_active === false && !shop.is_test ? toast('অ্যাডমিন দোকানটি বন্ধ রেখেছেন। চালু করতে অ্যাডমিনের সাথে যোগাযোগ করুন।', 'error') : setOpen($('psOpenSw').getAttribute('aria-checked') !== 'true', 0));
     $('psBusyRow').addEventListener('click', (e) => {
       const b = e.target.closest('[data-busy]');
       if (!b) return;
@@ -2467,7 +2488,7 @@ const guideSteps = [
       const oos = items ? items.filter((i) => i.is_available === false).length : 0;
       const noImg = items ? items.filter((i) => !i.image_url).length : 0;
 
-      const sig = JSON.stringify([shop.is_open, newOnes.map((o) => o.request_id), accN, pendN, todayDel.map((r) => r.id), K, oos, noImg, items && items.length, a.due, a.rating, isOwner()]);
+      const sig = JSON.stringify([shop.is_open, shop.is_active, newOnes.map((o) => o.request_id), accN, pendN, todayDel.map((r) => r.id), K, oos, noImg, items && items.length, a.due, a.rating, isOwner()]);
       if (quiet && sig === homeSig) return;
       if (quiet && document.activeElement && box.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
       homeSig = sig;
@@ -2491,7 +2512,8 @@ const guideSteps = [
 
       // --- করণীয় ---
       const todos = [];
-      if (!shop.is_open) todos.push({ icon: 'fa-store-slash', title: 'দোকান বন্ধ আছে', sub: 'অর্ডার নিতে উপরের সুইচ চালু করুন', onClick: () => window.scrollTo({ top: 0, behavior: 'smooth' }) });
+      if (shop.is_active === false && !shop.is_test) todos.push({ icon: 'fa-lock', title: 'অ্যাডমিন দোকানটি বন্ধ রেখেছেন', sub: 'চালু করতে অ্যাডমিনের সাথে যোগাযোগ করুন', onClick: () => { location.href = '/pro/support'; } });
+      else if (!shop.is_open) todos.push({ icon: 'fa-store-slash', title: 'দোকান বন্ধ আছে', sub: 'অর্ডার নিতে উপরের সুইচ চালু করুন', onClick: () => window.scrollTo({ top: 0, behavior: 'smooth' }) });
       if (accN && !pre) todos.push({ icon: 'fa-bell-concierge', title: 'রেডি দেওয়া বাকি', sub: 'প্রস্তুত হলে "রেডি" চাপুন', count: bn(accN), onClick: () => go('orders', 'push') });
       if (pendN) todos.push({ icon: 'fa-hourglass-half', title: 'কনফার্ম করা বাকি', sub: 'কাস্টমার অপেক্ষায় আছেন', count: bn(pendN), onClick: () => go('preorders', 'push') });
       if (items && !items.length) todos.push({ icon: 'fa-plus', title: 'প্রথম আইটেম যোগ করুন', sub: 'আইটেম না থাকলে কাস্টমার অর্ডার দিতে পারবে না', onClick: () => go('menu', 'push') });
@@ -2567,7 +2589,7 @@ const guideSteps = [
     });
 
     async function pickShop(id) {
-      const { data, error } = await supabase.from('delivery_shops').select('id, name, is_open, busy_until, opens_at, closes_at, weekly_off, image_url, upazila, union_name, address, lat, lng, owner_id, delivery_kind, market_category_ids, phone, description, payout_method, payout_number').eq('id', id).single();
+      const { data, error } = await supabase.from('delivery_shops').select('id, name, is_open, is_active, is_test, busy_until, opens_at, closes_at, weekly_off, image_url, upazila, union_name, address, lat, lng, owner_id, delivery_kind, market_category_ids, phone, description, payout_method, payout_number').eq('id', id).single();
       if (error || !data) { toast('দোকান লোড হয়নি', 'error'); return; }
       shop = data;
       isFood = isFoodShop(shop.market_category_ids);
