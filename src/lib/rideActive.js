@@ -21,6 +21,7 @@ export async function fetchActiveRides() {
       .from('local_ride_requests')
       .select('id, status, expires_at, arrived_at, started_at, created_at')
       .eq('customer_id', session.user.id)
+      .eq('kind', 'now') // গাড়ি রিজার্ভ আগামী দিনের, /ride খুললে সেখানে টেনে নেয় না (ধাপ ১-এ "আমার রিজার্ভ")
       .in('status', ['open', 'confirmed'])
       .order('created_at', { ascending: false })
       .limit(3);

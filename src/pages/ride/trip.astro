@@ -278,7 +278,11 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
 
     // ---------- অবস্থা অনুযায়ী ----------
     function setPill(t, s) { $('rtPillT').textContent = t; $('rtPillS').textContent = s || ''; }
+    // গাড়ি রিজার্ভ (kind=reserve): যাত্রীর দাম নেই, চালকেরা ভাড়া প্রস্তাব করেন; যাত্রার দিন-সময় reserve_at
+    const isRes = () => !!trip && trip.kind === 'reserve';
+    const fmtWhen = (x) => { try { return new Date(x).toLocaleString('bn-BD', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Dhaka' }); } catch (_) { return ''; } };
     function remaining() {
+      if (isRes()) return 'যাত্রা: ' + fmtWhen(trip.reserve_at);
       if (!trip || !trip.expires_at) return '';
       // সার্ভার ঘড়ি − ফোনের ঘড়ি (ফোনের সময় ভুল থাকলেও কাউন্টডাউন ঠিক থাকে)
       const skew = trip.server_now && trip.__fetchedAt ? new Date(trip.server_now).getTime() - trip.__fetchedAt : 0;
@@ -289,14 +293,14 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
     }
 
     function renderOpen(body) {
-      setPill('কাছের চালকদের জানানো হয়েছে', remaining());
+      setPill(isRes() ? 'গাড়ি রিজার্ভ · চালকদের জানানো হয়েছে' : 'কাছের চালকদের জানানো হয়েছে', remaining());
       const hid = hidden();
       const offers = (trip.offers || []).filter((o) => !hid.includes(o.id));
       const h = mk('div', 'rt-h');
       const h1 = mk('h1');
-      if (offers.length) { h1.appendChild(document.createTextNode('অফার এসেছে ')); h1.appendChild(mk('em', null, bn(offers.length) + 'টা')); }
-      else h1.textContent = 'অফারের অপেক্ষা';
-      h.append(h1, mk('span', null, 'আপনার ভাড়া ' + tk(trip.fare)));
+      if (offers.length) { h1.appendChild(document.createTextNode(isRes() ? 'ভাড়া প্রস্তাব ' : 'অফার এসেছে ')); h1.appendChild(mk('em', null, bn(offers.length) + 'টা')); }
+      else h1.textContent = isRes() ? 'ভাড়া প্রস্তাবের অপেক্ষা' : 'অফারের অপেক্ষা';
+      h.append(h1, mk('span', null, isRes() ? (trip.drop_text || '') : 'আপনার ভাড়া ' + tk(trip.fare)));
       body.appendChild(h);
       if (!offers.length) {
         const w = mk('div', 'rt-wait');
@@ -304,7 +308,17 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
         w.lastChild.setAttribute('style', 'fill:none;stroke:#FF6B35;stroke-width:1.6;stroke-linecap:round');
         // কতজন চালক জানলেন (local_ride_trip: drivers_online / drivers_total) — সত্যি প্রত্যাশা, যাতে তাড়াতাড়ি বাতিল না হয়
         const on = Number(trip.drivers_online), all = Number(trip.drivers_total);
-        if (trip.drivers_total != null && all === 0) {
+        if (isRes()) {
+          const vt = (trip.vehicle_types || [])[0] || 'এই গাড়ির';
+          if (trip.drivers_total != null && all === 0) {
+            w.appendChild(mk('b', null, 'এই গাড়ির কোনো চালক এখনো যুক্ত হননি'));
+            w.appendChild(mk('span', null, 'রিজার্ভ বাতিল করে অন্য গাড়ি বেছে আবার দিন।'));
+          } else {
+            w.appendChild(mk('b', null, 'পুরো জেলার ' + (all ? bn(all) + ' জন ' : '') + vt + ' চালককে জানানো হয়েছে'));
+            w.appendChild(mk('span', null, 'চালকেরা কে কত টাকায় যেতে পারবেন জানাবেন। প্রস্তাব এলে এখানে দেখাবে আর নোটিফিকেশন পাবেন। যেটা পছন্দ, সেটা গ্রহণ করুন।'));
+          }
+          body.appendChild(w);
+        } else if (trip.drivers_total != null && all === 0) {
           w.appendChild(mk('b', null, 'এই এলাকায় এই গাড়ির কোনো চালক এখনো যুক্ত হননি'));
           w.appendChild(mk('span', null, 'অন্য গাড়ির ধরন বেছে আবার চেষ্টা করুন।'));
         } else if (trip.drivers_online != null && on === 0) {
@@ -314,16 +328,18 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
           w.appendChild(mk('b', null, bn(on) + ' জন চালক এখন অনলাইনে দেখছেন'));
           if (all > on) w.appendChild(mk('span', null, 'আরো ' + bn(all - on) + ' জন চালককে নোটিফিকেশন পাঠানো হয়েছে।'));
         }
-        w.appendChild(mk('span', null, 'অফার এলে এখানে দেখাবে আর নোটিফিকেশনও পাবেন। রিকোয়েস্ট ৩০ মিনিট চালু থাকে।'));
-        w.appendChild(mk('span', null, 'বেশি দেরি হলে ভাড়া একটু বাড়িয়ে দেখুন।'));
-        body.appendChild(w);
+        if (!isRes()) {
+          w.appendChild(mk('span', null, 'অফার এলে এখানে দেখাবে আর নোটিফিকেশনও পাবেন। রিকোয়েস্ট ৩০ মিনিট চালু থাকে।'));
+          w.appendChild(mk('span', null, 'বেশি দেরি হলে ভাড়া একটু বাড়িয়ে দেখুন।'));
+          body.appendChild(w);
+        }
       }
       offers.forEach((o) => {
         const c = mk('div', 'rt-offer');
         const row = whoRow(o);
         const pr = mk('span', 'rt-price');
         pr.appendChild(mk('b', null, tk(o.price)));
-        const diff = Math.round(Number(o.price) - Number(trip.fare));
+        const diff = isRes() ? 0 : Math.round(Number(o.price) - Number(trip.fare));
         if (diff > 0) pr.appendChild(mk('small', null, '+' + tk(diff)));
         row.appendChild(pr);
         c.appendChild(row);
@@ -343,8 +359,8 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
       if (raiseInfo && Number(raiseInfo.remaining) <= 0) { raise.disabled = true; raise.textContent = 'ভাড়া বাড়ানোর লিমিট শেষ'; }
       raise.addEventListener('click', () => raiseFare(raise));
       // বাতিল এখন ⋮ মেনুতে (ভুলে চাপা ঠেকাতে)
-      const more = moreMenuButton([{ label: 'রাইড বাতিল', sub: 'রিকোয়েস্ট বন্ধ হবে, চালকদের কাছে আর দেখাবে না', danger: true, onClick: () => cancelRide(more) }], 'আরও অপশন');
-      foot.append(raise, more);
+      const more = moreMenuButton([{ label: isRes() ? 'রিজার্ভ বাতিল' : 'রাইড বাতিল', sub: 'রিকোয়েস্ট বন্ধ হবে, চালকদের কাছে আর দেখাবে না', danger: true, onClick: () => cancelRide(more) }], 'আরও অপশন');
+      if (isRes()) foot.append(more); else foot.append(raise, more);
       body.appendChild(foot);
     }
 
@@ -384,7 +400,9 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
     function renderConfirmed(body) {
       const st = trip.started_at ? 'যাত্রা চলছে' : trip.arrived_at ? 'চালক পিকআপে পৌঁছেছেন' : 'চালক আসছেন';
       const eta = trip.arrived_at && !trip.started_at ? '' : liveEta();
-      setPill(st, eta || (trip.started_at ? 'নিরাপদে পৌঁছান' : trip.arrived_at ? 'গাড়ির নম্বর মিলিয়ে উঠুন' : 'রাইড কনফার্ম হয়েছে'));
+      const resWait = isRes() && !trip.arrived_at && !trip.started_at && new Date(trip.reserve_at).getTime() > Date.now() + 3600000;
+      if (resWait) setPill('রিজার্ভ ঠিক হয়েছে', 'যাত্রা: ' + fmtWhen(trip.reserve_at) + ' · আগে মনে করিয়ে দেব');
+      else setPill(st, eta || (trip.started_at ? 'নিরাপদে পৌঁছান' : trip.arrived_at ? 'গাড়ির নম্বর মিলিয়ে উঠুন' : 'রাইড কনফার্ম হয়েছে'));
       body.appendChild(stepsBar());
       const d = trip.driver || {};
       const card = mk('div', 'rt-card');
@@ -449,15 +467,15 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
     }
 
     function renderEnded(body, expired) {
-      setPill(expired ? 'কোনো চালক রাজি হননি' : 'রাইড বাতিল হয়েছে', expired ? 'রিকোয়েস্টের মেয়াদ শেষ' : '');
+      setPill(expired ? (isRes() ? 'কোনো প্রস্তাব নেওয়া হয়নি' : 'কোনো চালক রাজি হননি') : (isRes() ? 'রিজার্ভ বাতিল হয়েছে' : 'রাইড বাতিল হয়েছে'), expired ? 'রিকোয়েস্টের মেয়াদ শেষ' : '');
       const w = mk('div', 'rt-wait');
-      w.appendChild(mk('b', null, expired ? 'এবার কোনো চালক পাওয়া যায়নি' : 'এই রাইড বাতিল করা হয়েছে'));
-      if (expired) w.appendChild(mk('span', null, 'ভাড়া একটু বাড়িয়ে বা আরো গাড়ির ধরন বেছে আবার চেষ্টা করুন।'));
+      w.appendChild(mk('b', null, expired ? (isRes() ? 'এই রিজার্ভের মেয়াদ শেষ' : 'এবার কোনো চালক পাওয়া যায়নি') : (isRes() ? 'এই রিজার্ভ বাতিল করা হয়েছে' : 'এই রাইড বাতিল করা হয়েছে')));
+      if (expired) w.appendChild(mk('span', null, isRes() ? 'দরকার হলে আবার রিজার্ভ দিন।' : 'ভাড়া একটু বাড়িয়ে বা আরো গাড়ির ধরন বেছে আবার চেষ্টা করুন।'));
       body.appendChild(w);
       const info = mk('div', 'rt-card'); info.appendChild(routeBox()); body.appendChild(info);
       // বাতিলের পর "আবার রিকোয়েস্ট" নেই (সরাসরি /ride-এ যায়); শুধু মেয়াদ শেষে থাকে
       if (expired) {
-        const again = mk('a', 'rt-btn orange', 'আবার রিকোয়েস্ট করুন'); again.href = '/ride';
+        const again = mk('a', 'rt-btn orange', isRes() ? 'আবার রিজার্ভ করুন' : 'আবার রিকোয়েস্ট করুন'); again.href = isRes() ? '/ride?reserve=1' : '/ride';
         body.appendChild(again);
       }
     }
@@ -590,7 +608,7 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
       const skew = trip.server_now && trip.__fetchedAt ? new Date(trip.server_now).getTime() - trip.__fetchedAt : 0;
       const left = trip.expires_at ? Math.floor((new Date(trip.expires_at).getTime() - (Date.now() + skew)) / 60000) : 0;
       const noOffer = !(trip.offers || []).length;
-      const txt = noOffer && left >= 5
+      const txt = isRes() ? 'বাতিল করলে চালকদের কাছে আর দেখাবে না।' : noOffer && left >= 5
         ? 'রিকোয়েস্ট আরো ' + bn(left) + ' মিনিট চালু থাকবে। চালকদের অনলাইনে এসে অফার দিতে একটু সময় লাগে। তবু বাতিল করবেন?'
         : 'বাতিল করলে চালকদের কাছে আর দেখাবে না।';
       const pre = cancelPreNote(await myLimits(), false);
