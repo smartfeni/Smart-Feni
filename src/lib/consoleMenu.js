@@ -69,7 +69,6 @@ export const MENU = [
       { name: 'লোকাল রাইড', desc: 'সিএনজি/অটো রাইড: চলমান, কনফার্ম, সম্পন্ন, বাতিল', href: '/console/local-rides', perm: '/admin/local-rides', keys: 'রাইড', watch: 'ride' },
       { name: 'ম্যাজিক ম্যাপ বুকিং', desc: 'ম্যাপ থেকে সরাসরি গাড়ি/মিস্ত্রি: কে পাঠাল, কে নিল, দাম, অবস্থা', href: '/console/magic-bookings', perm: '/admin/local-rides', perm2: '/admin/kajer-hero', keys: 'ম্যাপ সরাসরি গাড়ি মিস্ত্রি বুকিং', watch: 'magic' },
       { name: 'লোকাল রাইড লাইভ ম্যাপ', desc: 'অনলাইন চালক, খোলা রিকোয়েস্ট ও চলমান ট্রিপ ম্যাপে', href: '/console/local-rides?tab=map', perm: '/admin/local-rides', keys: 'ম্যাপ চালক লাইভ লোকেশন' },
-      { name: 'ব্লাড রিকোয়েস্ট', desc: 'রক্তের অনুরোধ ও ডোনার সাড়া', href: '/console/blood-requests', perm: '/admin/blood-requests', keys: 'রক্ত ডোনার', watch: 'blood' },
     ],
   },
   {
@@ -114,11 +113,12 @@ export const MENU = [
     ],
   },
   {
-    id: 'health', name: 'স্বাস্থ্য সেবা', desc: 'ডাক্তার, চেম্বার ও ক্লিনিক',
+    id: 'health', name: 'স্বাস্থ্য সেবা', desc: 'ডাক্তার, চেম্বার, ক্লিনিক ও রক্ত',
     icon: '<path d="M12 21s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 11c0 5.5-7 10-7 10z"/><path d="M12 9v5M9.5 11.5h5"/>',
     items: [
       { name: 'ডাক্তার ও চেম্বার', desc: 'ডাক্তার যোগ, চেম্বারের সময়, মার্জ, ছবি', href: '/console/doctors', perm: '/admin/doctors', keys: 'চেম্বার মার্জ' },
       { name: 'সিরিয়াল ও ডাক্তার সাজেশন', desc: 'অনুরোধ কার কাছে গেছে, কে দেখেছে, কে প্রসেস করছে', href: '/console/doctors?tab=serials', perm: '/admin/doctors', keys: 'সিরিয়াল সাজেশন প্রতিনিধি', watch: 'serial' },
+      { name: 'ব্লাড রিকোয়েস্ট', desc: 'রক্তের অনুরোধ ও ডোনার সাড়া', href: '/console/blood-requests', perm: '/admin/blood-requests', keys: 'রক্ত ডোনার', watch: 'blood' },
       { name: 'ক্লিনিক ও প্রতিনিধি', desc: 'ক্লিনিক যোগ ও প্রতিনিধি নিয়োগ', href: '/console/clinics', perm: '/admin/clinics', noLegacy: true },
       { name: 'সিরিয়ালের পরিসংখ্যান', desc: 'কোন ডাক্তারে কত সিরিয়াল', href: '/console/doctors?tab=stats', perm: '/admin/doctors', keys: 'পরিসংখ্যান' },
     ],
