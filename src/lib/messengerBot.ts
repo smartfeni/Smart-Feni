@@ -21,6 +21,7 @@
 import { extractOrderFields, cleanPhone, toAsciiDigits, type OrderFields } from './orderExtract';
 import { reportServerError } from './serverErrorReporter.js';
 import { routeMessage, buildKnowledge, findMenu, type BrainOut, type HistoryItem } from './messengerBrain';
+import { understandMedia, mediaKindOf } from './messengerMedia';
 import { detectArea, pickupOutsideTown, coordsFromLink, mapLink, upazilaButtons, unionButtons, upazilaIndex, parseAreaPayload, UPAZILA_NAMES } from './messengerFare';
 
 export const GRAPH_URL = 'https://graph.facebook.com/v21.0';
@@ -228,7 +229,9 @@ async function graphName(pageToken: string, psid: string): Promise<string | null
 }
 
 // ---------- DB ----------
-export type Ctx = { db: any; pageToken: string; apiKey: string | undefined };
+// sandbox: কনসোলের "বট পরীক্ষা" — উত্তর Messenger-এ যায় না (out-এ জমা), আসল অর্ডার/নোটিফিকেশন হয় না
+export type Ctx = { db: any; pageToken: string; apiKey: string | undefined; sandbox?: { out: string[]; heard: string | null } };
+export const SANDBOX_PREFIX = 'sbx_';
 
 async function getSettings(db: any) {
   const { data } = await db.from('site_settings').select('key, value').in('key', ['messenger_bot_enabled', 'messenger_night_from', 'messenger_night_to']);
@@ -244,7 +247,7 @@ async function getSettings(db: any) {
 async function getConversation(ctx: Ctx, psid: string) {
   const { data: found } = await ctx.db.from('messenger_conversations').select('*').eq('psid', psid).maybeSingle();
   if (found) return found;
-  const name = ctx.pageToken ? await graphName(ctx.pageToken, psid) : null;
+  const name = psid.startsWith(SANDBOX_PREFIX) ? '🧪 বট পরীক্ষা' : ctx.pageToken ? await graphName(ctx.pageToken, psid) : null;
   const { data, error } = await ctx.db.from('messenger_conversations').insert({ psid, customer_name: name }).select('*').single();
   if (error) {
     // একসাথে দুই ইভেন্ট এলে অন্যটা আগে বানিয়ে ফেলতে পারে
@@ -282,6 +285,11 @@ async function say(ctx: Ctx, conv: any, text: string, qr?: any[]) {
     const { data: cur } = await ctx.db.from('messenger_conversations').select('state').eq('id', conv.id).maybeSingle();
     await updateConv(ctx.db, conv.id, { state: { ...(cur?.state || {}), menu: qr.map((b) => ({ t: b.title, p: b.payload })) } });
   }
+  if (ctx.sandbox) {
+    ctx.sandbox.out.push(text);
+    await logMessage(ctx.db, conv.id, 'out', text, null);
+    return;
+  }
   const r = await graphSend(ctx.pageToken, conv.psid, text, qr);
   if (!r.ok) {
     await reportServerError(ctx.db, { route: ROUTE, action: 'messenger_send', title: 'Messenger: মেসেজ পাঠানো যায়নি', message: r.error, code: r.code, status: 502 });
@@ -295,6 +303,12 @@ const tOf = (conv: any) => (conv?.state?.lang === 'en' ? T_EN : T);
 const qrOf = (conv: any) => (conv?.state?.lang === 'en' ? QR_EN : QR);
 
 async function handoff(ctx: Ctx, conv: any, reason: string, text = tOf(conv).handoff) {
+  if (ctx.sandbox) {
+    // পরীক্ষায় কথোপকথন অ্যাডমিনের কাছে যায় না, নোটিফিকেশনও না; বট পরের মেসেজেও উত্তর দেয়
+    await say(ctx, conv, text);
+    ctx.sandbox.out.push('🧪 [আসলে এখানে অ্যাডমিনের কাছে যেত: ' + reason + ']');
+    return;
+  }
   await updateConv(ctx.db, conv.id, { status: 'human', handoff_reason: reason.slice(0, 200) });
   await say(ctx, conv, text);
   const who = conv.customer_name || 'একজন কাস্টমার';
@@ -335,6 +349,11 @@ function scheduledAt(f: OrderFields): { at: string; asap: boolean } {
 async function createOrder(ctx: Ctx, conv: any) {
   const f: OrderFields = conv.state?.fields || {};
   if (!f.details || !f.drop_address || !f.customer_phone) return false;
+  if (ctx.sandbox) {
+    await updateConv(ctx.db, conv.id, { status: 'bot', fail_count: 0, cod_asked: 0, media_asked: 0, state: { lang: conv.state?.lang || 'bn' } });
+    ctx.sandbox.out.push('🧪 [আসলে এখানে অর্ডার তৈরি হয়ে রাইডারদের কাছে যেত। পরীক্ষায় কিছু তৈরি হয়নি।]');
+    return true;
+  }
   const when = scheduledAt(f);
   const fee: number | null = Number(conv.state?.fee) > 0 ? Number(conv.state.fee) : null;
   const outside = pickupOutsideTown(f.pickup_name);
@@ -519,6 +538,7 @@ async function handleIntent(ctx: Ctx, conv: any, state: any, r: BrainOut, mode: 
       if (!m) { await handoff(ctx, conv, 'মেনু চেয়েছেন'); return true; }
       let sent = 0;
       for (const url of m.images) {
+        if (ctx.sandbox) { ctx.sandbox.out.push('[মেনুর ছবি: ' + m.name + '] ' + url); sent++; continue; }
         const s = await graphSendImage(ctx.pageToken, conv.psid, url);
         if (s.ok) { sent++; await logMessage(ctx.db, conv.id, 'out', '[মেনুর ছবি: ' + m.name + ']', s.mid); }
         else await reportServerError(ctx.db, { route: ROUTE, action: 'messenger_send_image', title: 'Messenger: মেনুর ছবি পাঠানো যায়নি', message: s.error, code: s.code, status: 502 });
@@ -568,7 +588,7 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   const psid = String(ev?.sender?.id || '');
   if (!psid) return;
   let payload: string | null = msg?.quick_reply?.payload || ev?.postback?.payload || null;
-  const text: string = typeof msg?.text === 'string' ? msg.text.trim() : typeof ev?.postback?.title === 'string' ? ev.postback.title : '';
+  let text: string = typeof msg?.text === 'string' ? msg.text.trim() : typeof ev?.postback?.title === 'string' ? ev.postback.title : '';
   const atts: any[] = Array.isArray(msg?.attachments) ? msg.attachments : [];
   if (!msg && !ev?.postback) return; // read/delivery ইত্যাদি
 
@@ -579,9 +599,23 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   await updateConv(ctx.db, conv.id, { last_message_at: new Date().toISOString() });
 
   const st = await getSettings(ctx.db);
-  if (!st.enabled || !ctx.pageToken) return;
-  if (conv.status === 'human') return;
-  if (conv.bot_paused_until && new Date(conv.bot_paused_until).getTime() > Date.now()) return;
+  if (!ctx.sandbox && (!st.enabled || !ctx.pageToken)) return;
+  if (!ctx.sandbox && conv.status === 'human') return;
+  if (!ctx.sandbox && conv.bot_paused_until && new Date(conv.bot_paused_until).getTime() > Date.now()) return;
+
+  // ছবি/ভয়েস (লেখা ছাড়া): AI দিয়ে "কাস্টমার যেন লিখেছেন" এমন লেখা বানিয়ে বাকিটা লেখা মেসেজের মতোই
+  if (!text && !payload && atts.length && ctx.apiKey) {
+    const media = atts.find((a) => mediaKindOf(a));
+    if (media) {
+      const u = await understandMedia(media, ctx.apiKey);
+      if (u) {
+        text = u.trxid && !u.text.includes(u.trxid) ? u.text + ' TrxID ' + u.trxid : u.text;
+        const label = (u.kind === 'voice' ? '[ভয়েস] ' : '[ছবি] ') + text;
+        if (ctx.sandbox) ctx.sandbox.heard = label;
+        if (msg?.mid) await ctx.db.from('messenger_messages').update({ text: label.slice(0, 4000) }).eq('mid', msg.mid);
+      }
+    }
+  }
 
   // ভাষা: কাস্টমারের লেখা দেখে (বাটনের লেখাও), আগেরটা মনে রাখা হয়
   const lang = text ? detectLang(text, conv.state?.lang) : ENGLISH_REPLIES && conv.state?.lang === 'en' ? 'en' : 'bn';
