@@ -12,7 +12,7 @@
 // - পেজ থেকে কেউ নিজে উত্তর দিলে (echo) বট ওই কথোপকথনে ৬ ঘণ্টা চুপ।
 // - চার্জ (ধাপ ২ক, lib/messengerFare.ts + DB bot_quote_fare): ম্যাপ/লোকেশন দিলে দূরত্ব অনুযায়ী, না হলে ইউনিয়ন রেট
 //   (messenger_union_fares)। ইউনিয়ন বাটন নেই: পিন → ঠিকানার গ্রাম থেকে লোকেশন (messengerPlace) → লেখায় ইউনিয়ন → একবার লোকেশন চাওয়া।
-// - কনফার্ম হলে manual_orders-এ অর্ডার (source 'messenger')। চার্জ ঠিক আর দোকান শহরে হলে bot_publish_manual_order
+// - কনফার্ম হলে (SF ১৮ ডিসে থেকে) অ্যাপে অর্ডার নয়: forwardOrder → "অর্ডার কনফার্ম" লেবেল + প্রতিনিধির কাছে। আগের নিয়ম (createOrder, এখন অব্যবহৃত): manual_orders-এ অর্ডার (source 'messenger')। চার্জ ঠিক আর দোকান শহরে হলে bot_publish_manual_order
 //   দিয়ে নিজে প্রকাশ (রাইডার পান চার্জের messenger_rider_pay_pct %); না হলে খসড়া, কনসোল থেকে প্রকাশ।
 // - site_settings.messenger_bot_enabled = 'true' না হলে বট উত্তর দেয় না, শুধু মেসেজ জমা রাখে।
 // DB: messenger_conversations / messenger_messages (লেখা শুধু service role)।
@@ -47,21 +47,19 @@ const bnJoin = (a: string[]) => (a.length <= 1 ? a.join('') : a.slice(0, -1).joi
 
 // ---------- কাস্টমারের কাছে যাওয়া লেখা (সব এখানে) — ভদ্র, পেশাদার, মানুষের মতো ----------
 export const T = {
-  greet: soft('আসসালামু আলাইকুম, স্মার্ট ফেনীতে আপনাকে স্বাগত জানাচ্ছি।\n\nফেনী জেলার যেকোনো দোকান থেকে খাবার, ওষুধ, বাজারসহ প্রয়োজনীয় জিনিস আমরা আপনার ঠিকানায় পৌঁছে দিই।\n\nকী প্রয়োজন, কোথায় পৌঁছে দিতে হবে আর আপনার মোবাইল নম্বরটি জানালেই অর্ডারটি নিয়ে নিচ্ছি। চাইলে লিস্টের ছবি বা ভয়েস মেসেজও পাঠাতে পারেন।'),
+  greet: soft('আসসালামু আলাইকুম, স্মার্ট ফেনীতে স্বাগতম। কী লাগবে বলুন?'),
   notUnderstood: soft('দুঃখিত, বিষয়টি ঠিক বুঝতে পারিনি। একটু বিস্তারিত জানাবেন?'),
-  ask: (missing: string[]) => soft('ধন্যবাদ। অর্ডারটি এগিয়ে নিতে অনুগ্রহ করে ' + bnJoin(missing) + ' জানাবেন।'),
+  ask: (missing: string[]) => soft((missing[0] || 'বাকি তথ্য') + ' জানাবেন?'), // ধাপে ধাপে: একবারে একটা (SF ১৮ ডিসে)
   summary: (f: OrderFields, night: boolean, fee?: number | null, free?: boolean) =>
-    'আপনার অর্ডারের বিবরণ একবার মিলিয়ে নিন:\n\n'
+    // ছোট সারাংশ (SF ১৮ ডিসে): রাত/রাইডার/অগ্রিমের কথা নয়
+    'অর্ডারটি মিলিয়ে নিন:\n'
     + (f.pickup_name ? 'দোকান: ' + f.pickup_name + '\n' : '')
     + 'পণ্য: ' + f.details + '\n'
     + 'ঠিকানা: ' + f.drop_address + '\n'
     + 'মোবাইল: ' + f.customer_phone + '\n'
-    + (f.is_asap ? 'সময়: যত দ্রুত সম্ভব\n' : f.delivery_date || f.delivery_time ? 'সময়: ' + [f.delivery_date, f.delivery_time].filter(Boolean).join(' ') + '\n' : '')
-    + (free ? 'ডেলিভারি চার্জ: ফ্রি (৫ লিটার বা বেশি খেঁজুরের রস)\n' : fee ? 'ডেলিভারি চার্জ: ৳' + fee + '\n' : '')
-    + '\nপণ্যের দাম দোকানের রসিদ অনুযায়ী হবে।' + (free || fee ? '' : ' ডেলিভারি চার্জ আমাদের প্রতিনিধি জানিয়ে দেবেন।')
-    + (free ? '\nঅগ্রিমের বিষয়ে আমাদের প্রতিনিধি জানিয়ে দেবেন।' : '\nঅর্ডারটি নিশ্চিত করতে অন্তত ডেলিভারি চার্জটি অগ্রিম পাঠাতে হবে।')
-    + (night ? '\nএখন রাত, তাই রাইডার সকালে রওনা দিতে পারেন।' : '')
-    + '\n\nসব ঠিক থাকলে "কনফার্ম" চাপুন, কিছু বদলাতে চাইলে "বদলাতে চাই"।',
+    + (f.is_asap || !(f.delivery_date || f.delivery_time) ? '' : 'সময়: ' + [f.delivery_date, f.delivery_time].filter(Boolean).join(' ') + '\n')
+    + (free ? 'ডেলিভারি চার্জ: ফ্রি\n' : fee ? 'ডেলিভারি চার্জ: ৳' + fee + '\n' : '')
+    + '\nঠিক থাকলে "কনফার্ম" চাপুন।',
   confirmed: (no: string) => 'ধন্যবাদ, আপনার অর্ডার #' + no + ' গ্রহণ করা হয়েছে। আমাদের প্রতিনিধি ডেলিভারি চার্জ নিশ্চিত করে রাইডার ঠিক করবেন, এরপর অগ্রিম পাঠানোর বিকাশ নম্বর আপনাকে জানানো হবে।',
   published: (no: string) => 'ধন্যবাদ, আপনার অর্ডার #' + no + ' গ্রহণ করা হয়েছে এবং রাইডারদের কাছে পাঠানো হয়েছে। একজন রাইডার অর্ডারটি নিলেই অগ্রিম পাঠানোর বিকাশ নম্বর আপনাকে জানিয়ে দেব।',
   queued: (no: string) => 'ধন্যবাদ, আপনার অর্ডার #' + no + ' গ্রহণ করা হয়েছে। কিছুক্ষণের মধ্যেই অর্ডারটি রাইডারদের কাছে পাঠানো হবে। একজন রাইডার অর্ডারটি নিলেই অগ্রিম পাঠানোর বিকাশ নম্বর আপনাকে জানিয়ে দেব।',
@@ -69,7 +67,7 @@ export const T = {
   askUnion: (up: string) => up + '-এর কোন ইউনিয়ন বা পৌরসভায়? নিচ থেকে বেছে নিন।',
   unknown: 'জানি না',
   locationOk: soft('ধন্যবাদ, আপনার লোকেশন পেয়েছি।'),
-  askArea: soft('ঠিকানাটি ঠিক চিনতে পারছি না। সঠিক ডেলিভারি চার্জ জানাতে Messenger-এর + বাটন থেকে আপনার লোকেশনটি পাঠান, অথবা গ্রাম, ইউনিয়ন ও উপজেলার নাম লিখে দিন।'),
+  askArea: soft('ঠিকানাটা আরেকটু বিস্তারিত বলবেন? গ্রাম, ইউনিয়ন বা লোকেশন পাঠাতে পারেন।'),
   advanceGot: 'ধন্যবাদ, অগ্রিমের তথ্য পেয়েছি এবং রাইডারকে জানিয়ে দিয়েছি। যাচাই হলেই তিনি রওনা দেবেন।',
   advanceHow: (bkash: string) => 'অগ্রিম পাঠাতে এই বিকাশ নম্বরে Send Money করুন: ' + bkash + '\nপাঠানোর পর TrxID (যেমন BJK7A1B2C3) অথবা যে নম্বর থেকে পাঠিয়েছেন তার শেষ ৪ সংখ্যা লিখে জানান।',
   editAsk: soft('অবশ্যই। কোন তথ্যটি বদলাতে চান, লিখে জানান।'),
@@ -84,7 +82,7 @@ export const T = {
   advanceMissing: (no: string, bkash: string) => 'অর্ডার #' + no + '-এর অগ্রিম এখনো আমাদের কাছে পৌঁছায়নি। অনুগ্রহ করে এই বিকাশ নম্বরে Send Money করুন: ' + bkash + '\nএরপর TrxID অথবা যে নম্বর থেকে পাঠিয়েছেন তার শেষ ৪ সংখ্যা জানান।',
   whichOrder: 'কোন অর্ডারের অগ্রিম পাঠিয়েছেন, নিচ থেকে বেছে নিন।',
   newOrderAsk: soft('অবশ্যই। নতুন অর্ডারে কী কী প্রয়োজন, কোথায় পৌঁছে দিতে হবে এবং আপনার মোবাইল নম্বর জানান।'),
-  menuHint: 'বাটন দেখা না গেলে নম্বর লিখে উত্তর দিন:',
+  menuHint: 'বাটন না দেখলে নম্বর লিখুন:',
   smalltalk: soft('আপনাকেও ধন্যবাদ। কিছু প্রয়োজন হলে জানাবেন।'),
   partnerReply: soft('যোগাযোগের জন্য ধন্যবাদ। আমাদের একজন প্রতিনিধি শিগগিরই আপনার সাথে কথা বলবেন।'),
   menuAfter: (name: string) => soft('উপরে ' + name + '-এর মেনু দেওয়া হলো। মেনু থেকে কী কী নিতে চান, সাথে ঠিকানা ও মোবাইল নম্বর জানালে অর্ডারটি নিয়ে নিচ্ছি।'),
@@ -462,6 +460,36 @@ async function createOrder(ctx: Ctx, conv: any) {
   return true;
 }
 
+// কনফার্মের পর (SF ১৮ ডিসে): অ্যাপে অর্ডার তৈরি নয় (createOrder এখন ব্যবহার হয় না)। চ্যাটে "অর্ডার কনফার্ম" লেবেল,
+// কাস্টমারকে ছোট বার্তা, কথোপকথন প্রতিনিধির কাছে (status human, বট থামে), অ্যাডমিনকে অর্ডারের সারাংশসহ নোটিফিকেশন।
+async function forwardOrder(ctx: Ctx, conv: any) {
+  const f: OrderFields = conv.state?.fields || {};
+  if (!f.details || !f.drop_address || !f.customer_phone) return false;
+  const lang = conv.state?.lang || 'bn';
+  const msg = lang === 'en' ? 'Thank you! Your order has been sent to our representative. They will contact you shortly.' : 'ধন্যবাদ, আপনার অর্ডারটি আমাদের প্রতিনিধির কাছে পাঠানো হয়েছে। তিনি শিগগিরই যোগাযোগ করবেন।';
+  if (ctx.sandbox) {
+    await say(ctx, conv, msg);
+    ctx.sandbox.out.push('🧪 [আসলে চ্যাটে "অর্ডার কনফার্ম" লেবেল বসত আর প্রতিনিধির কাছে যেত]');
+    await updateConv(ctx.db, conv.id, { status: 'bot', fail_count: 0, state: { lang } });
+    return true;
+  }
+  await addLabel(ctx, conv, 'confirmed');
+  await updateConv(ctx.db, conv.id, {
+    status: 'human', handoff_reason: 'অর্ডার কনফার্ম করেছেন', fail_count: 0, cod_asked: 0, media_asked: 0,
+    state: { step: 'forwarded', forwarded_at: new Date().toISOString(), lang, last_fields: f, fee: conv.state?.fee ?? null, fee_free: !!conv.state?.fee_free },
+  });
+  await say(ctx, conv, msg);
+  const who = conv.customer_name || 'একজন কাস্টমার';
+  const fee = conv.state?.fee_free ? ' · চার্জ ফ্রি (খেজুর ৫+ লি.)' : Number(conv.state?.fee) > 0 ? ' · চার্জ ৳' + Number(conv.state.fee) : '';
+  await ctx.db.rpc('notify_admins_and_moderators', {
+    p_message: ('🛒 Messenger অর্ডার কনফার্ম: ' + who + ' — ' + [f.pickup_name, f.details].filter(Boolean).join(', ') + ' · ' + f.drop_address + ' · ' + f.customer_phone + fee).slice(0, 480),
+    p_link_label: 'কথোপকথন খুলুন',
+    p_action_url: '/console/messenger?open=' + conv.id,
+    p_priority: 'high',
+  });
+  return true;
+}
+
 // খেঁজুরের রস ৫ লিটার বা বেশি? (বাংলা/ইংরেজি অঙ্ক, "৫ লিটার", "5L", "৫ লি.")
 export function khejurFree(f: OrderFields): boolean {
   const text = [f.details, f.pickup_name, f.note].filter(Boolean).join(' ').replace(/[০-৯]/g, (d) => String(BN_DIGITS.indexOf(d)));
@@ -480,17 +508,12 @@ async function quoteAndSummarize(ctx: Ctx, conv: any, state: any, fields: OrderF
   const addrText = [fields.drop_address, state.area_hint].filter(Boolean).join(', ');
   let geo: any = null;
   let union: string | null = state.union || null;
-  const freeNow = khejurFree(fields); // ফ্রি ডেলিভারিতে এলাকা জানতে কাস্টমারকে আটকানো হবে না
   if (!pin && !union) {
     geo = state.geo || (await findPlace(ctx.db, addrText));
     if (!geo) {
       const a = detectArea(addrText);
       if (a.union) union = a.union;
-      else if (!state.area_asked && !state.area_skip && !freeNow) {
-        await updateConv(ctx.db, conv.id, { fail_count: 0, state: { ...state, fields, step: 'ask_area', area_asked: true } });
-        await say(ctx, conv, t.askArea);
-        return;
-      }
+      // লোকেশন চেয়ে আটকানো বন্ধ (SF ১৮ ডিসে): চার্জ না পেলে সারাংশে চার্জ থাকে না, প্রতিনিধি জানান
     }
   }
   const coords = pin || (geo ? { lat: geo.lat, lng: geo.lng } : null);
@@ -750,7 +773,7 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
     else await say(ctx, conv, t.noActive);
     return;
   } else if (payload === 'SF_CONFIRM') {
-    if (state.step === 'confirm') await createOrder(ctx, conv);
+    if (state.step === 'confirm') await forwardOrder(ctx, conv);
     return;
   } else if (payload === 'SF_EDIT') {
     await updateConv(ctx.db, conv.id, { state: { ...state, step: 'collect' } });
@@ -904,7 +927,7 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
       return;
     }
     case 'confirm':
-      if (state.step === 'confirm' && REQUIRED_OK(state.fields)) { await createOrder(ctx, conv); return; }
+      if (state.step === 'confirm' && REQUIRED_OK(state.fields)) { await forwardOrder(ctx, conv); return; }
       break; // খসড়া নেই: অর্ডারের তথ্য হিসেবে দেখা
     default:
       break;
