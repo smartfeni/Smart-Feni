@@ -55,7 +55,11 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
         <div class="ms-list" id="mnList"></div>
         <h2 class="ms-kb-h">প্রশ্নোত্তর</h2>
         <p class="ms-kb-note">বট এই প্রশ্নোত্তর দেখে কাস্টমারকে উত্তর দেয়। যা এখানে বা সাইটের তথ্যে নেই, সে প্রশ্ন বট আপনার কাছে পাঠায়। বদল ১০ মিনিটের মধ্যে বটে পৌঁছায়।</p>
-        <button type="button" class="ms-btn pri" id="kbAdd">➕ নতুন প্রশ্নোত্তর</button>
+        <div class="ms-act">
+          <button type="button" class="ms-btn pri" id="kbAdd">➕ নতুন প্রশ্নোত্তর</button>
+          <button type="button" class="ms-btn" id="kbLearn" hidden>🧠 প্রতিনিধির উত্তর থেকে শেখান</button>
+        </div>
+        <p class="ms-kb-note" id="kbLearnNote" hidden>গত ৩০ দিনে প্রতিনিধিরা যা উত্তর দিয়েছেন, তা থেকে AI সাধারণ প্রশ্নোত্তরের খসড়া বানায় (নাম/ফোন/ঠিকানা বাদ)। খসড়া "অনুমোদন" না করলে বট ব্যবহার করে না।</p>
         <form class="ms-kb-form" id="kbForm" hidden novalidate>
           <b id="kbTitle">নতুন প্রশ্নোত্তর</b>
           <label class="form-label" for="kbQ">কাস্টমারের প্রশ্ন<span class="required-mark">*</span></label>
@@ -70,6 +74,10 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
         <div class="ms-list" id="kbList"></div>
       </div>
       <div class="ms-test" id="msTest" hidden>
+        <div class="ms-stats" id="tsStats"></div>
+        <div class="ms-act">
+          <button type="button" class="ms-btn" id="tsSetup">⚙️ Messenger-এ মেনু ও "শুরু করুন" বাটন বসান</button>
+        </div>
         <p class="ms-kb-note">এখানে কাস্টমারের মতো লিখুন, ছবি বা ভয়েস দিন — বট কী উত্তর দেয় দেখুন। আসল কাস্টমারের কাছে কিছু যায় না, অর্ডার তৈরি হয় না। বট বন্ধ থাকলেও চলে।</p>
         <div class="ms-tchat" id="tsChat" aria-live="polite"></div>
         <div class="ms-tbar">
@@ -103,6 +111,11 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   .ms-deny { font-weight: 600; color: #1B2A4A; }
   .ms-tabs[hidden] { display: none; }
   .ms-test { display: flex; flex-direction: column; gap: 10px; }
+  .ms-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(120px, 30%), 1fr)); gap: 8px; }
+  .ms-stat { background: #fff; border: 1px solid #E7E2DA; border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
+  .ms-stat b { font-size: 20px; color: #1B2A4A; }
+  .ms-stat small { font-size: 12px; color: #3D4A60; }
+  .ms-stats .ms-why { grid-column: 1 / -1; font-size: 12.5px; color: #3D4A60; background: #fff; border: 1px solid #E7E2DA; border-radius: 14px; padding: 10px 12px; }
   .ms-test[hidden] { display: none; }
   .ms-test > .ms-btn { align-self: flex-start; }
   .ms-tchat { background: #fff; border: 1px solid #E7E2DA; border-radius: 16px; padding: 12px; min-height: 260px; max-height: 60vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
@@ -469,9 +482,38 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   }
   const fileToB64 = (f) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).replace(/^data:[^,]*,/, '')); r.onerror = rej; r.readAsDataURL(f); });
   let rec = null;
+  async function loadStats() {
+    const box = $('tsStats');
+    const { data, error } = await supabase.rpc('messenger_bot_stats', { p_days: 7 });
+    box.textContent = '';
+    if (error || !data) return;
+    const pct = data.conversations ? Math.round((data.bot_only / data.conversations) * 100) : 0;
+    [[data.conversations, 'কথোপকথন (৭ দিন)'], [pct + '%', 'বট নিজে শেষ করেছে'], [data.with_admin, 'প্রতিনিধি লেগেছে'], [data.orders, 'অর্ডার এসেছে'], [data.waiting_human, 'এখন মানুষের অপেক্ষায়'], [data.media_in, 'ছবি/ভয়েস এসেছে']]
+      .forEach(([v, l]) => { const c = el('div', 'ms-stat'); c.append(el('b', null, bn(v)), el('small', null, l)); box.appendChild(c); });
+    if (Array.isArray(data.reasons) && data.reasons.length) {
+      box.appendChild(el('div', 'ms-why', 'প্রতিনিধির কাছে যাওয়ার কারণ: ' + data.reasons.map((r) => r.reason + ' (' + bn(r.n) + ')').join(', ')));
+    }
+  }
   function initTest() {
+    loadStats();
     if (testReady) return;
     testReady = true;
+    $('tsSetup').addEventListener('click', async () => {
+      if (!window.confirm('ফেসবুক পেজের Messenger-এ স্থায়ী মেনু, "শুরু করুন" বাটন, স্বাগত লেখা আর ৪টা দ্রুত প্রশ্ন বসবে। চালিয়ে যাবেন?')) return;
+      const b = $('tsSetup'); b.disabled = true;
+      const { data } = await supabase.auth.getSession();
+      const token = data?.session?.access_token;
+      let msg = 'আবার লগইন করুন'; let ok = false;
+      if (token) {
+        try {
+          const res = await fetch('/api/messenger/setup', { method: 'POST', headers: { Authorization: 'Bearer ' + token } });
+          const j = await res.json().catch(() => ({}));
+          ok = res.ok; msg = ok ? 'Messenger-এ মেনু ও বাটন বসানো হয়েছে ✓' : (j.error || 'হয়নি');
+        } catch { msg = 'নেটওয়ার্ক সমস্যা'; }
+      }
+      b.disabled = false;
+      toast(msg, ok ? undefined : 'error');
+    });
     tMsg('sys', 'কাস্টমারের মতো মেসেজ পাঠিয়ে দেখুন। যেমন: "ট্রাংক রোড থেকে নাপা ২ পাতা, দাউদপুর, 01XXXXXXXXX"');
     const send = () => { const t = $('tsText').value.trim(); if (!t) return; $('tsText').value = ''; sendTest({ text: t }, t); };
     $('tsSend').addEventListener('click', send);
@@ -515,7 +557,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
 
   // ---------- বটের জ্ঞান (bot_faq) ----------
   async function loadKb() {
-    const { data, error } = await supabase.from('bot_faq').select('id, question, answer, is_active, updated_at').order('updated_at', { ascending: false }).limit(500);
+    const { data, error } = await supabase.from('bot_faq').select('id, question, answer, is_active, source, updated_at').order('updated_at', { ascending: false }).limit(500);
     faqs = error ? [] : data || [];
     if (error) toast('প্রশ্নোত্তর লোড করা যায়নি', 'error');
     if (st.tab === 'kb') renderKb();
@@ -523,22 +565,25 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
 
   function renderKb() {
     $('kbAdd').hidden = !canManageKb || !$('kbForm').hidden;
+    $('kbLearn').hidden = !canManageKb;
+    $('kbLearnNote').hidden = !canManageKb;
     const box = $('kbList');
     box.textContent = '';
     if (faqs === null) { box.appendChild(el('div', 'cs-muted', 'লোড হচ্ছে…')); loadKb(); return; }
-    const list = faqs.filter((f) => matchesQ(q, [f.question, f.answer]));
+    const isDraft = (f) => f.source === 'learned' && !f.is_active;
+    const list = faqs.filter((f) => matchesQ(q, [f.question, f.answer])).sort((a, b) => isDraft(b) - isDraft(a));
     if (!list.length) { box.appendChild(q ? noMatch() : el('div', 'ms-empty', 'এখনো কোনো প্রশ্নোত্তর নেই। প্রতিনিধির উত্তরের নিচে "বটকে শেখান" চাপলেও এখানে যোগ হয়।')); return; }
     list.forEach((f) => {
       const c = el('section', 'ms-faq' + (f.is_active ? '' : ' off'));
       const h = el('b', null, f.question);
-      h.appendChild(el('span', 'ms-badge ' + (f.is_active ? 'done' : 'pause'), f.is_active ? 'চালু' : 'বন্ধ'));
+      h.appendChild(el('span', 'ms-badge ' + (f.is_active ? 'done' : 'pause'), f.is_active ? 'চালু' : isDraft(f) ? 'শেখা খসড়া' : 'বন্ধ'));
       c.append(h, el('p', null, f.answer));
       if (canManageKb) {
         const act = el('div', 'ms-act');
         const ed = el('button', 'ms-btn', '✏️ এডিট');
         ed.type = 'button';
         ed.addEventListener('click', () => openFaqForm(f));
-        const tg = el('button', 'ms-btn', f.is_active ? 'বন্ধ করুন' : 'চালু করুন');
+        const tg = el('button', 'ms-btn' + (isDraft(f) ? ' pri' : ''), f.is_active ? 'বন্ধ করুন' : isDraft(f) ? '✓ অনুমোদন' : 'চালু করুন');
         tg.type = 'button';
         tg.addEventListener('click', async () => {
           tg.disabled = true;
@@ -549,11 +594,45 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
           loadKb();
         });
         act.append(ed, tg);
+        if (isDraft(f)) {
+          const del = el('button', 'ms-btn', 'বাদ দিন');
+          del.type = 'button';
+          del.addEventListener('click', async () => {
+            del.disabled = true;
+            const { error } = await supabase.from('bot_faq').delete().eq('id', f.id);
+            del.disabled = false;
+            if (error) { toast('হয়নি, আবার চেষ্টা করুন', 'error'); return; }
+            toast('খসড়া বাদ দেওয়া হয়েছে');
+            loadKb();
+          });
+          act.appendChild(del);
+        }
         c.appendChild(act);
       }
       box.appendChild(c);
     });
   }
+
+  $('kbLearn').addEventListener('click', async () => {
+    const b = $('kbLearn');
+    b.disabled = true;
+    b.textContent = 'শেখা হচ্ছে…';
+    const { data } = await supabase.auth.getSession();
+    const token = data?.session?.access_token;
+    let out = { error: 'আবার লগইন করুন' };
+    if (token) {
+      try {
+        const res = await fetch('/api/messenger/learn', { method: 'POST', headers: { Authorization: 'Bearer ' + token } });
+        const j = await res.json().catch(() => ({}));
+        out = res.ok ? j : { error: j.error || 'হয়নি, আবার চেষ্টা করুন' };
+      } catch { out = { error: 'নেটওয়ার্ক সমস্যা, আবার চেষ্টা করুন' }; }
+    }
+    b.disabled = false;
+    b.textContent = '🧠 প্রতিনিধির উত্তর থেকে শেখান';
+    if (out.error) { toast(out.error, 'error'); return; }
+    toast(out.added ? bn(out.added) + 'টা নতুন খসড়া — দেখে অনুমোদন দিন' : (out.note || 'নতুন কিছু পাওয়া যায়নি'));
+    loadKb();
+  });
 
   // ---------- রেস্টুরেন্টের মেনু (bot_menus) ----------
   async function loadMenus() {

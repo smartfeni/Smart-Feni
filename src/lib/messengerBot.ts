@@ -27,7 +27,7 @@ import { detectArea, pickupOutsideTown, coordsFromLink, mapLink, upazilaButtons,
 export const GRAPH_URL = 'https://graph.facebook.com/v21.0';
 export const ROUTE = '/api/messenger/webhook';
 const AI_TIMEOUT_MS = 6000;
-const ECHO_PAUSE_HOURS = 6;
+const ECHO_PAUSE_HOURS = 0.5; // পেজ থেকে কেউ নিজে উত্তর দিলে বট ৩০ মিনিট চুপ
 const MAX_ACTIVE_ORDERS = 3;
 // আগের মেসেজের এত ঘণ্টা পর অর্ধেক নেওয়া অর্ডারের খসড়া বাতিল (পুরনো কথা নতুন মেসেজে টানবে না)
 const STALE_DRAFT_HOURS = 6;
@@ -64,7 +64,8 @@ export const T = {
   editAsk: 'ঠিক আছে, কী বদলাতে চান লিখে পাঠান।',
   codExplain: 'আমাদের ক্যাশ অন ডেলিভারি নেই। 🙏 রাইডার নিজের টাকায় দোকান থেকে পণ্য কিনে আনেন, শেষে অর্ডার ফেরত দিলে তাঁর ক্ষতি হয়। তাই অর্ডার নিশ্চিত করতে অগ্রিম লাগে, শুধু ডেলিভারি চার্জ দিলেও চলবে। বাকি টাকা পণ্য হাতে পেয়ে দিতে পারবেন।',
   codOk: 'ধন্যবাদ! 😊',
-  mediaAsk: 'দুঃখিত, ভয়েস বা ছবি আমি পড়তে পারি না। 🙏 অনুগ্রহ করে অর্ডারটা লিখে পাঠান।',
+  mediaAsk: 'দুঃখিত, ছবি/ভয়েসটা পরিষ্কার বুঝতে পারিনি। 🙏 অনুগ্রহ করে লিখে পাঠান।',
+  noActive: 'আপনার এখন কোনো চালু অর্ডার নেই। কিছু আনাতে চাইলে লিখুন: কী আনতে হবে, কোথায় পৌঁছাতে হবে আর আপনার ফোন নম্বর।',
   handoff: 'ধন্যবাদ, আপনার মেসেজ আমাদের প্রতিনিধির কাছে পাঠানো হয়েছে। একজন প্রতিনিধি শীঘ্রই উত্তর দেবেন। 🙏',
   afterOrder: (no: string) => 'আপনার অর্ডার #' + no + ' চলছে। আপনার মেসেজ প্রতিনিধির কাছে পাঠানো হয়েছে, শীঘ্রই উত্তর দেবেন। 🙏',
   activeAsk: (nos: string) => 'আপনার অর্ডার #' + nos + ' চলছে। নতুন আরেকটা অর্ডার দিতে চান, নাকি চলমান অর্ডার নিয়ে কিছু বলবেন? নিচ থেকে বেছে নিন।',
@@ -105,7 +106,8 @@ export const T_EN: typeof T = {
   editAsk: 'Sure, please write what you want to change.',
   codExplain: 'We do not offer cash on delivery. 🙏 Our rider buys the items from the shop with their own money, so a cancelled order is a loss for them. An advance is needed to confirm the order; the delivery charge alone is enough. You can pay the rest when you receive the items.',
   codOk: 'Thank you! 😊',
-  mediaAsk: 'Sorry, I cannot read voice messages or photos. 🙏 Please type your order.',
+  mediaAsk: 'Sorry, I could not clearly understand that photo/voice. 🙏 Please type it.',
+  noActive: 'You have no active order right now. To order, write what to buy, where to deliver and your phone number.',
   handoff: 'Thank you, your message has been forwarded to our team. A representative will reply shortly. 🙏',
   afterOrder: (no: string) => 'Your order #' + no + ' is in progress. Your message has been forwarded to our team, they will reply shortly. 🙏',
   activeAsk: (nos: string) => 'Your order #' + nos + ' is in progress. Do you want to place another order, or talk about the current order?',
@@ -194,6 +196,18 @@ export async function graphSendImage(pageToken: string, psid: string, url: strin
   } catch (e: any) {
     return { ok: false as const, error: String(e?.name || 'Error'), code: undefined };
   }
+}
+
+// "দেখেছে" / "লিখছে…" দেখানো (ব্যর্থ হলেও কিছু যায় আসে না)
+export async function graphAction(pageToken: string, psid: string, action: 'mark_seen' | 'typing_on' | 'typing_off') {
+  try {
+    await fetch(GRAPH_URL + '/me/messages?access_token=' + encodeURIComponent(pageToken), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(3000),
+      body: JSON.stringify({ recipient: { id: psid }, sender_action: action }),
+    });
+  } catch { /* উপেক্ষা */ }
 }
 
 export async function graphSend(pageToken: string, psid: string, text: string, quickReplies?: any[], metadata = 'sfbot') {
@@ -603,6 +617,14 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   if (!ctx.sandbox && conv.status === 'human') return;
   if (!ctx.sandbox && conv.bot_paused_until && new Date(conv.bot_paused_until).getTime() > Date.now()) return;
 
+  if (!ctx.sandbox && ctx.pageToken) {
+    await graphAction(ctx.pageToken, psid, 'mark_seen');
+    await graphAction(ctx.pageToken, psid, 'typing_on');
+  }
+
+  // Messenger-এর স্থায়ী মেনু / শুরু করুন / দ্রুত প্রশ্ন (api/messenger/setup বসায়)
+  if (payload === 'SF_ICE_FEE') payload = null; // প্রশ্নের লেখা (postback.title) দিয়েই সাধারণ উত্তর
+
   // ছবি/ভয়েস (লেখা ছাড়া): AI দিয়ে "কাস্টমার যেন লিখেছেন" এমন লেখা বানিয়ে বাকিটা লেখা মেসেজের মতোই
   if (!text && !payload && atts.length && ctx.apiKey) {
     const media = atts.find((a) => mediaKindOf(a));
@@ -636,7 +658,16 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   }
 
   // বাটন
-  if (payload === 'SF_CONFIRM') {
+  if (payload === 'SF_GET_STARTED' || payload === 'SF_MENU_ORDER') {
+    await updateConv(ctx.db, conv.id, { state: { ...state, step: state.step || 'collect' } });
+    await say(ctx, conv, t.greet);
+    return;
+  } else if (payload === 'SF_MENU_STATUS') {
+    const list = await activeOrders(ctx, conv.id);
+    if (list && list.length) await say(ctx, conv, t.activeAsk(orderNos(list)), qr.active);
+    else await say(ctx, conv, t.noActive);
+    return;
+  } else if (payload === 'SF_CONFIRM') {
     if (state.step === 'confirm') await createOrder(ctx, conv);
     return;
   } else if (payload === 'SF_EDIT') {
