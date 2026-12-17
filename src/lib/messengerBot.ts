@@ -943,7 +943,8 @@ export async function handleEvent(ctx: Ctx, ev: any): Promise<void> {
   }
   if (missing.length) {
     await updateConv(ctx.db, conv.id, { fail_count: 0, state: { ...base, texts, fields, step: 'collect' } });
-    await say(ctx, conv, t.ask(missing));
+    // AI-র উত্তরে পণ্যের দাম/অফার আর পরের প্রশ্ন থাকে; না থাকলে ছাঁচের প্রশ্ন
+    await say(ctx, conv, d.action === 'order' && d.reply ? d.reply : t.ask(missing));
     return;
   }
   await updateConv(ctx.db, conv.id, { fail_count: 0 });
