@@ -36,7 +36,7 @@ const CATEGORY_URL_OVERRIDE: Record<string, string> = { 'local-ride': '/ride', c
 const categoryUrl = (slug: string) => CATEGORY_URL_OVERRIDE[slug] || `/services/${slug}`;
 
 // সাইটের মূল পাতা (ক্যাটাগরির বাইরে) — বট লিংক দিতে পারে
-const EXTRA_PATHS = ['/market', '/ride', '/magic-map', '/kajer-hero', '/services/blood', '/services/doctor-directory', '/my-orders'];
+const EXTRA_PATHS = ['/market', '/ride', '/magic-map', '/kajer-hero', '/services/blood', '/services/doctor-directory', '/my-orders', '/pro-app'];
 
 export function allowedPaths(): Set<string> {
   const set = new Set<string>(['/', ...EXTRA_PATHS]);
@@ -50,18 +50,22 @@ export function cleanAnswer(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
   const ok = allowedPaths();
   let t = raw.replace(/[\u0000-\u0009\u000b-\u001f]/g, ' ');
+  let dropped = false;
   t = t.replace(/https?:\/\/[^\s)\]]+/gi, (u) => {
     try {
       const x = new URL(u.replace(/[.,!?।]+$/, ''));
       const host = x.hostname.replace(/^www\./, '');
       const path = x.pathname.replace(/\/$/, '') || '/';
-      if (host !== 'smartfeni.com') return '';
+      if (host !== 'smartfeni.com') { dropped = true; return ''; }
       if (x.search && ok.has(path + x.search)) return SITE + path + x.search;
-      return ok.has(path) ? SITE + (path === '/' ? '' : path) : '';
-    } catch { return ''; }
+      if (ok.has(path)) return SITE + (path === '/' ? '' : path);
+      dropped = true; return '';
+    } catch { dropped = true; return ''; }
   });
   t = t.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
   if (!t) return null;
+  // অজানা লিংক বাদ পড়ে "এই লিংক থেকে:" এর মতো অর্থহীন লেখা থাকলে উত্তর বাতিল (প্রতিনিধি/ফলব্যাক)
+  if (dropped && /লিংক|link|:\s*$/i.test(t)) return null;
   return t.length > MAX_ANSWER ? t.slice(0, MAX_ANSWER - 1).trimEnd() + '…' : t;
 }
 
@@ -169,6 +173,12 @@ ${feats}
 
 ## যোগাযোগ
 ফোন ${contact.phone}, ইমেইল ${contact.email}
+
+## Smart Feni Pro অ্যাপ (চালক, রাইডার, দোকানদার, ক্লাব ও ক্লিনিক প্রতিনিধিদের আলাদা অ্যাপ)
+- শুধু যাদের আবেদন অনুমোদন হয়েছে তারাই Pro অ্যাপে লগইন করতে পারেন; অনুমোদনের আগে Pro অ্যাপে কিছু করা যায় না।
+- Pro অ্যাপ সাধারণভাবে Play Store-এ খুঁজে পাওয়া যায় না। পেতে ${SITE}/pro-app পেজে গিয়ে নিজের Play Store-এর Gmail লিখে "WhatsApp-এ পাঠান" চাপতে হয়; অ্যাডমিন সেই Gmail যুক্ত করে অ্যাপ নামানোর লিংক পাঠান। লিংক পাওয়ার পর সেই Gmail-এর Play Store থেকেই অ্যাপটি নামাতে হয়।
+- Play Store-এর Gmail দেখতে: Play Store খুলে উপরে ডানে নিজের প্রোফাইল ছবিতে চাপ দিন।
+- অনুমোদনের নোটিফিকেশন বা মেসেজ পেস্ট করে কেউ "?" বা "কী করব" লিখলে, এই ধাপগুলোই সহজ করে বুঝিয়ে দিন।
 
 ## যেসব রেস্টুরেন্ট/দোকানের মেনুর ছবি আমাদের কাছে আছে
 ${menuList || '(এখনো নেই)'}
@@ -472,7 +482,7 @@ ${ROUTER_MARK}
 - "cancel": অর্ডারের খসড়া আর চান না ("ক্যান্সেল", "লাগবে না", "বাদ দিন")। reply-তে ভদ্রভাবে জানাও বাতিল হয়েছে, পরে দরকার হলে জানাতে বলো।
 - "confirm": খসড়ার সারাংশের পর কাস্টমার লিখে নিশ্চিত করছেন ("হ্যাঁ", "কনফার্ম", "ঠিক আছে পাঠান")। শুধু অবস্থা "কনফার্মের অপেক্ষা" হলে।
 - "reply": জ্ঞান থেকে উত্তর দেওয়া যায় এমন প্রশ্ন; নতুন কথোপকথনের শুভেচ্ছা; কথার উত্তর দরকার এমন ছোট কথা।
-- "handoff": প্রতিনিধি লাগবে — অভিযোগ, লগইন/অ্যাকাউন্ট/অ্যাপের সমস্যা, Smart Feni Pro অ্যাপ বা রাইডার/দোকানদার/চালক হতে চাওয়া, ব্যবসায়িক প্রস্তাব, টাকা ফেরত, আগের (কনফার্ম হওয়া) অর্ডারের খবর/বদল/বাতিল, জ্ঞানে নেই এমন প্রশ্ন, ভিডিও/ফাইলের কথা, কাস্টমার মন খারাপ বা রাগ প্রকাশ করছেন, সমালোচনা, যা নিশ্চিত নও। reply-তে এক-দুই বাক্যে ভদ্রভাবে জানাও একজন প্রতিনিধি দেখছেন/শিগগিরই উত্তর দেবেন (কাস্টমারের বিষয়টা উল্লেখ করে)। reason-এ ছোট কারণ (বাংলায়)।
+- "handoff": প্রতিনিধি লাগবে — অভিযোগ, লগইন/অ্যাকাউন্ট/অ্যাপের সমস্যা, Pro অ্যাপের লিংক পাওয়ার পরও না চলা, রাইডার/দোকানদার/চালক হতে চাওয়া, ব্যবসায়িক প্রস্তাব, টাকা ফেরত, আগের (কনফার্ম হওয়া) অর্ডারের খবর/বদল/বাতিল, জ্ঞানে নেই এমন প্রশ্ন, ভিডিও/ফাইলের কথা, কাস্টমার মন খারাপ বা রাগ প্রকাশ করছেন, সমালোচনা, যা নিশ্চিত নও। reply-তে এক-দুই বাক্যে ভদ্রভাবে জানাও একজন প্রতিনিধি দেখছেন/শিগগিরই উত্তর দেবেন (কাস্টমারের বিষয়টা উল্লেখ করে)। reason-এ ছোট কারণ (বাংলায়)।
 - "ignore": চলমান কথার মাঝে শুধু "ok", "ঠিক আছে", "ধন্যবাদ", ইমোজি, লাইক — যেখানে উত্তরের দরকার নেই।
 
 ## reply লেখার নিয়ম
