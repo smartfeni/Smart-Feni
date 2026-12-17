@@ -5114,4 +5114,6 @@ window.SF_I18N_EN = {
 "দরকার হলে আবার রিজার্ভ দিন।": "Reserve again if you need to.",
 "আবার রিজার্ভ করুন": "Reserve again",
 "চালকদের ভাড়া প্রস্তাবের অপেক্ষা": "Waiting for drivers' fare offers",
+"ফেনী জেলায় ডেলিভারি করে আয় করুন। আবেদন অনুমোদন হলে Smart Feni Pro অ্যাপে অর্ডার পাবেন।": "Earn by delivering in Feni district. Once approved, you'll get orders in the Smart Feni Pro app.",
+"কিছু অর্ডার করতে চান? কুইক ডেলিভারি ›": "Want to order something? Quick Delivery ›",
 };

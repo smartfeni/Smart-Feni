@@ -26,7 +26,6 @@ const STATIC_PATHS: [string, string, string][] = [
   ['/shop', 'daily', '0.7'],
   ['/services/car-rental', 'daily', '0.9'],
   ['/services/doctor-directory', 'daily', '0.9'],
-  ['/services/courier', 'daily', '0.8'],
   ['/ride', 'daily', '0.8'],
   ['/services/blood', 'daily', '0.8'],
   ['/services/tuition', 'daily', '0.8'],
