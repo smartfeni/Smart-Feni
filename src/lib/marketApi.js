@@ -24,7 +24,7 @@ export async function fetchMarketCategories() {
 export async function fetchMarketShops() {
   const { data, error } = await supabase
     .from('delivery_shops')
-    .select('id, name, image_url, logo_url, delivery_kind, upazila, union_name, address, lat, lng, is_popular, is_open, busy_until, market_category_ids, prep_minutes, opens_at, closes_at, weekly_off, sort_order, is_test, is_active')
+    .select('id, name, image_url, logo_url, description, delivery_kind, upazila, union_name, address, lat, lng, is_popular, is_open, busy_until, market_category_ids, prep_minutes, opens_at, closes_at, weekly_off, sort_order, is_test, is_active')
     .order('is_popular', { ascending: false })
     .order('sort_order', { ascending: true })
     .order('name', { ascending: true });
