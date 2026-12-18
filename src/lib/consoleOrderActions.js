@@ -33,8 +33,56 @@ const toast = (t, type = 'success') => window.showToast?.(t, type);
 
 // ---------------- শিট ----------------
 let sheet = null;
+// শিটের স্টাইল (.oa-*) — যে পেজে আলাদা CSS নেই (যেমন /console/orders) সেখানেও যেন ঠিকঠাক দেখায়
+function injectSheetStyles() {
+  if (document.getElementById('oa-sheet-styles')) return;
+  const s = document.createElement('style');
+  s.id = 'oa-sheet-styles';
+  s.textContent = `
+  .oa-sheet { position: fixed; inset: 0; z-index: 8000; background: rgba(15,22,38,.45); display: flex; align-items: flex-end; justify-content: center; }
+  .oa-sheet[hidden] { display: none; }
+  .oa-box { width: 100%; max-width: 560px; max-height: 88vh; overflow-y: auto; background: #fff; border-radius: 20px 20px 0 0; padding: 18px 18px calc(16px + env(safe-area-inset-bottom)); box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; color: #1B2A4A; font-family: 'Hind Siliguri', sans-serif; }
+  @media (min-width: 700px) { .oa-sheet { align-items: center; } .oa-box { border-radius: 20px; } }
+  .oa-title { margin: 0; font-family: 'Anek Bangla', 'Hind Siliguri', sans-serif; font-size: 19px; font-weight: 600; }
+  .oa-line { margin: -6px 0 0; font-size: 13px; color: #5F6B7E; }
+  .oa-body { display: flex; flex-direction: column; gap: 10px; }
+  .oa-hint { margin: 0; font-size: 13px; color: #5F6B7E; line-height: 1.5; }
+  .oa-msg { margin: 0; font-size: 13.5px; font-weight: 600; color: #B3261E; background: #FDECEA; border-radius: 10px; padding: 8px 10px; }
+  .oa-msg[hidden], .oa-line[hidden] { display: none; }
+  .oa-field { display: flex; flex-direction: column; gap: 4px; }
+  .oa-field label { font-size: 13px; font-weight: 600; }
+  .oa-input { width: 100%; box-sizing: border-box; border: 1px solid #E7E2DA; border-radius: 12px; padding: 10px 12px; font: inherit; font-size: 15px; color: #1B2A4A; background: #fff; }
+  input.oa-input { height: 44px; padding: 0 12px; }
+  .oa-input:focus { outline: 2px solid #1B2A4A; outline-offset: -1px; }
+  .oa-check { display: flex; align-items: center; gap: 6px; font-size: 14px; min-height: 36px; }
+  .oa-radios { display: flex; flex-direction: column; }
+  .oa-riders { display: flex; flex-direction: column; gap: 6px; max-height: 40vh; overflow-y: auto; }
+  .oa-rider { display: flex; align-items: center; gap: 10px; text-align: left; border: 1px solid #E7E2DA; background: #fff; border-radius: 12px; padding: 10px 12px; font: inherit; color: #1B2A4A; cursor: pointer; }
+  .oa-rider[aria-pressed="true"] { border-color: #1B2A4A; box-shadow: inset 0 0 0 1px #1B2A4A; background: #F5F7FB; }
+  .oa-rider-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .oa-rider-t b { font-size: 14.5px; font-weight: 600; }
+  .oa-rider-t small { font-size: 12px; color: #5F6B7E; overflow-wrap: anywhere; }
+  .oa-tags { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+  .oa-tag { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; background: #EEF1F5; color: #3D4A60; white-space: nowrap; }
+  .oa-tag.own { background: #FFF4E0; color: #8A4B00; }
+  .oa-tag.on { background: #E6F6EE; color: #17663F; }
+  .oa-list { display: flex; flex-direction: column; }
+  .oa-li { display: block; text-align: left; background: none; border: 0; border-top: 1px solid #EFEBE5; padding: 14px 4px; font: inherit; font-size: 15px; color: #1B2A4A; text-decoration: none; cursor: pointer; }
+  .oa-li:first-child { border-top: 0; }
+  .oa-li.danger { color: #B3261E; font-weight: 600; }
+  .oa-btns { display: flex; gap: 8px; }
+  .oa-btn { flex: 1; height: 46px; border-radius: 12px; border: 1px solid #E7E2DA; background: #fff; color: #1B2A4A; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+  .oa-btn[hidden] { display: none; }
+  .oa-btn.primary { background: #1B2A4A; border-color: #1B2A4A; color: #fff; }
+  .oa-btn.danger { background: #B3261E; border-color: #B3261E; color: #fff; }
+  .oa-btn:disabled { opacity: .6; }
+  `;
+  document.head.appendChild(s);
+}
+
 function ensureSheet() {
   if (sheet) return sheet;
+  injectSheetStyles();
   const wrap = el('div', 'oa-sheet');
   wrap.hidden = true;
   const box = el('form', 'oa-box');
