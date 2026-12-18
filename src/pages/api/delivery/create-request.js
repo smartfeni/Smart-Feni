@@ -595,7 +595,8 @@ export async function POST({ request }) {
 
     // ===== অ্যাডমিন সুইচ: এই সেবার অর্ডার গ্রহণ বন্ধ কিনা =====
     const { data: acceptingData } = await client.rpc('get_service_accepting');
-    if (acceptingData && acceptingData[finalCategory] === false) {
+    // ডেলিভারি হিরো বাদ (১৮ ডিসে): delivery/কুইক ডেলিভারি এই সুইচে আটকাবে না
+    if (finalCategory !== 'delivery' && acceptingData && acceptingData[finalCategory] === false) {
       return pausedResponse(finalCategory);
     }
 
