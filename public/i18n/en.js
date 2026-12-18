@@ -5181,4 +5181,6 @@ window.SF_I18N_EN = {
 "স্বাস্থ্য ও সেবা": "Health and services",
 "কমিউনিটি": "Community",
 "এই নামে কিছু পাইনি। অন্য শব্দে খুঁজে দেখুন।": "Nothing found. Try another word.",
+"আপনার তথ্য ও সেটিংস": "Your info and settings",
+"অ্যাকাউন্ট ডিলিট": "Delete account",
 };
