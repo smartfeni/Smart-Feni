@@ -267,11 +267,21 @@ const guideSteps = [
         <div class="ps-sheet" role="dialog" aria-label="দোকানের তথ্য এডিট" id="psPfForm">
           <div class="ps-grip"></div>
           <h2 class="ps-sh">দোকানের তথ্য এডিট</h2>
+          <div class="ps-lbl">লোগো</div>
+          <div class="ps-imgrow">
+            <div class="ps-imgbox" id="psPfLogoBox"><i class="fas fa-image"></i></div>
+            <div class="ps-imgbtns">
+              <button type="button" class="ps-ghost" id="psPfLogoPick"><i class="fas fa-camera"></i> লোগো বাছুন</button>
+              <button type="button" class="ps-ghost" id="psPfLogoDel" style="display:none;color:#B3261E;">লোগো সরান</button>
+              <input type="file" id="psPfLogoFile" accept="image/*" style="display:none;" />
+            </div>
+          </div>
+          <div class="ps-lbl">কভার ছবি</div>
           <div class="ps-imgrow">
             <div class="ps-imgbox" id="psPfImgBox"><i class="fas fa-image"></i></div>
             <div class="ps-imgbtns">
-              <button type="button" class="ps-ghost" id="psPfPick"><i class="fas fa-camera"></i> লোগো বাছুন</button>
-              <button type="button" class="ps-ghost" id="psPfImgDel" style="display:none;color:#B3261E;">লোগো সরান</button>
+              <button type="button" class="ps-ghost" id="psPfPick"><i class="fas fa-camera"></i> কভার বাছুন</button>
+              <button type="button" class="ps-ghost" id="psPfImgDel" style="display:none;color:#B3261E;">কভার সরান</button>
               <input type="file" id="psPfFile" accept="image/*" style="display:none;" />
             </div>
           </div>
@@ -1945,7 +1955,7 @@ const guideSteps = [
 
     // ---------- শপ প্রোফাইল এডিট (শুধু মালিক) ----------
     let myUid = null;
-    const pf = { file: null, remove: false, objUrl: null, lat: null, lng: null, busy: false };
+    const pf = { file: null, remove: false, objUrl: null, logoFile: null, logoRemove: false, logoObjUrl: null, lat: null, lng: null, busy: false };
 
     async function paintShopEdit() {
       if (!myUid) {
@@ -1970,6 +1980,15 @@ const guideSteps = [
       if (src) { const im = document.createElement('img'); im.alt = ''; im.src = src; box.appendChild(im); }
       else box.innerHTML = '<i class="fas fa-image"></i>';
       $('psPfImgDel').style.display = src ? '' : 'none';
+    }
+
+    function pfPaintLogo() {
+      const box = $('psPfLogoBox');
+      box.innerHTML = '';
+      const src = pf.logoFile ? pf.logoObjUrl : (pf.logoRemove ? null : (shop ? shop.logo_url : null));
+      if (src) { const im = document.createElement('img'); im.alt = ''; im.src = src; box.appendChild(im); }
+      else box.innerHTML = '<i class="fas fa-image"></i>';
+      $('psPfLogoDel').style.display = src ? '' : 'none';
     }
 
     function pfFillUp() {
@@ -2030,6 +2049,7 @@ const guideSteps = [
     function openProfile() {
       if (!shop) return;
       pf.file = null; pf.remove = false; pf.objUrl = null;
+      pf.logoFile = null; pf.logoRemove = false; pf.logoObjUrl = null;
       pfErr('');
       $('psPfName').value = shop.name || '';
       pfFillUp();
@@ -2040,6 +2060,7 @@ const guideSteps = [
       pfSetPicker(shop.address || '', pf.lat, pf.lng, shop.upazila || '', shop.union_name || '');
       pfHint();
       pfPaintImg();
+      pfPaintLogo();
       $('psPfOv').classList.add('active');
     }
     function closeProfile() { $('psPfOv').classList.remove('active'); }
@@ -2065,6 +2086,9 @@ const guideSteps = [
       pf.busy = true;
       $('psPfSave').disabled = true;
       let uploaded = null;
+      let uploadedLogo = null;
+      let logoUrl = shop.logo_url || null;
+      const logoChanged = !!pf.logoFile || pf.logoRemove;
       try {
         let url = shop.image_url || null;
         if (pf.file) {
@@ -2075,6 +2099,15 @@ const guideSteps = [
           url = supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
         } else if (pf.remove) {
           url = null;
+        }
+        if (pf.logoFile) {
+          const lpath = 'logos/' + shop.id + '/' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)) + '.jpg';
+          const lup = await supabase.storage.from(BUCKET).upload(lpath, pf.logoFile, { contentType: 'image/jpeg', cacheControl: '31536000' });
+          if (lup.error) throw new Error('upload');
+          uploadedLogo = lpath;
+          logoUrl = supabase.storage.from(BUCKET).getPublicUrl(lpath).data.publicUrl;
+        } else if (pf.logoRemove) {
+          logoUrl = null;
         }
         const { data, error } = await supabase.rpc('shop_update_profile', {
           p_shop_id: shop.id,
@@ -2088,6 +2121,7 @@ const guideSteps = [
         });
         if (error || !data || !data.ok) {
           if (uploaded) { try { await supabase.storage.from(BUCKET).remove([uploaded]); } catch (_) { /* উপেক্ষা */ } }
+          if (uploadedLogo) { try { await supabase.storage.from(BUCKET).remove([uploadedLogo]); } catch (_) { /* উপেক্ষা */ } }
           const rs = { name_required: 'দোকানের নাম লিখুন।', bad_location: 'লোকেশন ঠিক নেই, আবার পিন বসান।', bad_image: 'লোগোটি ঠিক নেই, আবার বাছুন।' };
           pfErr((data && rs[data.reason]) || 'সেভ হয়নি, আবার চেষ্টা করুন');
           return;
@@ -2103,6 +2137,23 @@ const guideSteps = [
         shop.address = address || null;
         shop.lat = lat;
         shop.lng = lng;
+        let logoFail = false;
+        if (logoChanged) {
+          const lr = await supabase.rpc('shop_update_logo', { p_shop_id: shop.id, p_logo_url: logoUrl });
+          if (lr.error || !lr.data || !lr.data.ok) {
+            logoFail = true;
+            if (uploadedLogo) { try { await supabase.storage.from(BUCKET).remove([uploadedLogo]); } catch (_) { /* উপেক্ষা */ } }
+            uploadedLogo = null;
+          } else {
+            uploadedLogo = null;
+            shop.logo_url = logoUrl;
+            pf.logoFile = null; pf.logoRemove = false;
+            const oldLogoPath = storagePathOf(lr.data.old_logo);
+            if (oldLogoPath && oldLogoPath.indexOf('logos/' + shop.id + '/') === 0) {
+              try { await supabase.storage.from(BUCKET).remove([oldLogoPath]); } catch (_) { /* উপেক্ষা */ }
+            }
+          }
+        }
         $('psShopName').textContent = name;
         const s0 = shops.find((x) => x.id === shop.id);
         if (s0) s0.name = name;
@@ -2110,10 +2161,12 @@ const guideSteps = [
         if (sel) Array.prototype.forEach.call(sel.options, (o) => { if (o.value === shop.id) o.textContent = name; });
         paintInfoHead();
         homeSig = '';
+        if (logoFail) { pf.file = null; pf.remove = false; pfPaintImg(); pfErr('বাকি তথ্য সেভ হয়েছে, কিন্তু লোগো সেভ হয়নি। আবার চেষ্টা করুন।'); return; }
         toast('দোকানের তথ্য আপডেট হয়েছে ✓', 'success');
         closeProfile();
       } catch (e) {
         if (uploaded) { try { await supabase.storage.from(BUCKET).remove([uploaded]); } catch (_) { /* উপেক্ষা */ } }
+        if (uploadedLogo) { try { await supabase.storage.from(BUCKET).remove([uploadedLogo]); } catch (_) { /* উপেক্ষা */ } }
         pfErr('সেভ হয়নি, আবার চেষ্টা করুন');
       } finally {
         pf.busy = false;
@@ -2141,6 +2194,21 @@ const guideSteps = [
       } catch (e) { pfErr('ছবি প্রসেস হয়নি, আবার চেষ্টা করুন'); }
     });
 
+    $('psPfLogoPick').addEventListener('click', () => $('psPfLogoFile').click());
+    $('psPfLogoDel').addEventListener('click', () => { pf.logoFile = null; pf.logoRemove = true; $('psPfLogoFile').value = ''; pfPaintLogo(); });
+    $('psPfLogoFile').addEventListener('change', async () => {
+      const f = $('psPfLogoFile').files && $('psPfLogoFile').files[0];
+      if (!f) return;
+      if (!/^image\//.test(f.type)) { pfErr('শুধু ছবি বাছুন।'); return; }
+      try {
+        const b = await compressImage(f);
+        if (b.size > MAX_BYTES) { pfErr('ছবি অনেক বড়, ছোট ছবি বাছুন।'); return; }
+        pf.logoFile = b; pf.logoRemove = false; pf.logoObjUrl = URL.createObjectURL(b);
+        pfErr('');
+        pfPaintLogo();
+      } catch (e) { pfErr('ছবি প্রসেস হয়নি, আবার চেষ্টা করুন'); }
+    });
+
     // ---------- সেটিংস: দোকানের তথ্য, টাকা নেওয়ার নম্বর, টিম (শুধু মালিক) ----------
     const BD_PHONE = /^01[3-9]\d{8}$/;
     const digits11 = (v) => String(v || '').replace(/\D/g, '').slice(-11);
@@ -2157,7 +2225,8 @@ const guideSteps = [
     function paintInfoHead() {
       if (!shop) return;
       const lg = $('psInfoLogo'); lg.textContent = '';
-      if (shop.image_url) { const im = document.createElement('img'); im.alt = ''; im.src = shop.image_url; im.addEventListener('error', () => { lg.textContent = (shop.name || '?').charAt(0); }, { once: true }); lg.appendChild(im); }
+      const lu = shop.logo_url || shop.image_url;
+      if (lu) { const im = document.createElement('img'); im.alt = ''; im.src = lu; im.addEventListener('error', () => { lg.textContent = (shop.name || '?').charAt(0); }, { once: true }); lg.appendChild(im); }
       else lg.textContent = (shop.name || '?').charAt(0);
       $('psInfoName').textContent = shop.name || '';
       $('psInfoArea').textContent = [shop.union_name, shop.upazila].filter(Boolean).join(', ') || (hasShopLocation(shop) ? '' : 'লোকেশন দেওয়া নেই');
@@ -2592,7 +2661,7 @@ const guideSteps = [
     });
 
     async function pickShop(id) {
-      const { data, error } = await supabase.from('delivery_shops').select('id, name, is_open, is_active, is_test, off_reason, busy_until, opens_at, closes_at, weekly_off, image_url, upazila, union_name, address, lat, lng, owner_id, delivery_kind, market_category_ids, phone, description, payout_method, payout_number').eq('id', id).single();
+      const { data, error } = await supabase.from('delivery_shops').select('id, name, is_open, is_active, is_test, off_reason, busy_until, opens_at, closes_at, weekly_off, image_url, logo_url, upazila, union_name, address, lat, lng, owner_id, delivery_kind, market_category_ids, phone, description, payout_method, payout_number').eq('id', id).single();
       if (error || !data) { toast('দোকান লোড হয়নি', 'error'); return; }
       shop = data;
       isFood = isFoodShop(shop.market_category_ids);
