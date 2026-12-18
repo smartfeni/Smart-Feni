@@ -328,6 +328,12 @@ export async function initBackButtonHandler() {
   App.addListener('backButton', ({ canGoBack }) => {
     if (closeTopOverlay()) return;
 
+    // হোমপেজে (/) ব্যাক কখনো আগের পেজে নেবে না: অ্যাপ minimize
+    if (window.location.pathname === '/') {
+      App.minimizeApp();
+      return;
+    }
+
     if (canGoBack) {
       window.history.back();
     } else {
