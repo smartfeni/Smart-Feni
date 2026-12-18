@@ -57,6 +57,7 @@ export function cleanAnswer(raw: unknown): string | null {
       const host = x.hostname.replace(/^www\./, '');
       const path = x.pathname.replace(/\/$/, '') || '/';
       if (host !== 'smartfeni.com') { dropped = true; return ''; }
+      if (path === '/market/shop' && /^\?id=[0-9a-f-]{36}$/i.test(x.search)) return SITE + path + x.search;
       if (x.search && ok.has(path + x.search)) return SITE + path + x.search;
       if (ok.has(path)) return SITE + (path === '/' ? '' : path);
       dropped = true; return '';
@@ -138,7 +139,7 @@ export async function buildKnowledge(db: any): Promise<string> {
         arr.push(`${String(r.name).trim().replace(/[।.]+$/, '')} ৳${Number(r.price)}${r.price_unit ? '/' + String(r.price_unit).trim() : ''}`);
         byShop.set(r.shop_id, arr);
       });
-      preorderMenu = (ps || []).filter((r: any) => byShop.has(r.id)).map((r: any) => `- ${String(r.name).trim()}: ${byShop.get(r.id)!.join(' · ')}`).join('\n');
+      preorderMenu = (ps || []).filter((r: any) => byShop.has(r.id)).map((r: any) => `- ${String(r.name).trim()}: ${byShop.get(r.id)!.join(' · ')} — অর্ডারের লিংক: ${SITE}/market/shop?id=${r.id}`).join('\n');
     }
   } catch { /* পণ্যের তালিকা ছাড়া */ }
   let rideFares = '';
@@ -206,6 +207,7 @@ ${shops || '(তালিকা পাওয়া যায়নি)'}
 
 ## প্রি-অর্ডার দোকানের পণ্য ও বর্তমান দাম (${SITE}/market)
 - প্রি-অর্ডারে অর্ডার সরাসরি দোকানে যায়; দোকান কল করে কনফার্ম করে এবং ডেলিভারির দিন ও চার্জ জানায়।
+- কেউ এই দোকানের পণ্যের দাম, পাওয়া যাবে কিনা বা অর্ডার সম্পর্কে জানতে চাইলে নিচে দেওয়া সেই দোকানের লিংকটা উত্তরে দাও, যাতে নিজেই অ্যাপ/সাইট থেকে অর্ডার করতে পারেন।
 ${preorderMenu || '(তালিকা পাওয়া যায়নি)'}
 
 ## লোকাল রাইড (সিএনজি/অটো) — ${SITE}/ride
