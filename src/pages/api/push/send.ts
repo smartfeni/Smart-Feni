@@ -253,6 +253,7 @@ export async function POST({ request }) {
       category,
       image_url,
       action_url,
+      related_entity_id: related_entity_id || null, // listing_alert: পুশে "আর জানাবেন না" বাটনের জন্য (sw.js)
     });
 
     await Promise.all(

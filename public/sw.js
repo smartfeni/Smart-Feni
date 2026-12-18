@@ -280,12 +280,22 @@ self.addEventListener("push", (event) => {
     data: {
       action_url: payload.action_url || "/",
       notification_id: payload.notification_id || null,
+      alert_id: category === "listing_alert" ? payload.related_entity_id || null : null,
     },
     tag: category, // একই ক্যাটাগরির নোটিফিকেশন স্ট্যাক হবে
     renotify: true,
     requireInteraction: behavior.requireInteraction,
     vibrate: behavior.vibrate,
   };
+
+  // নতুন পোস্টের খবর (listing_alert): পুশেই "দেখুন" ও "আর জানাবেন না" বাটন (SF ১৮ ডিসে)
+  if (category === "listing_alert" && options.data.alert_id) {
+    options.actions = [
+      { action: "view", title: "দেখুন" },
+      { action: "alert_off", title: "আর জানাবেন না" },
+    ];
+    options.tag = "listing_alert_" + (payload.notification_id || Date.now());
+  }
 
   event.waitUntil(self.registration.showNotification(title, options));
 });
@@ -298,12 +308,17 @@ self.addEventListener("notificationclick", (event) => {
   event.notification.close();
 
   const notificationId = event.notification.data?.notification_id;
-  const actionUrl = event.notification.data?.action_url || "/";
+  let actionUrl = event.notification.data?.action_url || "/";
+  // "আর জানাবেন না": /my-alerts?off=<id> খুললে সেই খবর বন্ধ হয় (লগইন সেশন দিয়ে)
+  const alertId = event.notification.data?.alert_id;
+  if (event.action === "alert_off" && alertId && /^[0-9a-f-]{36}$/i.test(alertId)) {
+    actionUrl = "/my-alerts?off=" + alertId;
+  }
 
   // action_url-এর নিজের query (?id=, ?tab=, ?open=) রেখে notif যোগ — আগে ? এর পরের সব মুছে যেত,
   // তাই /ride/trip?id=... খুললে id হারিয়ে লোকাল রাইডের প্রথম পেজে চলে যেত (২৭ নভে ২০২৬ ফিক্স)
   let targetUrl = actionUrl;
-  if (notificationId) {
+  if (notificationId && event.action !== "alert_off") {
     try {
       const u = new URL(actionUrl, self.location.origin);
       u.searchParams.set("notif", notificationId);
