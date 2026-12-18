@@ -662,44 +662,44 @@ async function hideSplashWhenReady() {
 // বদলাতে হলে নতুন আইডি (_v2) দিন এবং CHANNELS_FLAG এর ভার্সনও বাড়ান।
 // importance: 1 min · 2 low · 3 default · 4 high · 5 max
 const NOTIF_CHANNELS = [
-  { id: 'sf_blood_v1', name: '🩸 জরুরি রক্ত', description: 'রক্তের জরুরি অনুরোধ ও ডোনারের সাড়া', importance: 5, visibility: 1, vibration: true },
-  { id: 'sf_rider_v1', name: '🚴 হিরো রিকোয়েস্ট', description: 'নতুন ডেলিভারি/রাইড রিকোয়েস্ট', importance: 4, visibility: 1, vibration: true },
-  { id: 'sf_delivery_v1', name: '📦 ডেলিভারি আপডেট', description: 'ডেলিভারির প্রতিটা ধাপের খবর', importance: 4, visibility: 1, vibration: true },
-  { id: 'sf_orders_v1', name: '🛍️ অর্ডার', description: 'শপের নতুন অর্ডার ও অর্ডারের অবস্থা', importance: 4, visibility: 1, vibration: true },
-  { id: 'sf_message_v1', name: '💬 মেসেজ', description: 'চ্যাট ও সরাসরি মেসেজ', importance: 4, visibility: 1, vibration: true },
-  { id: 'sf_updates_v1', name: '📋 লিস্টিং ও আবেদন আপডেট', description: 'লিস্টিং অনুমোদন, আবেদনের ফলাফল, নিরাপত্তা সতর্কতা', importance: 3, visibility: 1, vibration: true },
-  { id: 'sf_promo_v1', name: '🎁 অফার', description: 'অফার ও ঘোষণা', importance: 2, visibility: 1, vibration: false },
+  { id: 'sf_blood_v1', name: 'Urgent blood requests', description: 'Blood requests and donor responses', importance: 5, visibility: 1, vibration: true },
+  { id: 'sf_rider_v1', name: 'Hero requests', description: 'New delivery and ride requests', importance: 4, visibility: 1, vibration: true },
+  { id: 'sf_delivery_v1', name: 'Delivery updates', description: 'Every step of your delivery', importance: 4, visibility: 1, vibration: true },
+  { id: 'sf_orders_v1', name: 'Orders', description: 'New shop orders and order status', importance: 4, visibility: 1, vibration: true },
+  { id: 'sf_message_v1', name: 'Messages', description: 'Chats and direct messages', importance: 4, visibility: 1, vibration: true },
+  { id: 'sf_updates_v1', name: 'Listing and account updates', description: 'Listing approvals, new post alerts, application results and security alerts', importance: 3, visibility: 1, vibration: true },
+  { id: 'sf_promo_v1', name: 'Offers', description: 'Offers and announcements', importance: 2, visibility: 1, vibration: false },
 ];
 
 // শুধু অ্যাডমিন/মডারেটরের ফোনে (/admin পেজ খুললে তৈরি হয়)
 const ADMIN_CHANNEL = {
-  id: 'sf_admin_v1', name: '⚙️ অ্যাডমিন সতর্কতা', description: 'অ্যাডমিন/মডারেটরদের জন্য সাইট সতর্কতা',
+  id: 'sf_admin_v1', name: 'Admin alerts', description: 'Site alerts for admins and moderators',
   importance: 3, visibility: 1, vibration: true,
 };
 
-const CHANNELS_FLAG = 'sf_notif_channels_v1';
-const ADMIN_CHANNEL_FLAG = 'sf_notif_admin_channel_v1';
+const CHANNELS_FLAG = 'sf_notif_channels_v2'; // v2 (১৮ ডিসে): ফোনের সেটিংসে চ্যানেলের নাম ইংরেজিতে, আইকন ছাড়া
+const ADMIN_CHANNEL_FLAG = 'sf_notif_admin_channel_v2';
 
 // Pro অ্যাপ (com.smartfeni.pro) চ্যানেল — আইডি send.ts-এর PRO_CHANNEL_BY_CATEGORY/PRO_DEFAULT_CHANNEL-এর সাথে মিলতে হবে।
 // (অর্ডার চ্যানেলে পরে রিংটোন বসবে: নতুন আইডি _v2 দিয়ে, কারণ চ্যানেলের শব্দ পরে বদলানো যায় না)
 const PRO_CHANNELS = [
-  { id: 'sf_pro_message_v1', name: '💬 মেসেজ', description: 'কাস্টমার ও রাইডারের মেসেজ', importance: 4, visibility: 1, vibration: true },
-  { id: 'sf_pro_updates_v1', name: '📋 আপডেট', description: 'আবেদন, অ্যাকাউন্ট ও অন্যান্য আপডেট', importance: 3, visibility: 1, vibration: true },
+  { id: 'sf_pro_message_v1', name: 'Messages', description: 'Messages from customers and riders', importance: 4, visibility: 1, vibration: true },
+  { id: 'sf_pro_updates_v1', name: 'Updates', description: 'Applications, account and other updates', importance: 3, visibility: 1, vibration: true },
 ];
-const PRO_CHANNELS_FLAG = 'sf_pro_channels_v1';
+const PRO_CHANNELS_FLAG = 'sf_pro_channels_v2';
 
 // জরুরি অর্ডার-এলার্ট চ্যানেল: রিংটোন android/app/src/main/res/raw/order_alert.mp3 (Pro APK বিল্ডে workflow বসায়)।
 // ⚠️ রিংটোন বদলাতে: pro-assets/order_alert.mp3 বদলে নতুন আইডি (_v3), send.ts-এর PRO_ALERT_CHANNEL ও
 // এখানে PRO_SOUND_FLAG-এর ভার্সন বাড়ান, নতুন APK বিল্ড করুন (চ্যানেলের শব্দ একবার তৈরির পর বদলানো যায় না)।
-const PRO_SOUND_CHANNEL = { id: 'sf_pro_orders_v2', name: '🔔 নতুন অর্ডার ও রিকোয়েস্ট', description: 'শপের নতুন অর্ডার ও হিরো রিকোয়েস্ট (জরুরি রিংটোন)', importance: 5, visibility: 1, vibration: true, sound: 'order_alert.mp3' };
-const PRO_SOUND_FLAG = 'sf_pro_sound_channel_v2';
+const PRO_SOUND_CHANNEL = { id: 'sf_pro_orders_v2', name: 'New orders and requests', description: 'New shop orders and hero requests (with ringtone)', importance: 5, visibility: 1, vibration: true, sound: 'order_alert.mp3' };
+const PRO_SOUND_FLAG = 'sf_pro_sound_channel_v3';
 
 // Smart Feni Admin-এর জরুরি চ্যানেল: শব্দ android/app/src/main/res/raw/admin_alert.mp3 (Admin APK বিল্ডে workflow বসায়)।
 // কোন নোটিফিকেশন এখানে যায়: send.ts-এর ADMIN_ALERT_TEXT_RE (= src/lib/adminAlert.js)।
 // ⚠️ শব্দ বদলাতে: admin-assets/admin_alert.mp3 + public/admin-alert.mp3 বদলে নতুন আইডি (_v2), send.ts-এর
 // ADMIN_ALERT_CHANNEL ও এখানে ADMIN_SOUND_FLAG বাড়ান, নতুন APK বিল্ড করুন।
-const ADMIN_SOUND_CHANNEL = { id: 'sf_admin_alert_v1', name: '🔔 জরুরি অ্যাডমিন সতর্কতা', description: 'নতুন অর্ডার, ডিসপিউট, Messenger, অগ্রিম যাচাই ইত্যাদি যেখানে সাথে সাথে কাজ দরকার', importance: 5, visibility: 1, vibration: true, sound: 'admin_alert.mp3' };
-const ADMIN_SOUND_FLAG = 'sf_admin_sound_channel_v1';
+const ADMIN_SOUND_CHANNEL = { id: 'sf_admin_alert_v1', name: 'Urgent admin alerts', description: 'New orders, disputes, Messenger and other items that need action right away', importance: 5, visibility: 1, vibration: true, sound: 'admin_alert.mp3' };
+const ADMIN_SOUND_FLAG = 'sf_admin_sound_channel_v2';
 
 import { isProApp, isAdminApp, proPath, scopedAppPath, APP_SCOPED_URL_RE, ADMIN_FLAG_KEY } from './proApp.js';
 
@@ -934,7 +934,7 @@ function ensureOfflineBannerEl() {
   el = document.createElement('div');
   el.id = OFFLINE_BANNER_ID;
   el.setAttribute('role', 'status');
-  el.textContent = '📡 ইন্টারনেট নেই — সংযোগ ফিরলে আবার চেষ্টা করুন';
+  el.textContent = 'ইন্টারনেট নেই — সংযোগ ফিরলে আবার চেষ্টা করুন';
   Object.assign(el.style, {
     position: 'fixed',
     top: '0',

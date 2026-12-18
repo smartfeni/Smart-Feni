@@ -94,15 +94,15 @@ export async function POST({ request }) {
     const winnerProfileId = reqRow?.delivery_riders?.profile_id;
     const winnerChatId = reqRow?.delivery_riders?.profiles?.telegram_chat_id;
     const whenText = reqRow && reqRow.is_asap === false && reqRow.scheduled_at
-      ? '🕐 ' + new Date(reqRow.scheduled_at).toLocaleString('bn-BD', {
+      ? new Date(reqRow.scheduled_at).toLocaleString('bn-BD', {
           timeZone: 'Asia/Dhaka', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit',
         })
-      : '⚡ এখনই';
+      : 'এখনই';
 
     if (winnerChatId) {
       await sendTelegramMessage(
         winnerChatId,
-        `🎉 কাস্টমার আপনার প্রস্তাব নিশ্চিত করেছে! মূল্য: ৳${reqRow.final_price}\n${whenText}\n\nঅ্যাপে গিয়ে বিস্তারিত দেখুন।`
+        `কাস্টমার আপনার প্রস্তাব নিশ্চিত করেছে! মূল্য: ৳${reqRow.final_price}\n${whenText}\n\nঅ্যাপে গিয়ে বিস্তারিত দেখুন।`
       );
     }
 
@@ -143,7 +143,7 @@ export async function POST({ request }) {
       if (winnerProfileId) {
         await sendNotification(adminClient, {
           userId: winnerProfileId,
-          message: `🎉 কাস্টমার আপনার প্রস্তাব নিশ্চিত করেছে! মূল্য: ৳${reqRow.final_price} · ${whenText}`,
+          message: `কাস্টমার আপনার প্রস্তাব নিশ্চিত করেছে! মূল্য: ৳${reqRow.final_price} · ${whenText}`,
           category: 'rider_offer',
           actionUrl,
           relatedEntityType: 'delivery_request',

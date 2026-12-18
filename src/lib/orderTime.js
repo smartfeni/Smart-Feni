@@ -15,7 +15,7 @@ export function isScheduledOrder(req) {
 }
 
 export function formatOrderWhen(req) {
-  if (!isScheduledOrder(req)) return '⚡ এখনই';
+  if (!isScheduledOrder(req)) return 'এখনই';
   const d = new Date(req.scheduled_at);
   const k = dayKey(d);
   const today = dayKey(new Date());
@@ -28,7 +28,7 @@ export function formatOrderWhen(req) {
     : (k === tomorrow
       ? 'কাল'
       : new Intl.DateTimeFormat('bn-BD', { timeZone: TZ, day: 'numeric', month: 'short' }).format(d));
-  return '🕐 ' + day + ', ' + time;
+  return day + ', ' + time;
 }
 
 export function orderTimeChip(req) {

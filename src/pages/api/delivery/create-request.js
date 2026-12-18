@@ -775,13 +775,13 @@ export async function POST({ request }) {
 
     const categoryLabel = finalCategory === 'ride' ? 'রাইড' : 'ডেলিভারি';
     const whenText = scheduledDate
-      ? '🕐 ' + scheduledDate.toLocaleString('bn-BD', {
+      ? scheduledDate.toLocaleString('bn-BD', {
           timeZone: 'Asia/Dhaka', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit',
         })
-      : '⚡ এখনই';
+      : 'এখনই';
     await sendTelegramBroadcast(
       chatIds,
-      `🔔 নতুন ${categoryLabel} রিকোয়েস্ট!\n📍 ${upazila}\n💰 প্রস্তাবিত মূল্য: ৳${price}\n${whenText}\n\nঅ্যাপে গিয়ে অফার দিন।`
+      `নতুন ${categoryLabel} রিকোয়েস্ট!\n${upazila}\nপ্রস্তাবিত মূল্য: ৳${price}\n${whenText}\n\nঅ্যাপে গিয়ে অফার দিন।`
     );
 
     // একই ম্যাচিং হিরোদের in-app + push নোটিফিকেশন (Telegram লিংক করা

@@ -100,7 +100,7 @@ function showBanner(row) {
     });
     document.body.appendChild(el);
   }
-  el.textContent = '🔔 ' + String((row && row.message) || 'নতুন নোটিফিকেশন');
+  el.textContent = String((row && row.message) || 'নতুন নোটিফিকেশন');
   el.onclick = () => { hideBanner(); goTo(row); };
   // একটু পরে স্লাইড ইন (প্রথমবার তৈরির পর transition কাজ করার জন্য)
   requestAnimationFrame(() => { el.style.transform = 'translateY(0)'; });

@@ -236,7 +236,7 @@ export function mountClinicSerials(root, ctx) {
       pn.appendChild(nt(h('span', '', r.patient_name || '')));
       p.appendChild(pn);
       if (r.problem) p.appendChild(nt(h('div', 'kps-prob', r.problem)));
-      if (isUrgentText(r.problem)) p.appendChild(h('div', 'kps-urg', '⚠️ রোগী জরুরি লক্ষণের কথা লিখেছেন। আগে কল করে অবস্থা জানুন; জরুরি মনে হলে ৯৯৯-এ কল করতে বা এখনই হাসপাতালে যেতে বলুন।'));
+      if (isUrgentText(r.problem)) p.appendChild(h('div', 'kps-urg', 'রোগী জরুরি লক্ষণের কথা লিখেছেন। আগে কল করে অবস্থা জানুন; জরুরি মনে হলে ৯৯৯-এ কল করতে বা এখনই হাসপাতালে যেতে বলুন।'));
       if (r.patient_phone && r.status === 'pending') {
         // প্রসেসিং শুরু না করা পর্যন্ত রোগীর নম্বর দেখানো হয় না
         p.appendChild(h('div', 'kps-hint', 'রোগীর নম্বর দেখতে আগে "প্রসেসিং শুরু করুন" চাপুন'));

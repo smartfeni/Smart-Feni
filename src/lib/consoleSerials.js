@@ -183,7 +183,7 @@ export function mountConsoleSerials(root, opts = {}) {
       const all = el('option', '', allLabel); all.value = ''; sel.appendChild(all);
       ids.forEach((id) => {
         const x = m[id];
-        const o = el('option', '', (x.late ? '⚠ ' : '') + x.name + (x.open ? ' (' + bn(x.open) + ' চলমান)' : ''));
+        const o = el('option', '', (x.late ? 'দেরি · ' : '') + x.name + (x.open ? ' (' + bn(x.open) + ' চলমান)' : ''));
         o.value = id;
         sel.appendChild(o);
       });
@@ -279,7 +279,7 @@ export function mountConsoleSerials(root, opts = {}) {
       }
       pt.appendChild(line);
       if (r.problem) pt.appendChild(el('div', 'csr-problem', r.problem));
-      if (isUrgentText(r.problem)) pt.appendChild(el('div', 'csr-urgent', '⚠️ রোগী জরুরি লক্ষণের কথা লিখেছেন। আগে কল করে অবস্থা জানুন; দরকার হলে ৯৯৯ বা হাসপাতালে যেতে বলুন।'));
+      if (isUrgentText(r.problem)) pt.appendChild(el('div', 'csr-urgent', 'রোগী জরুরি লক্ষণের কথা লিখেছেন। আগে কল করে অবস্থা জানুন; দরকার হলে ৯৯৯ বা হাসপাতালে যেতে বলুন।'));
     } else {
       pt.appendChild(el('div', 'csr-problem', '৩০ দিন পার হওয়ায় রোগীর তথ্য মুছে গেছে'));
     }

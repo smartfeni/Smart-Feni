@@ -90,11 +90,11 @@ export const T = {
 
 // ইংরেজি (কাস্টমার শুধু ইংরেজিতে লিখলে; Meta-র রিভিউয়াররাও ইংরেজিতে লেখেন)
 export const T_EN: typeof T = {
-  greet: 'Hello, welcome to Smart Feni! 🌿\n\nWe deliver anything from any shop in Feni — food, medicine, groceries and more.\n\n🛵 To order, write in one message:\n1. What you need (and from which shop)\n2. Where to deliver\n3. Your phone number\n\n📸 A photo of your list or prescription, or a 🎤 voice message, also works.',
-  notUnderstood: 'Sorry, I did not understand. 🙏 Please write what to buy, where to deliver and your phone number.',
+  greet: 'Hello, welcome to Smart Feni!\n\nWe deliver anything from any shop in Feni — food, medicine, groceries and more.\n\nTo order, write in one message:\n1. What you need (and from which shop)\n2. Where to deliver\n3. Your phone number\n\nA photo of your list or prescription, or a voice message, also works.',
+  notUnderstood: 'Sorry, I did not understand. Please write what to buy, where to deliver and your phone number.',
   ask: (missing: string[]) => 'Thank you! To take your order we still need: ' + missing.join(', ') + '. Please send it.',
   summary: (f: OrderFields, night: boolean, fee?: number | null, free?: boolean) =>
-    '📝 Your order:\n'
+    'Your order:\n'
     + (f.pickup_name ? '• From: ' + f.pickup_name + '\n' : '')
     + '• Item: ' + f.details + '\n'
     + '• Address: ' + f.drop_address + '\n'
@@ -103,61 +103,61 @@ export const T_EN: typeof T = {
     + (free ? '• Delivery charge: FREE (5+ litres of date juice)\n' : fee ? '• Delivery charge: ৳' + fee + '\n' : '')
     + '\nProduct price is as per the shop bill.' + (free || fee ? '' : ' Our team will tell you the delivery charge.')
     + '\nAn advance payment is needed to confirm the order (just the delivery charge, part or full amount).'
-    + (night ? '\n🌙 It is night now, the rider may set out in the morning.' : '')
+    + (night ? '\nIt is night now, the rider may set out in the morning.' : '')
     + '\n\nIf everything is correct, tap "Confirm".',
-  confirmed: (no: string) => '✅ Order #' + no + ' received. Our team will set the delivery charge and assign a rider, then we will send the bKash number for the advance. Thank you!',
-  published: (no: string) => '✅ Order #' + no + ' received and sent to our riders. Once a rider accepts, we will send the bKash number for the advance. Thank you!',
-  queued: (no: string) => '✅ Order #' + no + ' received. It will be sent to our riders in a few minutes. Once a rider accepts, we will send the bKash number for the advance. Thank you!',
+  confirmed: (no: string) => 'Order #' + no + ' received. Our team will set the delivery charge and assign a rider, then we will send the bKash number for the advance. Thank you!',
+  published: (no: string) => 'Order #' + no + ' received and sent to our riders. Once a rider accepts, we will send the bKash number for the advance. Thank you!',
+  queued: (no: string) => 'Order #' + no + ' received. It will be sent to our riders in a few minutes. Once a rider accepts, we will send the bKash number for the advance. Thank you!',
   askUpazila: 'To calculate the delivery charge: which upazila is your address in?',
   askUnion: (up: string) => 'Which union/municipality of ' + up + '?',
   unknown: "Don't know",
-  locationOk: '📍 Location received, thank you!',
+  locationOk: 'Location received, thank you!',
   askArea: "We couldn't find this address. To get the correct delivery charge, please share your location (Messenger + button → Location), or write your village, union and upazila.",
-  advanceGot: '✅ Thank you! We sent the advance details to the rider. The rider will check bKash and set out.',
+  advanceGot: 'Thank you! We sent the advance details to the rider. The rider will check bKash and set out.',
   advanceHow: (bkash: string) => 'Please Send Money the advance to this bKash number: ' + bkash + '\nThen write the TrxID (e.g. BJK7A1B2C3) or the last 4 digits of the number you sent from.',
   editAsk: 'Sure, please write what you want to change.',
-  codExplain: 'We do not offer cash on delivery. 🙏 Our rider buys the items from the shop with their own money, so a cancelled order is a loss for them. An advance is needed to confirm the order; the delivery charge alone is enough. You can pay the rest when you receive the items.',
-  codOk: 'Thank you! 😊',
-  mediaAsk: 'Sorry, I could not clearly understand that photo/voice. 🙏 Please type it.',
+  codExplain: 'We do not offer cash on delivery. Our rider buys the items from the shop with their own money, so a cancelled order is a loss for them. An advance is needed to confirm the order; the delivery charge alone is enough. You can pay the rest when you receive the items.',
+  codOk: 'Thank you!',
+  mediaAsk: 'Sorry, I could not clearly understand that photo/voice. Please type it.',
   cancelled: 'Okay, the order has been cancelled. Let us know whenever you need anything.',
   noActive: 'You have no active order right now. To order, write what to buy, where to deliver and your phone number.',
-  handoff: 'Thank you, your message has been forwarded to our team. A representative will reply shortly. 🙏',
-  afterOrder: (no: string) => 'Your order #' + no + ' is in progress. Your message has been forwarded to our team, they will reply shortly. 🙏',
+  handoff: 'Thank you, your message has been forwarded to our team. A representative will reply shortly.',
+  afterOrder: (no: string) => 'Your order #' + no + ' is in progress. Your message has been forwarded to our team, they will reply shortly.',
   activeAsk: (nos: string) => 'Your order #' + nos + ' is in progress. Do you want to place another order, or talk about the current order?',
   advanceMissing: (no: string, bkash: string) => 'We have not received the advance for order #' + no + ' yet. Please Send Money to this bKash number: ' + bkash + '\nThen write the TrxID or the last 4 digits of the number you sent from.',
   whichOrder: 'Which order did you send the advance for?',
   newOrderAsk: 'Sure! For the new order, write what to buy, where to deliver and your phone number.',
   menuHint: 'If you cannot see the buttons, reply with the number:',
-  smalltalk: 'Thank you! 🙏 If you need anything delivered, write what to buy, where to deliver and your phone number.',
-  partnerReply: 'Thank you for reaching out! 🙏 A representative will contact you shortly.',
+  smalltalk: 'Thank you! If you need anything delivered, write what to buy, where to deliver and your phone number.',
+  partnerReply: 'Thank you for reaching out! A representative will contact you shortly.',
   menuAfter: (name: string) => 'Above is the menu of ' + name + '. Write what you want from it, your address and phone number.',
 };
 
 export const QR = {
   confirm: [
-    { content_type: 'text', title: '✅ কনফার্ম', payload: 'SF_CONFIRM' },
-    { content_type: 'text', title: '✏️ বদলাতে চাই', payload: 'SF_EDIT' },
+    { content_type: 'text', title: 'কনফার্ম', payload: 'SF_CONFIRM' },
+    { content_type: 'text', title: 'বদলাতে চাই', payload: 'SF_EDIT' },
   ],
   cod: [
     { content_type: 'text', title: 'ঠিক আছে, অগ্রিম দেব', payload: 'SF_COD_OK' },
     { content_type: 'text', title: 'ক্যাশ অন ডেলিভারি চাই', payload: 'SF_COD_NEED' },
   ],
   active: [
-    { content_type: 'text', title: '🆕 নতুন অর্ডার', payload: 'SF_NEW_ORDER' },
+    { content_type: 'text', title: 'নতুন অর্ডার', payload: 'SF_NEW_ORDER' },
     { content_type: 'text', title: 'অর্ডার নিয়ে কথা', payload: 'SF_TALK' },
   ],
 };
 export const QR_EN: typeof QR = {
   confirm: [
-    { content_type: 'text', title: '✅ Confirm', payload: 'SF_CONFIRM' },
-    { content_type: 'text', title: '✏️ Change', payload: 'SF_EDIT' },
+    { content_type: 'text', title: 'Confirm', payload: 'SF_CONFIRM' },
+    { content_type: 'text', title: 'Change', payload: 'SF_EDIT' },
   ],
   cod: [
     { content_type: 'text', title: 'OK, I will pay advance', payload: 'SF_COD_OK' },
     { content_type: 'text', title: 'I still need COD', payload: 'SF_COD_NEED' },
   ],
   active: [
-    { content_type: 'text', title: '🆕 New order', payload: 'SF_NEW_ORDER' },
+    { content_type: 'text', title: 'New order', payload: 'SF_NEW_ORDER' },
     { content_type: 'text', title: 'About my order', payload: 'SF_TALK' },
   ],
 };
@@ -223,7 +223,16 @@ export async function graphAction(pageToken: string, psid: string, action: 'mark
   } catch { /* উপেক্ষা */ }
 }
 
+// গ্রাহকের কাছে যাওয়া লেখায় ইমোজি আইকন নয় (SF ১৮ ডিসে) — টেমপ্লেট, AI-র উত্তর, outbox সব এখান দিয়ে যায়
+const EMOJI_RE = /(?:[\u{1F000}-\u{1FAFF}\u{2600}-\u{2604}\u{2607}-\u{2610}\u{2612}-\u{26FF}\u{2700}-\u{2712}\u{2716}-\u{27BF}\u{2B50}\u{2B06}\u{2B55}\u{231A}\u{231B}\u{23E9}-\u{23FA}][\u{FE0F}\u{200D}]*)+ ?/gu;
+export function stripEmoji(t: string): string {
+  const out = String(t || '').replace(EMOJI_RE, '').replace(/[ ]{2,}/g, ' ').replace(/ +\n/g, '\n').trim();
+  return out || String(t || '');
+}
+
 export async function graphSend(pageToken: string, psid: string, text: string, quickReplies?: any[], metadata = 'sfbot') {
+  text = stripEmoji(text);
+  if (quickReplies) quickReplies = quickReplies.map((q) => (q && typeof q.title === 'string' ? { ...q, title: stripEmoji(q.title) } : q));
   try {
     const res = await fetch(GRAPH_URL + '/me/messages?access_token=' + encodeURIComponent(pageToken), {
       method: 'POST',
@@ -355,7 +364,7 @@ async function handoff(ctx: Ctx, conv: any, reason: string, text?: string | null
   await addLabel(ctx, conv, 'admin');
   const who = conv.customer_name || 'একজন কাস্টমার';
   await ctx.db.rpc('notify_admins_and_moderators', {
-    p_message: '💬 Messenger: ' + who + '-এর সাথে কথা বলা দরকার (' + reason + ')',
+    p_message: 'Messenger: ' + who + '-এর সাথে কথা বলা দরকার (' + reason + ')',
     p_link_label: 'কথোপকথন খুলুন',
     p_action_url: '/console/messenger?open=' + conv.id,
     p_priority: 'high',
@@ -404,8 +413,8 @@ async function createOrder(ctx: Ctx, conv: any) {
   const area = !coords && g && conv.state?.fee_basis === 'address'
     ? 'ঠিকানা থেকে আন্দাজি লোকেশন' + (g.label ? ' (' + String(g.label).slice(0, 60) + ')' : '') + ': ' + mapLink(g) + ' — যাচাই করুন'
     : conv.state?.union ? 'এলাকা: ' + conv.state.union : (!coords && !Number(conv.state?.fee) && !conv.state?.fee_free ? 'এলাকা নিশ্চিত না, চার্জ বসান' : null);
-  const freeNote = conv.state?.fee_free ? '🎁 খেঁজুরের রস ৫+ লিটার: কাস্টমারের ডেলিভারি ফ্রি' + (Number(conv.state?.fee_quote) > 0 ? ' (দূরত্ব অনুযায়ী চার্জ হতো ৳' + Number(conv.state.fee_quote) + ')' : '') + ', রাইডারের পেমেন্ট বসিয়ে পাবলিশ করুন' : null;
-  const note = ['🤖 Messenger বট', freeNote, area, f.note].filter(Boolean).join(' · ').slice(0, 1000);
+  const freeNote = conv.state?.fee_free ? 'খেঁজুরের রস ৫+ লিটার: কাস্টমারের ডেলিভারি ফ্রি' + (Number(conv.state?.fee_quote) > 0 ? ' (দূরত্ব অনুযায়ী চার্জ হতো ৳' + Number(conv.state.fee_quote) + ')' : '') + ', রাইডারের পেমেন্ট বসিয়ে পাবলিশ করুন' : null;
+  const note = ['Messenger বট', freeNote, area, f.note].filter(Boolean).join(' · ').slice(0, 1000);
   const { data: order, error } = await ctx.db.from('manual_orders').insert({
     source: 'messenger',
     customer_name: (f.customer_name || conv.customer_name || 'Messenger কাস্টমার').slice(0, 120),
@@ -449,10 +458,10 @@ async function createOrder(ctx: Ctx, conv: any) {
   const why = conv.state?.fee_free ? 'খেঁজুরের রস ৫+ লিটার, ডেলিভারি ফ্রি' : !fee ? 'চার্জ ঠিক হয়নি' : outside ? 'দোকান শহরের বাইরে' : 'নিজে প্রকাশ হয়নি';
   await ctx.db.rpc('notify_admins_and_moderators', {
     p_message: published
-      ? '📩 Messenger অর্ডার #' + order.order_no + ' রাইডারদের কাছে নিজে প্রকাশ হয়েছে (চার্জ ৳' + fee + ')'
+      ? 'Messenger অর্ডার #' + order.order_no + ' রাইডারদের কাছে নিজে প্রকাশ হয়েছে (চার্জ ৳' + fee + ')'
       : queuedMin
-        ? '📩 Messenger অর্ডার #' + order.order_no + ' (' + (f.pickup_name || f.details).slice(0, 60) + '), চার্জ ৳' + fee + '। ' + queuedMin + ' মিনিট পর নিজে রাইডারদের কাছে যাবে, আগে দেখতে চাইলে খুলুন'
-        : '📩 Messenger থেকে নতুন অর্ডার #' + order.order_no + ' (' + (f.pickup_name || f.details).slice(0, 60) + '), ' + why + (conv.state?.fee_free ? ', রাইডারের পেমেন্ট বসিয়ে প্রকাশ করুন' : ', চার্জ বসিয়ে প্রকাশ করুন'),
+        ? 'Messenger অর্ডার #' + order.order_no + ' (' + (f.pickup_name || f.details).slice(0, 60) + '), চার্জ ৳' + fee + '। ' + queuedMin + ' মিনিট পর নিজে রাইডারদের কাছে যাবে, আগে দেখতে চাইলে খুলুন'
+        : 'Messenger থেকে নতুন অর্ডার #' + order.order_no + ' (' + (f.pickup_name || f.details).slice(0, 60) + '), ' + why + (conv.state?.fee_free ? ', রাইডারের পেমেন্ট বসিয়ে প্রকাশ করুন' : ', চার্জ বসিয়ে প্রকাশ করুন'),
     p_link_label: queuedMin ? 'অর্ডার দেখুন' : 'কথোপকথন খুলুন',
     p_action_url: queuedMin ? '/console/manual-orders?o=' + order.id : '/console/messenger?open=' + conv.id,
     p_priority: published || queuedMin ? 'normal' : 'high',
@@ -482,7 +491,7 @@ async function forwardOrder(ctx: Ctx, conv: any) {
   const who = conv.customer_name || 'একজন কাস্টমার';
   const fee = conv.state?.fee_free ? ' · চার্জ ফ্রি (খেজুর ৫+ লি.)' : Number(conv.state?.fee) > 0 ? ' · চার্জ ৳' + Number(conv.state.fee) : '';
   await ctx.db.rpc('notify_admins_and_moderators', {
-    p_message: ('🛒 Messenger অর্ডার কনফার্ম: ' + who + ' — ' + [f.pickup_name, f.details].filter(Boolean).join(', ') + ' · ' + f.drop_address + ' · ' + f.customer_phone + fee).slice(0, 480),
+    p_message: ('Messenger অর্ডার কনফার্ম: ' + who + ' — ' + [f.pickup_name, f.details].filter(Boolean).join(', ') + ' · ' + f.drop_address + ' · ' + f.customer_phone + fee).slice(0, 480),
     p_link_label: 'কথোপকথন খুলুন',
     p_action_url: '/console/messenger?open=' + conv.id,
     p_priority: 'high',

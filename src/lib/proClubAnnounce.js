@@ -260,7 +260,7 @@ export function mountClubAnnounce(root, ctx) {
     aud.hidden = !on;
     prev.hidden = !on || !tIn.value.trim();
     prev.classList.toggle('urgent', !!urgentIn.checked);
-    prevTx.textContent = '📢 ' + (club.name || '') + ': ' + notifyMsg();
+    prevTx.textContent = (club.name || '') + ': ' + notifyMsg();
     if (!audience) aud.textContent = 'সদস্য সংখ্যা লোড হচ্ছে…';
     else if (audience.reach === 0) aud.textContent = 'নোটিফিকেশন কারো কাছে যাবে না: কোনো সদস্যের অ্যাপ অ্যাকাউন্ট লিংক করা নেই। অ্যাপে জয়েন করা সদস্যরাই নোটিফিকেশন পান। ঘোষণা শুধু ক্লাব পেজে দেখাবে।';
     else if (remaining() === 0) aud.textContent = 'গত ২৪ ঘণ্টায় ৫টা নোটিফিকেশন পাঠানো হয়ে গেছে। ঘোষণা শুধু ক্লাব পেজে দেখাবে।';

@@ -19,7 +19,7 @@
 import { geminiUrl } from './geminiConfig.js';
 import { reportServerError } from './serverErrorReporter.js';
 import { buildKnowledge, cleanAnswer } from './messengerBrain';
-import { GRAPH_URL, ROUTE } from './messengerBot';
+import { GRAPH_URL, ROUTE, stripEmoji } from './messengerBot';
 
 type Ctx = { db: any; pageToken: string; apiKey: string | undefined };
 const KINDS = ['question', 'order', 'praise', 'complaint', 'spam', 'other'] as const;
@@ -178,7 +178,7 @@ export async function handleFeedChange(ctx: Ctx, entryId: string, change: any): 
   let pubOk = false; let privOk = false;
   // আগে ইনবক্স: পাবলিক উত্তরে "ইনবক্সে জানানো হয়েছে" বলার আগে নিশ্চিত হই যে ইনবক্সে সত্যিই গেছে
   const wantsInbox = d.kind === 'question' || d.kind === 'order';
-  let privText = d.private_reply;
+  let privText = d.private_reply ? stripEmoji(d.private_reply) : d.private_reply;
   if (wantsInbox && !privText) {
     privText = 'আসসালামু আলাইকুম' + (name ? ' ' + name.replace(/\s+/g, ' ').slice(0, 40) : '') + '। পেজে কমেন্ট করার জন্য ধন্যবাদ। '
       + (d.kind === 'order' ? 'কী কী প্রয়োজন, কোথায় পৌঁছে দিতে হবে আর আপনার মোবাইল নম্বর এখানে লিখে দিন, আমরা অর্ডারটি সাজিয়ে দেব।' : 'আপনার প্রশ্নটি এখানে আরেকটু বিস্তারিত লিখুন, আমরা এখনই জানিয়ে দিচ্ছি।');
@@ -187,9 +187,9 @@ export async function handleFeedChange(ctx: Ctx, entryId: string, change: any): 
     const r = await graphPost('/me/messages', ctx.pageToken, { recipient: { comment_id: commentId }, message: { text: privText, metadata: 'sfbot' } });
     privOk = r.ok; if (!r.ok) errs.push('ইনবক্স: ' + r.error);
   }
-  let pubText = d.public_reply;
+  let pubText = d.public_reply ? stripEmoji(d.public_reply) : d.public_reply;
   if (pubText && wantsInbox && !privOk && /ইনবক্স|inbox|মেসেজ/i.test(pubText)) {
-    pubText = (name ? name.replace(/\s+/g, ' ').slice(0, 40) + ', ' : '') + 'বিস্তারিত জানতে অনুগ্রহ করে আমাদের পেজে একটি মেসেজ দিন, আমরা দ্রুত জানিয়ে দেব 🙏';
+    pubText = (name ? name.replace(/\s+/g, ' ').slice(0, 40) + ', ' : '') + 'বিস্তারিত জানতে অনুগ্রহ করে আমাদের পেজে একটি মেসেজ দিন, আমরা দ্রুত জানিয়ে দেব';
   }
   if (pubText) {
     const r = await graphPost('/' + encodeURIComponent(commentId) + '/comments', ctx.pageToken, { message: pubText });
@@ -210,7 +210,7 @@ export async function handleFeedChange(ctx: Ctx, entryId: string, change: any): 
 
 async function notifyHuman(ctx: Ctx, name: string | null, message: string, why: string) {
   await ctx.db.rpc('notify_admins_and_moderators', {
-    p_message: '💬 পেজের কমেন্ট দেখুন (' + why + '): ' + (name || 'একজন') + ' — "' + message.slice(0, 80) + '"',
+    p_message: 'পেজের কমেন্ট দেখুন (' + why + '): ' + (name || 'একজন') + ' — "' + message.slice(0, 80) + '"',
     p_link_label: 'কমেন্ট খুলুন',
     p_action_url: '/console/messenger?tab=comments',
     p_priority: 'normal',

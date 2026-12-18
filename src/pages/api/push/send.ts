@@ -48,6 +48,7 @@ const CHANNEL_BY_CATEGORY = {
   account_status: 'sf_updates_v1',
   club_request: 'sf_updates_v1',
   security: 'sf_updates_v1',
+  listing_alert: 'sf_updates_v1',
   promo: 'sf_promo_v1',
   system: 'sf_admin_v1',
 };

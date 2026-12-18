@@ -105,7 +105,7 @@ function showBanner(row) {
     });
     document.body.appendChild(el);
   }
-  el.textContent = '🔔 ' + String((row && row.message) || 'নতুন নোটিফিকেশন');
+  el.textContent = String((row && row.message) || 'নতুন নোটিফিকেশন');
   el.onclick = () => {
     hideBanner();
     const t = consoleTarget(row && row.action_url);

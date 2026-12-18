@@ -170,7 +170,7 @@ export async function POST({ request }) {
     await supabaseAdmin.rpc('create_notification', {
       p_recipient_user_id: callerUser.id,
       p_category: 'security',
-      p_message: '🔒 আপনার ফোন নম্বর বদলানো হয়েছে',
+      p_message: 'আপনার ফোন নম্বর বদলানো হয়েছে',
       p_image_url: null,
       p_action_url: '/profile/edit',
       p_related_entity_type: null,
