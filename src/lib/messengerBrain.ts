@@ -124,6 +124,23 @@ export async function buildKnowledge(db: any): Promise<string> {
       return `- ${String(r.name).trim()}${r.upazila ? ' (' + r.upazila + ')' : ''}${time ? ' · খোলা ' + time : ''}${r.is_open === false ? ' · এখন বন্ধ' : ''}${kind}`;
     }).join('\n');
   } catch { /* দোকানের তালিকা ছাড়া */ }
+  // প্রি-অর্ডার দোকানের পণ্য ও দাম (ইনস্ট্যান্ট দোকানের শত শত আইটেম নয়, জ্ঞান ছোট রাখতে)
+  let preorderMenu = '';
+  try {
+    const { data: ps } = await db.from('delivery_shops').select('id, name').eq('is_active', true).eq('is_test', false).eq('delivery_kind', 'preorder').order('sort_order', { ascending: true }).limit(30);
+    const ids = (ps || []).map((r: any) => r.id);
+    if (ids.length) {
+      const { data: its } = await db.from('delivery_shop_items').select('shop_id, name, price, price_unit').in('shop_id', ids).eq('is_available', true).order('sort_order', { ascending: true }).limit(150);
+      const byShop = new Map<string, string[]>();
+      (its || []).forEach((r: any) => {
+        if (!r?.name || !(Number(r.price) > 0)) return;
+        const arr = byShop.get(r.shop_id) || [];
+        arr.push(`${String(r.name).trim().replace(/[।.]+$/, '')} ৳${Number(r.price)}${r.price_unit ? '/' + String(r.price_unit).trim() : ''}`);
+        byShop.set(r.shop_id, arr);
+      });
+      preorderMenu = (ps || []).filter((r: any) => byShop.has(r.id)).map((r: any) => `- ${String(r.name).trim()}: ${byShop.get(r.id)!.join(' · ')}`).join('\n');
+    }
+  } catch { /* পণ্যের তালিকা ছাড়া */ }
   let rideFares = '';
   try {
     const [f, v] = await Promise.all([
@@ -186,6 +203,10 @@ ${menuList || '(এখনো নেই)'}
 ## কুইক ডেলিভারির দোকান (অ্যাপ/সাইটে সরাসরি অর্ডার: ${SITE}/market)
 ${shops || '(তালিকা পাওয়া যায়নি)'}
 - এখানে নেই এমন দোকান থেকেও Messenger-এ অর্ডার নেওয়া হয় (রাইডার কিনে আনেন)।
+
+## প্রি-অর্ডার দোকানের পণ্য ও বর্তমান দাম (${SITE}/market)
+- প্রি-অর্ডারে অর্ডার সরাসরি দোকানে যায়; দোকান কল করে কনফার্ম করে এবং ডেলিভারির দিন ও চার্জ জানায়।
+${preorderMenu || '(তালিকা পাওয়া যায়নি)'}
 
 ## লোকাল রাইড (সিএনজি/অটো) — ${SITE}/ride
 - অ্যাপ/সাইটে পিকআপ আর গন্তব্য দিলে কাছের চালকরা দাম জানান, কাস্টমার পছন্দেরটা নেন। Messenger-এ রাইড বুক হয় না, লিংক দিতে হবে।
