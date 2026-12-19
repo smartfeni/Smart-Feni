@@ -279,6 +279,20 @@ function closeTopOverlay() {
   return true;
 }
 
+// হোমে ব্যাক: প্রথম চাপে বার্তা, ২ সেকেন্ডের মধ্যে আবার চাপলে অ্যাপ minimize (SF, ডিসে ২০২৬)
+let lastExitBackAt = 0;
+const EXIT_BACK_WINDOW_MS = 2000;
+function exitOnDoubleBack(App) {
+  const now = Date.now();
+  if (now - lastExitBackAt < EXIT_BACK_WINDOW_MS) {
+    lastExitBackAt = 0;
+    App.minimizeApp();
+    return;
+  }
+  lastExitBackAt = now;
+  if (window.showToast) window.showToast('বের হতে আবার ব্যাক চাপুন', 'success');
+}
+
 export async function initBackButtonHandler() {
   if (!isNativeApp()) return;
 
@@ -330,14 +344,14 @@ export async function initBackButtonHandler() {
 
     // হোমপেজে (/) ব্যাক কখনো আগের পেজে নেবে না: অ্যাপ minimize
     if (window.location.pathname === '/') {
-      App.minimizeApp();
+      exitOnDoubleBack(App);
       return;
     }
 
     if (canGoBack) {
       window.history.back();
     } else {
-      App.minimizeApp();
+      exitOnDoubleBack(App);
     }
   })?.catch?.(() => {});
 }
