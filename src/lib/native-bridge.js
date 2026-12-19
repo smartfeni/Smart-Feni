@@ -290,7 +290,7 @@ function exitOnDoubleBack(App) {
     return;
   }
   lastExitBackAt = now;
-  if (window.showToast) window.showToast('বের হতে আবার ব্যাক চাপুন', 'success');
+  if (window.showToast) window.showToast('বের হতে আবার ব্যাক চাপুন', 'success', EXIT_BACK_WINDOW_MS, true);
 }
 
 export async function initBackButtonHandler() {
