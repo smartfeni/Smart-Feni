@@ -59,6 +59,14 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
     .qp-empty p { margin: 0; }
     .qp-empty .qp-btn { max-width: 260px; }
     .qp-round:focus-visible, .qp-btn:focus-visible, .qp-call:focus-visible { outline: 3px solid #FF6B35; outline-offset: 2px; }
+    .qp-stars { display: flex; gap: 6px; margin: 4px 0 12px; }
+    .qp-stars button { width: 48px; height: 48px; border: 0; background: none; font-size: 36px; line-height: 1; color: #CBD5E1; cursor: pointer; padding: 0; }
+    .qp-stars button.on, .qp-stars.ro span.on { color: #F5B301; }
+    .qp-stars button:focus-visible { outline: 3px solid #FF6B35; outline-offset: 2px; border-radius: 12px; }
+    .qp-stars.ro { margin: 0; gap: 2px; }
+    .qp-stars.ro span { font-size: 28px; color: #CBD5E1; }
+    .qp-ta { width: 100%; box-sizing: border-box; min-height: 84px; border-radius: 14px; border: 1.5px solid #E2E8F0; padding: 10px 14px; font: inherit; font-size: 15px; color: #1B2A4A; resize: none; margin-bottom: 12px; }
+    .qp-ta:focus { outline: none; border-color: #FF6B35; }
   </style>
 
   <script>
@@ -82,6 +90,7 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
     };
     let po = null;
     let shop = null;
+    let myReview = null; // ডেলিভারির পর কাস্টমারের দেওয়া দোকানের রিভিউ (থাকলে)
 
     function render() {
       const body = $('qpBody');
@@ -140,6 +149,7 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
       if (po.note) dc.appendChild(mk('p', 'qp-note', po.note));
       body.appendChild(dc);
 
+      if (po.status === 'delivered') body.appendChild(reviewCard());
       if (po.request_id) {
         const a = mk('a', 'qp-btn go', 'রাইডারের অবস্থা দেখুন'); a.href = '/market/order?id=' + encodeURIComponent(po.request_id);
         body.appendChild(a);
@@ -163,6 +173,55 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
       }
       const more = mk('a', 'qp-btn', 'আরো কেনাকাটা'); more.href = '/market'; more.style.cssText = 'background:#fff;color:#4C2FB0;border:1.5px solid #D9CFFF;';
       body.appendChild(more);
+    }
+
+    // ---------- দোকানের রিভিউ (ডেলিভারি হওয়ার পর) ----------
+    function reviewCard() {
+      const c = mk('section', 'qp-card');
+      c.id = 'qpReview';
+      if (myReview) {
+        c.appendChild(mk('h2', '', 'আপনার রিভিউ ✓'));
+        const s = mk('div', 'qp-stars ro');
+        s.setAttribute('role', 'img');
+        s.setAttribute('aria-label', 'রেটিং ' + BN(myReview.rating) + ' তারা');
+        for (let i = 1; i <= 5; i++) s.appendChild(mk('span', i <= myReview.rating ? 'on' : '', '★'));
+        c.appendChild(s);
+        if (myReview.comment) c.appendChild(mk('p', 'qp-note', myReview.comment));
+        return c;
+      }
+      c.appendChild(mk('h2', '', (shop && shop.name ? shop.name : 'দোকান') + ' কেমন ছিল?'));
+      let rating = 0;
+      const stars = mk('div', 'qp-stars');
+      stars.setAttribute('role', 'radiogroup');
+      stars.setAttribute('aria-label', 'দোকানের রেটিং');
+      for (let i = 1; i <= 5; i++) {
+        const b = mk('button', '', '★');
+        b.type = 'button';
+        b.setAttribute('aria-label', BN(i) + ' তারা');
+        b.addEventListener('click', () => { rating = i; Array.from(stars.children).forEach((x, j) => x.classList.toggle('on', j < i)); });
+        stars.appendChild(b);
+      }
+      c.appendChild(stars);
+      const ta = mk('textarea', 'qp-ta');
+      ta.maxLength = 300;
+      ta.placeholder = 'কিছু বলতে চাইলে লিখুন (ঐচ্ছিক)';
+      ta.setAttribute('aria-label', 'মন্তব্য');
+      c.appendChild(ta);
+      const go = mk('button', 'qp-btn go', 'রিভিউ দিন');
+      go.type = 'button';
+      go.addEventListener('click', async () => {
+        if (!rating) { toast('দোকানের জন্য তারা বেছে নিন', 'error'); return; }
+        go.disabled = true;
+        const comment = ta.value.trim();
+        const { data, error } = await supabase.rpc('market_submit_preorder_review', { p_id: po.id, p_rating: rating, p_comment: comment });
+        go.disabled = false;
+        if (error || !data || !data.ok) { toast('রিভিউ জমা হয়নি, আবার চেষ্টা করুন', 'error'); return; }
+        toast('ধন্যবাদ! রিভিউ জমা হয়েছে', 'success');
+        myReview = { rating, comment };
+        render();
+      });
+      c.appendChild(go);
+      return c;
     }
 
     // খালি/সমস্যার বার্তা + একটা বাটন (আবার চেষ্টা বা আমার অর্ডার)
@@ -193,7 +252,11 @@ import MarketConfirmSheet from '../../components/market/MarketConfirmSheet.astro
         const { data: s } = await supabase.from('delivery_shops').select('id, name, logo_url, image_url, upazila, phone').eq('id', po.shop_id).maybeSingle();
         shop = s || null;
       }
-      const sig = [po.status, po.delivery_date, po.shop_note, po.request_id].join('|');
+      if (po.status === 'delivered' && !myReview) {
+        const { data: rv } = await supabase.from('market_shop_reviews').select('rating, comment').eq('preorder_id', po.id).maybeSingle();
+        myReview = rv || null;
+      }
+      const sig = [po.status, po.delivery_date, po.shop_note, po.request_id, myReview ? myReview.rating : ''].join('|');
       if (sig === lastSig) return;
       lastSig = sig;
       render();
