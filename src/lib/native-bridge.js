@@ -351,7 +351,7 @@ export async function initBackButtonHandler() {
     if (canGoBack) {
       window.history.back();
     } else {
-      exitOnDoubleBack(App);
+      window.location.replace('/'); // হিস্ট্রি নেই: আগে হোমে
     }
   })?.catch?.(() => {});
 }
