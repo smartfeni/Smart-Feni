@@ -165,6 +165,15 @@ export async function POST({ request }) {
       }
     }
 
+    // রিপোর্ট থেকে খোলা সাপোর্ট থ্রেড নিষ্পত্তির বার্তাসহ বন্ধ (best-effort; ব্যর্থ হলেও ডিসপিউট নিষ্পত্তি হয়েছে)
+    try {
+      await adminClient.rpc('support_resolve_delivery_thread', {
+        p_request_id: requestId,
+        p_admin: adminUserId,
+        p_resolution: resolution,
+      });
+    } catch (_) { /* উপেক্ষা */ }
+
     // TODO: কাস্টমার ও রাইডার দুইজনকেই নোটিফিকেশন — রেজোলিউশনের ফলাফল
 
     return new Response(

@@ -110,6 +110,8 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
     import { onConsoleReady, canOpenAdminPath, refreshSupportBadge } from '../../lib/consoleApp.js';
     import { topicLabel, errText, el, bn, agoText, uploadImage, renderMessages, SUPPORT_CSS } from '../../lib/supportChat.js';
     import { openRideChat } from '../../lib/consoleLocalRide.js';
+    import { resolveDispute } from '../../lib/deliveryClient.js';
+    import { getSignedUrls } from '../../lib/storageSigned.js';
 
     const $ = (id) => document.getElementById(id);
     const toast = (m, t) => { if (window.showToast) window.showToast(m, t || 'error'); };
@@ -134,6 +136,97 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
       box.textContent = '';
       if (p && p.avatar_url && /^https:\/\//.test(p.avatar_url)) { const i = document.createElement('img'); i.src = p.avatar_url; i.alt = ''; box.appendChild(i); }
       else box.textContent = String((p && p.full_name) || '?').trim().charAt(0) || '?';
+    }
+
+    // ---- ডেলিভারি ডিসপিউট প্যানেল (পুরনো /console/disputes-এর কাজ; নিষ্পত্তি API একই: resolve-dispute) ----
+    let canDisputes = false;
+    const dcache = {}; // request_id -> { d, proofs, failed, loading }
+    async function loadDispute(reqId) {
+      const c = dcache[reqId] || (dcache[reqId] = {});
+      if (c.loading) return;
+      c.loading = true;
+      const { data, error } = await supabase.from('delivery_requests').select(`
+          id, order_no, description, upazila, area_detail, final_price, status, dispute_reason, disputed_at, dispute_resolution,
+          customer_profile_id, accepted_rider_id,
+          customer:profiles!delivery_requests_customer_profile_id_fkey(full_name, phone),
+          accepted_rider:delivery_riders!delivery_requests_accepted_rider_id_fkey(profile_id, profiles!delivery_riders_profile_id_fkey(full_name, phone))
+        `).eq('id', reqId).maybeSingle();
+      let proofs = [];
+      if (!error && data) {
+        const pr = await supabase.from('delivery_payment_proofs').select('image_urls').eq('request_id', reqId);
+        const urls = (pr.data || []).flatMap((p) => p.image_urls || []);
+        if (urls.length) { try { proofs = await getSignedUrls(supabase, 'delivery-proofs', urls); } catch (_) { proofs = []; } }
+      }
+      dcache[reqId] = { d: error ? null : data, proofs, failed: !!error || !data, loading: false };
+      if (curRow && curRow.report_ref_id === reqId) paintInfo();
+    }
+    function paintDispute(box) {
+      const reqId = curRow.report_ref_id;
+      const c = dcache[reqId];
+      const wrap = el('div');
+      wrap.style.cssText = 'margin:8px 0;padding:10px 12px;background:#fff;border:1px solid #F0E3B0;border-radius:12px;color:#1B2A4A;line-height:1.7;';
+      box.appendChild(wrap);
+      if (!c) { wrap.textContent = 'ডিসপিউটের তথ্য লোড হচ্ছে…'; loadDispute(reqId); return; }
+      if (c.loading) { wrap.textContent = 'ডিসপিউটের তথ্য লোড হচ্ছে…'; return; }
+      if (c.failed || !c.d) { wrap.textContent = 'ডিসপিউটের তথ্য লোড হয়নি বা দেখার অনুমতি নেই।'; return; }
+      const d = c.d;
+      const cName = (d.customer && d.customer.full_name) || 'কাস্টমার';
+      const rProf = (d.accepted_rider && d.accepted_rider.profiles) || {};
+      const rName = rProf.full_name || 'রাইডার';
+      const line = (k, v, href) => {
+        const r = el('div'); r.appendChild(el('b', null, k));
+        if (href) { const a = el('a', null, v); a.href = href; r.appendChild(a); } else { const s = el('span', null, v); s.setAttribute('data-no-i18n', ''); r.appendChild(s); }
+        wrap.appendChild(r);
+      };
+      line('অর্ডার: ', '#' + (d.order_no || '') + ' · ৳' + bn(d.final_price || 0), '/console/order?no=' + encodeURIComponent(d.order_no || ''));
+      line('কাস্টমার: ', cName + (d.customer && d.customer.phone ? ' · ' + d.customer.phone : ''), d.customer && d.customer.phone ? 'tel:' + String(d.customer.phone).replace(/[^0-9+]/g, '') : '');
+      line('রাইডার: ', rName + (rProf.phone ? ' · ' + rProf.phone : ''), rProf.phone ? 'tel:' + String(rProf.phone).replace(/[^0-9+]/g, '') : '');
+      if (d.description) line('বিবরণ: ', d.description);
+      if (d.upazila || d.area_detail) line('এলাকা: ', [d.upazila, d.area_detail].filter(Boolean).join(' — '));
+      line('অভিযোগ: ', d.dispute_reason || 'কারণ উল্লেখ নেই');
+      const pw = el('div'); pw.appendChild(el('b', null, 'পেমেন্ট প্রুফ: '));
+      if (!c.proofs.length) pw.appendChild(el('span', null, 'আপলোড করা হয়নি'));
+      c.proofs.forEach((u) => {
+        if (!/^https:\/\//.test(u)) return;
+        const a = el('a'); a.href = u; a.target = '_blank'; a.rel = 'noopener'; a.style.cssText = 'display:inline-block;margin:2px 6px 2px 0;';
+        const im = el('img'); im.src = u; im.alt = 'প্রুফ'; im.loading = 'lazy'; im.style.cssText = 'width:56px;height:56px;object-fit:cover;border-radius:8px;border:1px solid #EEE;';
+        a.appendChild(im); pw.appendChild(a);
+      });
+      wrap.appendChild(pw);
+      const bcss = 'min-height:40px;padding:0 14px;border:1px solid #E7E2DA;border-radius:10px;background:#fff;color:#1B2A4A;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;';
+      const row = el('div'); row.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;';
+      const chat = el('button', null, 'চ্যাট হিস্ট্রি দেখুন'); chat.type = 'button'; chat.style.cssText = bcss;
+      chat.addEventListener('click', () => {
+        if (!window.openChatModal) return;
+        window.openChatModal({ requestId: reqId, otherPartyName: cName + ' ↔ ' + rName, readOnly: true,
+          customerId: d.customer_profile_id || null, customerName: (d.customer && d.customer.full_name) || '',
+          riderId: (d.accepted_rider && d.accepted_rider.profile_id) || null, riderName: rProf.full_name || '' });
+      });
+      row.appendChild(chat);
+      wrap.appendChild(row);
+      if (d.status === 'disputed') {
+        if (!canDisputes) { wrap.appendChild(el('div', null, 'নিষ্পত্তির অনুমতি (disputes.manage) আপনার নেই।')); return; }
+        const doResolve = async (resolution, msg, btn) => {
+          if (!confirm(msg)) return;
+          btn.disabled = true;
+          const { error } = await resolveDispute({ requestId: reqId, resolution });
+          btn.disabled = false;
+          if (error) { toast(String(error)); return; }
+          toast('ডিসপিউট নিষ্পত্তি হয়েছে, ইউজারকে জানানো হয়েছে', 'success');
+          delete dcache[reqId]; curSig = ''; await loadThread(); loadList();
+        };
+        const ok = el('button', null, 'রাইডারের পক্ষে (সম্পন্ন)'); ok.type = 'button'; ok.style.cssText = bcss + 'background:#1B7A3C;color:#fff;border-color:#1B7A3C;';
+        ok.addEventListener('click', () => doResolve('resolve_completed', 'রাইডারের পক্ষে নিষ্পত্তি করবেন? ডেলিভারি সম্পন্ন গণ্য হবে ও রাইডারের স্ট্যাট আপডেট হবে।', ok));
+        const no = el('button', null, 'ডিল বাতিল করুন'); no.type = 'button'; no.style.cssText = bcss + 'color:#D14343;';
+        no.addEventListener('click', () => doResolve('resolve_cancelled', 'ডিলটি বাতিল করবেন? কারো স্ট্যাটে কিছু যোগ হবে না।', no));
+        row.append(ok, no);
+        const more = el('a', null, 'অন্য রাইডার দিন / মার্কেটে ফেরত (অর্ডার পেজে) →'); more.href = '/console/order?no=' + encodeURIComponent(d.order_no || '');
+        const mw = el('div'); mw.style.cssText = 'margin-top:6px;'; mw.appendChild(more); wrap.appendChild(mw);
+      } else {
+        const res = d.dispute_resolution === 'resolve_completed' ? 'রাইডারের পক্ষে (সম্পন্ন)' : d.dispute_resolution === 'resolve_cancelled' ? 'ডিল বাতিল' : d.status;
+        const s = el('div'); s.style.cssText = 'margin-top:8px;font-weight:700;color:#15803D;'; s.textContent = 'নিষ্পত্তি হয়েছে: ' + res;
+        wrap.appendChild(s);
+      }
     }
 
     async function loadList() {
@@ -236,8 +329,10 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
         const rl = el('a', null, 'রাইড খুলুন'); rl.style.cssText = bcss; rl.href = '/console/local-rides?open=' + encodeURIComponent(rno);
         rw.append(cbtn, rl); box.appendChild(rw);
       }
-      // ডেলিভারি/বুকিং রিপোর্ট থ্রেড: সংশ্লিষ্ট কনসোল পেজের লিংক
-      const RLINK = { delivery: ['/console/disputes', 'ডিসপিউট পেজ খুলুন'], booking: ['/console/kajer-hero?tab=reports', 'বুকিং রিপোর্ট খুলুন'] }[curRow.report_kind];
+      // ডেলিভারি ডিসপিউট: বিবরণ, প্রুফ, চ্যাট হিস্ট্রি ও নিষ্পত্তির বাটন এখানেই
+      if (curRow.report_kind === 'delivery' && curRow.report_ref_id) paintDispute(box);
+      // বুকিং রিপোর্ট থ্রেড: সংশ্লিষ্ট কনসোল পেজের লিংক
+      const RLINK = { booking: ['/console/kajer-hero?tab=reports', 'বুকিং রিপোর্ট খুলুন'] }[curRow.report_kind];
       if (RLINK) {
         const lw = el('div'); lw.style.cssText = 'margin:8px 0 4px;';
         const la = el('a', null, RLINK[1] + ' →'); la.href = RLINK[0];
@@ -297,6 +392,10 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
     $('cspInfoBtn').addEventListener('click', () => { $('cspInfo').hidden = !$('cspInfo').hidden; });
     $('cspClose').addEventListener('click', async () => {
       if (!cur) return;
+      if (curRow && curRow.report_kind === 'delivery') {
+        const dc = dcache[curRow.report_ref_id];
+        if (dc && dc.d && dc.d.status === 'disputed' && !confirm('ডিসপিউট এখনো নিষ্পত্তি হয়নি, অর্ডার "ডিসপিউটেড" থেকে যাবে। তবুও চ্যাট বন্ধ করবেন?')) return;
+      }
       const b = $('cspClose'); b.disabled = true;
       const { error } = await supabase.rpc('support_close', { p_thread_id: cur });
       b.disabled = false;
@@ -317,6 +416,7 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
       if (!canOpenAdminPath('/admin/support', ctx)) { $('cxDeny').hidden = false; return; }
       const acc = ctx.access;
       canManage = !!ctx.isSuper || !acc.isStaff || acc.can('support.manage');
+      canDisputes = !!ctx.isSuper || !acc.isStaff || acc.can('disputes.manage');
       $('csp').hidden = false;
       const op = new URLSearchParams(location.search).get('open');
       if (op) { filter = 'open'; document.querySelectorAll('.csp-tabs button').forEach((x) => x.setAttribute('aria-selected', String(x.dataset.f === 'open'))); }
