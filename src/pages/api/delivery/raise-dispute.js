@@ -173,6 +173,28 @@ export async function POST({ request }) {
     // জানানো হচ্ছে না, যাতে এডমিন প্রথমে নিজে দেখে সিদ্ধান্ত নিতে পারে,
     // দুই পক্ষ একে অপরের সাথে আগেভাগে তর্কে না জড়ায়। best-effort,
     // ব্যর্থ হলেও ডিসপিউট রেইজ সফল হয়েছে এই রেসপন্সে প্রভাব পড়বে না
+    // রিপোর্ট সাপোর্ট চ্যাটে থ্রেড হয়ে খোলে (DB: support_report_delivery); ব্যর্থ হলে আগের মতো অ্যাডমিন নোটিফিকেশনই যায়
+    let supportThreadId = null;
+    try {
+      const { data: tid, error: tErr } = await adminClient.rpc('support_report_delivery', {
+        p_request_id: requestId,
+        p_reporter: user.id,
+        p_reason: reason,
+      });
+      if (!tErr && tid) {
+        supportThreadId = tid;
+      } else if (tErr) {
+        await reportServerError(reportClient, {
+          route: ROUTE,
+          action: 'delivery_dispute_support_thread',
+          title: 'ডিসপিউট: সাপোর্ট থ্রেড খোলা ব্যর্থ (ডিসপিউট সেভ হয়েছে)',
+          message: tErr.message,
+          code: tErr.code,
+          status: 200,
+        });
+      }
+    } catch (_) { /* আগের নোটিফিকেশনেই ফলব্যাক */ }
+
     const categoryLabel = updated.category === 'ride' ? 'রাইড' : 'ডেলিভারি';
 
     const { data: admins, error: adminsError } = await adminClient
@@ -192,7 +214,7 @@ export async function POST({ request }) {
       });
     }
 
-    await sendBulkNotifications(adminClient, (admins || []).map((a) => a.id), () => ({
+    if (!supportThreadId) await sendBulkNotifications(adminClient, (admins || []).map((a) => a.id), () => ({
       message: `নতুন ডিসপিউট রিপোর্ট হয়েছে (${reporterLabel}) — ${categoryLabel} রিকোয়েস্ট`,
       category: 'system',
       actionUrl: '/admin/delivery-disputes',
@@ -203,7 +225,7 @@ export async function POST({ request }) {
     }));
 
     return new Response(
-      JSON.stringify({ success: true, request: updated }),
+      JSON.stringify({ success: true, request: updated, support_thread_id: supportThreadId }),
       { status: 200, headers: { 'Content-Type': 'application/json' } }
     );
   } catch (err) {
