@@ -700,10 +700,36 @@ const upazilaOptions = ['ফেনী সদর', 'ছাগলনাইয়�
       return card;
     }
 
+    // অ্যাকশনের পর পুরো তালিকা আবার না এনে শুধু ওই লিস্টিং হালনাগাদ (স্কেলিটন/স্ক্রল-জাম্প/১০০০+ রো রিফেচ নেই)
+    function listingStillMatchesFilters(l) {
+      const st = statusFilter.value;
+      if (st === 'unreviewed') return !l.is_reviewed;
+      if (st !== 'all') return l.status === st;
+      return true;
+    }
+    function afterLocalChange() {
+      allListings = sortListingsForReview(allListings);
+      renderListings();
+    }
+    // DB-তে আপডেট করে ফেরত আসা রো দিয়ে স্থানীয় তালিকা বদলায়; রো না ফিরলে নিরাপদ ফলব্যাক হিসেবে পুরো লোড
+    async function patchListing(id, patch) {
+      const { data, error } = await supabase.from('listings').update(patch).eq('id', id).select('*').maybeSingle();
+      if (error) { alert('আপডেট ব্যর্থ: ' + error.message); return false; }
+      if (!data) { await loadListings(); return true; }
+      const i = allListings.findIndex((l) => l.id === id);
+      if (i >= 0) {
+        if (listingStillMatchesFilters(data)) allListings[i] = data; else allListings.splice(i, 1);
+      }
+      afterLocalChange();
+      return true;
+    }
+    function removeListingLocal(id) {
+      allListings = allListings.filter((l) => l.id !== id);
+      afterLocalChange();
+    }
+
     async function markReviewed(id) {
-      const { error } = await supabase.from('listings').update({ is_reviewed: true }).eq('id', id);
-      if (error) { alert('আপডেট ব্যর্থ: ' + error.message); return; }
-      loadListings();
+      await patchListing(id, { is_reviewed: true });
     }
 
     // পুরনো updateStatus() রেখে দেওয়া হলো (অন্য কোথাও রেফারেন্স থাকলে
@@ -720,15 +746,11 @@ const upazilaOptions = ['ফেনী সদর', 'ছাগলনাইয়�
     async function updateStatusAndLock(listing, status) {
       await lockFromScraper(listing);
 
-      const { error } = await supabase.from('listings').update({ status }).eq('id', listing.id);
-      if (error) { alert('আপডেট ব্যর্থ: ' + error.message); return; }
-      loadListings();
+      await patchListing(listing.id, { status });
     }
 
     async function toggleVerified(id, nextValue) {
-      const { error } = await supabase.from('listings').update({ is_verified: nextValue }).eq('id', id);
-      if (error) { alert('আপডেট ব্যর্থ: ' + error.message); return; }
-      loadListings();
+      await patchListing(id, { is_verified: nextValue });
     }
 
     // ============================================================
@@ -741,7 +763,7 @@ const upazilaOptions = ['ফেনী সদর', 'ছাগলনাইয়�
 
       const { error } = await supabase.from('listings').delete().eq('id', listing.id);
       if (error) { alert('ডিলিট ব্যর্থ: ' + error.message); return; }
-      loadListings();
+      removeListingLocal(listing.id);
     }
 
     async function connectToProfile(listingId, currentPhone) {
@@ -780,8 +802,11 @@ const upazilaOptions = ['ফেনী সদর', 'ছাগলনাইয়�
       const { error: updateError } = await supabase.from('listings').update({ user_id: selectedProfile.id }).eq('id', listingId);
       if (updateError) { alert('কানেক্ট করা ব্যর্থ: ' + updateError.message); return; }
 
+      posterMap[selectedProfile.id] = selectedProfile;
+      const ci = allListings.findIndex((l) => l.id === listingId);
+      if (ci >= 0) allListings[ci] = { ...allListings[ci], user_id: selectedProfile.id };
       alert('কানেক্ট সফল হয়েছে।');
-      loadListings();
+      afterLocalChange();
     }
 
     // ============================================================
@@ -811,11 +836,13 @@ const upazilaOptions = ['ফেনী সদর', 'ছাগলনাইয়�
       const ids = [...new Set(list.map((l) => l.user_id).filter(Boolean))];
       if (ids.length === 0) return;
       // অনেক id একসাথে দিলে URL খুব লম্বা হয় — ১৫০টা করে
-      for (let i = 0; i < ids.length; i += 150) {
-        const { data, error } = await supabase.from('profiles').select('id, full_name, phone').in('id', ids.slice(i, i + 150));
+      const chunks = [];
+      for (let i = 0; i < ids.length; i += 150) chunks.push(ids.slice(i, i + 150));
+      const results = await Promise.all(chunks.map((c) => supabase.from('profiles').select('id, full_name, phone').in('id', c)));
+      for (const { data, error } of results) {
         if (error) {
           console.error('পোস্টারের তথ্য আনা যায়নি:', error.message);
-          return;
+          continue;
         }
         (data || []).forEach((p) => { posterMap[p.id] = p; });
       }
