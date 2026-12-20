@@ -110,6 +110,36 @@ function reasonSheet({ title, line, label, hint, okText, danger, rpc, argName, r
   });
 }
 
+// রাইডের যাত্রী↔ড্রাইভার চ্যাট, শুধু পড়ার মোডে (ChatModal kind=local_ride, readOnly)।
+// ChatModal পেজে বসানো থাকতে হবে। ড্রাইভার পরে বদলে গেলে আগের ড্রাইভারের মেসেজ "অজানা" দেখাতে পারে।
+export async function openRideChat(rideId) {
+  if (!window.openChatModal) { toast('চ্যাট খোলা যায়নি', 'error'); return; }
+  const { data: rq } = await supabase.from('local_ride_requests').select('customer_id, accepted_driver_id, request_no').eq('id', rideId).maybeSingle();
+  let driverUser = null;
+  if (rq && rq.accepted_driver_id) {
+    const { data: d } = await supabase.from('local_ride_drivers').select('user_id').eq('id', rq.accepted_driver_id).maybeSingle();
+    driverUser = (d && d.user_id) || null;
+  }
+  const ids = [rq && rq.customer_id, driverUser].filter(Boolean);
+  const names = {};
+  if (ids.length) {
+    const { data: ps } = await supabase.from('profiles').select('id, full_name').in('id', ids);
+    (ps || []).forEach((p) => { names[p.id] = p.full_name; });
+  }
+  window.openChatModal({
+    requestId: rideId,
+    otherPartyName: 'রাইড ' + ((rq && rq.request_no) || '') + ' · চ্যাট',
+    readOnly: true,
+    kind: 'local_ride',
+    customerId: rq ? rq.customer_id : null,
+    customerName: (rq && names[rq.customer_id]) || '',
+    riderId: driverUser,
+    riderName: (driverUser && names[driverUser]) || '',
+    customerLabel: 'যাত্রী',
+    riderLabel: 'ড্রাইভার',
+  });
+}
+
 // box: যেখানে বিস্তারিত আঁকা হবে। key: request_no বা id। reload(): তালিকা ও বিস্তারিত নতুন করে।
 export async function renderRideDetail(box, key, reload) {
   box.textContent = '';
@@ -133,6 +163,16 @@ export async function renderRideDetail(box, key, reload) {
   }
   if (Number(data.reports) > 0) people.appendChild(el('p', 'lrd-note warn', 'এই রাইডে ' + bn(data.reports) + 'টা রিপোর্ট আছে (রিপোর্ট ট্যাবে দেখুন)'));
   box.appendChild(people);
+
+  // চ্যাট দেখুন (শুধু দেখা; অ্যাডমিন লিখতে পারে না)
+  if (data.driver || st === 'completed') {
+    const cw = el('div', 'lrd-acts');
+    const cb = el('button', 'lrd-btn line', 'চ্যাট দেখুন');
+    cb.type = 'button';
+    cb.addEventListener('click', () => openRideChat(r.id));
+    cw.appendChild(cb);
+    box.appendChild(cw);
+  }
 
   // কাজ
   if (data.can_manage) {

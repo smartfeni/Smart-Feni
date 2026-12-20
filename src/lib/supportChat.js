@@ -21,7 +21,15 @@ export const TOPICS = [
   { key: 'payment', label: 'টাকা/পেমেন্ট', icon: 'fa-wallet' },
   { key: 'other', label: 'অন্যান্য', icon: 'fa-comment-dots' },
 ];
-export const topicLabel = (k) => (TOPICS.find((t) => t.key === k) || TOPICS[3]).label;
+// অ্যাপের রিপোর্ট থেকে খোলা থ্রেডের বিষয় (DB: private.report_to_support); ইউজার নিজে এগুলো বাছে না
+export const REPORT_TOPICS = [
+  { key: 'ride', label: 'রাইড রিপোর্ট', icon: 'fa-van-shuttle' },
+  { key: 'delivery', label: 'ডেলিভারি রিপোর্ট', icon: 'fa-motorcycle' },
+  { key: 'shop', label: 'শপ রিপোর্ট', icon: 'fa-store' },
+  { key: 'listing', label: 'লিস্টিং রিপোর্ট', icon: 'fa-flag' },
+  { key: 'booking', label: 'বুকিং রিপোর্ট', icon: 'fa-calendar-check' },
+];
+export const topicLabel = (k) => (TOPICS.find((t) => t.key === k) || REPORT_TOPICS.find((t) => t.key === k) || TOPICS[3]).label;
 
 export const ERR = {
   AUTH_REQUIRED: 'আগে লগইন করুন',

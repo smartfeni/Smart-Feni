@@ -22,6 +22,16 @@ import { getSignedUrl } from './storageSigned.js';
 
 const CHAT_BUCKET = 'chat-images';
 
+// কোন চ্যাট: 'delivery' (ডিফল্ট) | 'local_ride' (যাত্রী↔ড্রাইভার; টেবিল local_ride_messages, চ্যানেল ভাগ নেই)
+const TABLE = { delivery: 'delivery_chat_messages', local_ride: 'local_ride_messages' };
+const tableOf = (kind) => TABLE[kind] || TABLE.delivery;
+function lrSendError(error) {
+  const m = String((error && (error.message || error.code)) || '');
+  if (/RATE_LIMIT/.test(m)) return 'একটু ধীরে লিখুন, এক মিনিট পর আবার পাঠান';
+  if (/row-level security|42501/.test(m)) return 'এই রাইডের চ্যাট এখন বন্ধ';
+  return 'পাঠানো যায়নি, আবার চেষ্টা করুন';
+}
+
 // মেসেজ row-এর image_url কে signed URL দিয়ে বদলে দেয় (ছবি না থাকলে যেমন আছে তেমন)
 async function withSignedImage(row) {
   if (!row || !row.image_url) return row;
@@ -30,13 +40,15 @@ async function withSignedImage(row) {
 }
 
 // একটা রিকোয়েস্টের সব মেসেজ আনা (পুরনো থেকে নতুন, সময়ক্রমে)
-export async function getChatMessages(requestId, channel = 'rider') {
+export async function getChatMessages(requestId, channel = 'rider', kind = 'delivery') {
   let query = supabase
-    .from('delivery_chat_messages')
-    .select('id, request_id, sender_id, message, image_url, is_read, created_at, channel')
+    .from(tableOf(kind))
+    .select(kind === 'local_ride'
+      ? 'id, request_id, sender_id, message, image_url, is_read, created_at'
+      : 'id, request_id, sender_id, message, image_url, is_read, created_at, channel')
     .eq('request_id', requestId);
   // channel: 'rider' (ডিফল্ট, হিরো চ্যাট) | 'admin' (অ্যাডমিন ডিল চ্যাট) | 'all' (এডমিন রিভিউ)
-  if (channel !== 'all') query = query.eq('channel', channel);
+  if (kind !== 'local_ride' && channel !== 'all') query = query.eq('channel', channel);
   const { data, error } = await query.order('created_at', { ascending: true });
 
   if (error) {
@@ -49,7 +61,7 @@ export async function getChatMessages(requestId, channel = 'rider') {
 
 // নতুন মেসেজ পাঠানো — টেক্সট, ছবি, বা দুটোই একসাথে হতে পারে
 // (কমপক্ষে একটা থাকতে হবে — DB constraint দিয়ে নিশ্চিত করা)
-export async function sendChatMessage(requestId, message, imageUrl = null, channel = 'rider') {
+export async function sendChatMessage(requestId, message, imageUrl = null, channel = 'rider', kind = 'delivery') {
   const trimmed = (message || '').trim();
   if (!trimmed && !imageUrl) {
     return { error: 'মেসেজ বা ছবি — অন্তত একটা দিতে হবে' };
@@ -60,13 +72,13 @@ export async function sendChatMessage(requestId, message, imageUrl = null, chann
     return { error: 'লগইন করা নেই' };
   }
 
-  const { error } = await supabase.from('delivery_chat_messages').insert({
-    request_id: requestId,
-    sender_id: user.id,
-    message: trimmed || null,
-    image_url: imageUrl,
-    channel,
-  });
+  if (kind === 'local_ride' && trimmed.length > 500) {
+    return { error: 'মেসেজ ৫০০ অক্ষরের মধ্যে লিখুন' };
+  }
+  const row = { request_id: requestId, sender_id: user.id, message: trimmed || null, image_url: imageUrl };
+  if (kind !== 'local_ride') row.channel = channel;
+  const { error } = await supabase.from(tableOf(kind)).insert(row);
+  if (error && kind === 'local_ride') return { error: lrSendError(error) };
 
   if (error) {
     return { error: error.message };
@@ -99,17 +111,13 @@ export async function uploadChatImage(requestId, file) {
 }
 
 // অন্য পক্ষের পাঠানো মেসেজগুলো "পড়া হয়েছে" মার্ক করা (চ্যাট খোলার সময় কল হবে)
-export async function markMessagesRead(requestId, channel = 'rider') {
+export async function markMessagesRead(requestId, channel = 'rider', kind = 'delivery') {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { error: 'লগইন করা নেই' };
 
-  const { error } = await supabase
-    .from('delivery_chat_messages')
-    .update({ is_read: true })
-    .eq('request_id', requestId)
-    .eq('channel', channel)
-    .neq('sender_id', user.id)
-    .eq('is_read', false);
+  let upd = supabase.from(tableOf(kind)).update({ is_read: true }).eq('request_id', requestId);
+  if (kind !== 'local_ride') upd = upd.eq('channel', channel);
+  const { error } = await upd.neq('sender_id', user.id).eq('is_read', false);
 
   if (error) {
     return { error: error.message };
@@ -120,12 +128,12 @@ export async function markMessagesRead(requestId, channel = 'rider') {
 
 // একটা রিকোয়েস্টে অন্য পক্ষের কতগুলো মেসেজ এখনো "পড়া হয়নি" —
 // চ্যাট বাটনে আনরিড ব্যাজ দেখানোর জন্য
-export async function getUnreadCount(requestId) {
+export async function getUnreadCount(requestId, kind = 'delivery') {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return 0;
 
   const { count } = await supabase
-    .from('delivery_chat_messages')
+    .from(tableOf(kind))
     .select('id', { count: 'exact', head: true })
     .eq('request_id', requestId)
     .neq('sender_id', user.id)
@@ -141,7 +149,18 @@ export async function getUnreadCount(requestId) {
 // ডিসে ২০২৬: postgres_changes বাদ — প্রাইভেট Broadcast টপিক chat:<request_id>:<rider|admin>
 // (DB ট্রিগার sf_broadcast_chat_message পাঠায়; কে শুনতে পারবে: sf_realtime_can_read)।
 // msgChannel 'all' হলে দুই টপিকের চ্যানেল একটা অ্যারেতে ফেরত আসে — removeChannel প্রতিটায় করতে হবে।
-export function subscribeToChatMessages(requestId, onInsert, msgChannel = 'rider') {
+export function subscribeToChatMessages(requestId, onInsert, msgChannel = 'rider', kind = 'delivery') {
+  // লোকাল রাইড: একটাই প্রাইভেট টপিক lrchat:<request_id> (ট্রিগার sf_broadcast_local_ride_message)
+  if (kind === 'local_ride') {
+    return supabase
+      .channel(`lrchat:${requestId}`, { config: { private: true } })
+      .on('broadcast', { event: 'insert' }, async (msg) => {
+        const rowIn = msg && msg.payload;
+        if (!rowIn || !rowIn.id) return;
+        onInsert(await withSignedImage(rowIn));
+      })
+      .subscribe();
+  }
   const topics = msgChannel === 'all' ? ['rider', 'admin'] : [msgChannel === 'admin' ? 'admin' : 'rider'];
   const channels = topics.map((ch) => supabase
     .channel(`chat:${requestId}:${ch}`, { config: { private: true } })

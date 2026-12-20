@@ -13,6 +13,7 @@
 // ============================================================
 export const prerender = false;
 import BaseLayout from '../../components/layout/BaseLayout.astro';
+import ChatModal from '../../components/delivery/ChatModal.astro';
 ---
 
 <BaseLayout title="আপনার রাইড | স্মার্ট ফেনী" noindex>
@@ -42,6 +43,8 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
       </div>
     </div>
   </div>
+
+  <ChatModal />
 
   <style is:global>
     .navbar, .bottom-nav, .psh-nav, #sfActBar { display: none !important; }
@@ -390,6 +393,17 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
       return b2;
     }
 
+    // যাত্রী ↔ ড্রাইভার চ্যাট (ChatModal kind=local_ride); কনফার্ম থেকে সম্পন্নের ২৪ ঘণ্টা পর্যন্ত খোলা
+    function chatButton() {
+      const b = mk('button', 'rt-btn navy'); b.type = 'button';
+      b.style.cssText = 'width:100%;margin-top:8px;';
+      b.append(svgI(['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z']), document.createTextNode('ড্রাইভারকে মেসেজ'));
+      b.addEventListener('click', () => {
+        if (window.openChatModal) window.openChatModal({ requestId: id, otherPartyName: (trip.driver && trip.driver.name) || 'ড্রাইভার', kind: 'local_ride' });
+      });
+      return b;
+    }
+
     function liveEta() {
       if (!drvLoc) return '';
       const to = trip.started_at ? (trip.drop_lat != null ? [trip.drop_lat, trip.drop_lng] : null) : (trip.pickup_lat != null ? [trip.pickup_lat, trip.pickup_lng] : null);
@@ -411,6 +425,7 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
       card.appendChild(whoRow(d));
       const cb = contactButtons(d);
       if (cb) card.appendChild(cb);
+      card.appendChild(chatButton());
       body.appendChild(card);
       const info = mk('div', 'rt-card');
       info.appendChild(routeBox());
@@ -440,6 +455,7 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
       const d = trip.driver || {};
       const card = mk('div', 'rt-card');
       card.appendChild(whoRow(d));
+      if (trip.completed_at && Date.now() - new Date(trip.completed_at).getTime() < 24 * 3600 * 1000) card.appendChild(chatButton());
       if (trip.my_rating) {
         card.appendChild(mk('p', 'rt-note', 'আপনার রেটিং: ' + '★'.repeat(trip.my_rating.stars) + (trip.my_rating.comment ? ' · ' + trip.my_rating.comment : '')));
       } else {
@@ -484,7 +500,7 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
 
     function reportButton() {
       const b = mk('button', 'rt-btn muted'); b.type = 'button';
-      if (trip.has_open_report) { b.textContent = 'রিপোর্ট জমা আছে'; b.disabled = true; return b; }
+      if (trip.has_open_report) { const a = mk('a', 'rt-btn muted', 'রিপোর্ট জমা · সাপোর্ট চ্যাট'); a.href = '/support'; return a; }
       b.append(svgI(['M4 21V4h12l-1.5 4L16 12H4']), document.createTextNode('সমস্যা? রিপোর্ট'));
       b.addEventListener('click', openReport);
       return b;
@@ -675,10 +691,22 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
       no.addEventListener('click', () => { $('rtModal').hidden = true; });
       ok.addEventListener('click', async () => {
         if (!reason) { toast('একটা কারণ বেছে নিন', 'warning'); return; }
-        const done = await act(ok, () => supabase.rpc('local_ride_report_create', { p_request_id: id, p_reason: reason, p_note: ta.value.trim() || null }), 'রিপোর্ট জমা হয়েছে, অ্যাডমিন দেখবেন');
-        if (done) $('rtModal').hidden = true;
+        const done = await act(ok, () => supabase.rpc('local_ride_report_create', { p_request_id: id, p_reason: reason, p_note: ta.value.trim() || null }), 'রিপোর্ট জমা হয়েছে');
+        if (done) afterReport();
       });
       row.append(no, ok); b.appendChild(row);
+      $('rtModal').hidden = false;
+    }
+    // রিপোর্টের পর: উত্তর আসবে সাপোর্ট চ্যাটে (DB থ্রেড খুলে দিয়েছে)
+    function afterReport() {
+      $('rtModalT').textContent = 'রিপোর্ট জমা হয়েছে';
+      const b = $('rtModalBody'); b.textContent = '';
+      b.appendChild(mk('p', 'rt-note', 'আমাদের সাপোর্ট টিম চ্যাটে আপনার সাথে কথা বলে সমাধান করবে। উত্তর এলে নোটিফিকেশন পাবেন।'));
+      const row = mk('div', 'rt-2');
+      const no = mk('button', 'rt-btn muted', 'ঠিক আছে'); no.type = 'button';
+      const go = mk('a', 'rt-btn orange', 'চ্যাট খুলুন'); go.href = '/support';
+      no.addEventListener('click', () => { $('rtModal').hidden = true; });
+      row.append(no, go); b.appendChild(row);
       $('rtModal').hidden = false;
     }
     async function shareTrip() {

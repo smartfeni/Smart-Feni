@@ -111,6 +111,8 @@
   let activeChannel = null;
   // এডমিন রিভিউ মোডের রোল তথ্য (না থাকলে null)
   let roleInfo = null;
+  // কোন চ্যাট: 'delivery' (ডিফল্ট) | 'local_ride' (যাত্রী↔ড্রাইভার)
+  let activeKind = 'delivery';
 
   // ডিল চ্যাট (channel = 'admin'): deal = 'customer' | 'admin' | null
   let dealMode = null;
@@ -288,9 +290,9 @@
       const roleEl = document.createElement('span');
       roleEl.className = 'cm-msg-role';
       if (role === 'rider') {
-        roleEl.textContent = `রাইডার${roleInfo.riderName ? ' · ' + roleInfo.riderName : ''}`;
+        roleEl.textContent = `${roleInfo.riderLabel || 'রাইডার'}${roleInfo.riderName ? ' · ' + roleInfo.riderName : ''}`;
       } else if (role === 'customer') {
-        roleEl.textContent = `কাস্টমার${roleInfo.customerName ? ' · ' + roleInfo.customerName : ''}`;
+        roleEl.textContent = `${roleInfo.customerLabel || 'কাস্টমার'}${roleInfo.customerName ? ' · ' + roleInfo.customerName : ''}`;
       } else if (role === 'admin') {
         roleEl.textContent = 'অ্যাডমিন';
       } else {
@@ -360,6 +362,7 @@
     roleInfo = null;
     dealMode = null;
     activeChannelName = 'rider';
+    activeKind = 'delivery';
     if (dealEl) {
       dealEl.style.display = 'none';
       dealEl.innerHTML = '';
@@ -377,10 +380,10 @@
     legendEl.innerHTML = '';
     const customerChip = document.createElement('span');
     customerChip.className = 'cm-legend-chip cm-legend-customer';
-    customerChip.textContent = `কাস্টমার: ${roleInfo.customerName || '—'}`;
+    customerChip.textContent = `${roleInfo.customerLabel || 'কাস্টমার'}: ${roleInfo.customerName || '—'}`;
     const riderChip = document.createElement('span');
     riderChip.className = 'cm-legend-chip cm-legend-rider';
-    riderChip.textContent = `রাইডার: ${roleInfo.riderName || '—'}`;
+    riderChip.textContent = `${roleInfo.riderLabel || 'রাইডার'}: ${roleInfo.riderName || '—'}`;
     legendEl.appendChild(customerChip);
     legendEl.appendChild(riderChip);
     legendEl.style.display = 'flex';
@@ -396,10 +399,14 @@
     riderName = '',
     channel = 'rider',
     deal = null,
+    kind = 'delivery',
+    customerLabel = 'কাস্টমার',
+    riderLabel = 'রাইডার',
   }) {
     if (!requestId) return;
 
     activeRequestId = requestId;
+    activeKind = kind === 'local_ride' ? 'local_ride' : 'delivery';
     // এডমিন রিভিউ (readOnly) সব চ্যানেল দেখে; ডিল চ্যাটে শুধু টেক্সট (ছবি বাটন লুকানো)
     activeChannelName = readOnly ? 'all' : channel;
     dealMode = !readOnly && channel === 'admin' ? deal : null;
@@ -411,7 +418,7 @@
 
     // রোল লেবেল শুধু readOnly মোডে এবং অন্তত একজনের id থাকলে
     roleInfo = readOnly && (customerId || riderId)
-      ? { customerId, customerName, riderId, riderName }
+      ? { customerId, customerName, riderId, riderName, customerLabel, riderLabel }
       : null;
     renderLegend();
 
@@ -424,7 +431,7 @@
     const { data: { user } } = await supabase.auth.getUser();
     currentUserId = user?.id || null;
 
-    const { data: messages, error } = await getChatMessages(requestId, activeChannelName);
+    const { data: messages, error } = await getChatMessages(requestId, activeChannelName, activeKind);
     loadingEl.style.display = 'none';
     messagesEl.innerHTML = '';
 
@@ -441,15 +448,22 @@
     // দরকার নাই — এডমিন শুধু ডিসপিউটের সময় একবার হিস্ট্রি দেখবে
     cleanupChannel();
     renderDealBar();
+    if (activeKind === 'local_ride' && !readOnly) {
+      // লোকাল রাইড চ্যাট কনফার্ম থেকে সম্পন্নের ২৪ ঘণ্টা পর্যন্ত খোলা (DB: local_ride_chat_open)
+      const { data: isOpen } = await supabase.rpc('local_ride_chat_open', { p_req: requestId });
+      if (activeRequestId !== requestId) return;
+      inputRowEl.style.display = isOpen ? 'flex' : 'none';
+      headerSubEl.textContent = isOpen ? 'সরাসরি মেসেজ' : 'চ্যাট শেষ হয়েছে';
+    }
     if (!readOnly) {
-      markMessagesRead(requestId, activeChannelName);
+      markMessagesRead(requestId, activeChannelName, activeKind);
       activeChannel = subscribeToChatMessages(requestId, (newMsg) => {
         appendMessage(newMsg);
         if (dealMode) renderDealBar();
         if (newMsg.sender_id !== currentUserId) {
-          markMessagesRead(requestId, activeChannelName);
+          markMessagesRead(requestId, activeChannelName, activeKind);
         }
-      }, activeChannelName);
+      }, activeChannelName, activeKind);
     }
 
     inputEl.value = '';
@@ -468,7 +482,7 @@
     inputEl.value = '';
     sendBtn.disabled = true;
 
-    const { error } = await sendChatMessage(activeRequestId, text, null, activeChannelName);
+    const { error } = await sendChatMessage(activeRequestId, text, null, activeChannelName, activeKind);
 
     sendBtn.disabled = false;
     if (error) {
@@ -526,7 +540,7 @@
       return;
     }
 
-    const { error: sendError } = await sendChatMessage(activeRequestId, '', url, activeChannelName);
+    const { error: sendError } = await sendChatMessage(activeRequestId, '', url, activeChannelName, activeKind);
     cameraBtn.disabled = false;
     galleryBtn.disabled = false;
 
