@@ -720,7 +720,106 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       users.forEach((u) => container.appendChild(renderUser(u)));
     }
 
+    // ===== পেজিনেশন + সার্ভার-সাইড সার্চ (সব ইউজার একসাথে আনা/আঁকা বন্ধ) =====
+    const PAGE_SIZE = 50;
+    let totalUsers = 0;
+    let reqSeq = 0;
+    const moreWrap = document.createElement('div');
+    moreWrap.style.cssText = 'display:none;text-align:center;padding:16px 0 4px;';
+    const moreBtn = document.createElement('button');
+    moreBtn.type = 'button';
+    moreBtn.style.cssText = 'background:#fff;border:1.5px solid #E5EAF0;color:#1B2A4A;padding:12px 22px;border-radius:14px;font-weight:700;font-size:0.85rem;cursor:pointer;';
+    moreWrap.appendChild(moreBtn);
+    container.insertAdjacentElement('afterend', moreWrap);
+    moreBtn.addEventListener('click', () => fetchUsers({ append: true }));
+
+    function userQuery(from, to, withCount) {
+      let qy = supabase
+        .from('profiles')
+        .select('id, full_name, phone, avatar_url, upazila, blood_group, role, is_blocked, is_club_owner, is_shop_owner, created_at', withCount ? { count: 'exact' } : undefined);
+      if (activeFilter === 'pending') qy = qy.in('id', Object.keys(pendingDeletions));
+      const raw = searchInput.value.trim().replace(/[,()%*\\"]/g, ' ').replace(/\s+/g, ' ').trim();
+      if (raw) {
+        // +৮৮ / ০১… ভিন্ন ফরম্যাটেও নম্বর মেলাতে শুধু অঙ্ক দিয়ে খুঁজি
+        const digits = raw.replace(/\D/g, '').replace(/^88/, '');
+        qy = qy.or('full_name.ilike.%' + raw + '%,phone.ilike.%' + (digits.length >= 3 ? digits : raw) + '%');
+      }
+      return qy.order('created_at', { ascending: false }).order('id', { ascending: true }).range(from, to);
+    }
+
+    // opts: append (আরও দেখুন) | silent (অ্যাকশনের পর স্কেলিটন ছাড়া রিফ্রেশ, লোড করা সংখ্যা ধরে) | wait (ডিলিট-ডেটার প্রমিস)
+    async function fetchUsers(opts) {
+      const append = !!(opts && opts.append);
+      const silent = !!(opts && opts.silent);
+      const wait = opts && opts.wait;
+      const seq = ++reqSeq;
+      if (!append && !silent) {
+        container.innerHTML = (window.SFSkeleton ? window.SFSkeleton.html('row', 6) : '<p style="text-align:center;color:#64748B;padding:40px 0;">লোড হচ্ছে...</p>');
+        moreWrap.style.display = 'none';
+        emptyState.style.display = 'none';
+      }
+      if (append) { moreBtn.disabled = true; moreBtn.textContent = 'লোড হচ্ছে…'; }
+      if (wait && activeFilter === 'pending') await wait;
+
+      const from = append ? allUsers.length : 0;
+      const to = append ? from + PAGE_SIZE - 1 : Math.max(PAGE_SIZE, silent ? allUsers.length : 0) - 1;
+      let rows = [];
+      let count = null;
+      if (activeFilter === 'pending' && Object.keys(pendingDeletions).length === 0) {
+        count = 0;
+      } else {
+        const r = await userQuery(from, to, !append);
+        if (seq !== reqSeq) return;
+        if (r.error) {
+          container.innerHTML = `<p style="text-align:center;color:#D14343;padding:40px 0;">লোড করা যায়নি: ${escHtml(r.error.message)}</p>`;
+          return;
+        }
+        rows = r.data || [];
+        count = r.count;
+      }
+
+      // লিস্টিং শুধু এই পেজের ইউজারদের (সব লিস্টিং আনা বন্ধ)
+      const byUser = {};
+      const ids = rows.map((u) => u.id);
+      if (ids.length) {
+        const lr = await supabase
+          .from('listings')
+          .select('id, user_id, title, category, status, price, upazila, created_at')
+          .neq('category', 'online-shop') // শপ প্রোডাক্ট এখানে গণনা হবে না — ম্যানেজ হয় admin/shops থেকে
+          .in('user_id', ids)
+          .order('created_at', { ascending: false });
+        if (seq !== reqSeq) return;
+        (lr.data || []).forEach((l) => { (byUser[l.user_id] = byUser[l.user_id] || []).push(l); });
+      }
+      if (wait) await wait; // ডিলিটের অপেক্ষার ব্যাজ আঁকার আগে তৈরি থাকতে হবে
+      if (seq !== reqSeq) return;
+
+      const batch = rows.map((p) => ({ ...p, listingCount: (byUser[p.id] || []).length, userListings: byUser[p.id] || [] }));
+      allUsers = append ? allUsers.concat(batch) : batch;
+      if (count != null) totalUsers = count;
+      if (!append) container.innerHTML = '';
+      batch.forEach((u) => container.appendChild(renderUser(u)));
+      emptyState.style.display = allUsers.length ? 'none' : 'flex';
+      resultCount.textContent = 'মোট ' + bnNum(totalUsers) + ' জন ইউজার' + (allUsers.length < totalUsers ? ' · ' + bnNum(allUsers.length) + ' জন দেখানো হচ্ছে' : '');
+      const more = allUsers.length < totalUsers;
+      moreWrap.style.display = more ? 'block' : 'none';
+      moreBtn.disabled = false;
+      moreBtn.textContent = 'আরও ' + bnNum(Math.min(PAGE_SIZE, totalUsers - allUsers.length)) + ' জন দেখুন';
+    }
+
+    // সার্চ/ফিল্টার বদলালে নতুন করে প্রথম পেজ থেকে
     function applySearch() {
+      fetchUsers({ wait: null });
+    }
+
+    // প্রথম লোড ও অ্যাকশনের (ব্লক/ডিলিট/রিস্টোর…) পর রিফ্রেশ: ডিলিট-ডেটা সমান্তরালে
+    async function loadUsers() {
+      const dp = loadDeletionData();
+      await fetchUsers({ silent: allUsers.length > 0, wait: dp });
+    }
+
+    // পুরনো (সব ইউজার একসাথে, আর ব্যবহার হয় না; পরে মুছে ফেলা যাবে)
+    function applySearchOld() {
       const q = searchInput.value.trim().toLowerCase();
       let base = allUsers;
       if (activeFilter === 'pending') {
@@ -741,7 +840,8 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       renderList(filtered);
     }
 
-    async function loadUsers() {
+    // পুরনো (সব প্রোফাইল ও লিস্টিং একসাথে আনত; আর ব্যবহার হয় না; পরে মুছে ফেলা যাবে)
+    async function loadUsersOld() {
       container.innerHTML = (window.SFSkeleton ? window.SFSkeleton.html('row', 6) : '<p style="text-align:center;color:#64748B;padding:40px 0;">লোড হচ্ছে...</p>');
 
       // Supabase একবারে সর্বোচ্চ ১০০০ রো দেয়, তাই পেজ ধরে ধরে সব আনা হয় (আগে ১০০০-এর পরের ইউজার লিস্টে আসত না)
@@ -794,7 +894,8 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       applySearch();
     }
 
-    searchInput.addEventListener('input', applySearch);
+    let searchTimer = 0;
+    searchInput.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(applySearch, 300); });
 
     document.querySelectorAll('.filter-tab').forEach((btn) => {
       btn.addEventListener('click', () => {
