@@ -1547,7 +1547,7 @@ const upazilas = [
   import { initFoldSections } from '../../lib/foldSections.js';
   initFoldSections();
   import { compressImage } from '../../lib/imageCompress.js';
-  import { fetchRetry } from '../../lib/netSafe.js';
+  import { fetchRetry, dbRetry, isNetError } from '../../lib/netSafe.js';
   import { isNativeApp } from '../../lib/native-bridge.js';
   import { subscribeToPush } from '../../lib/push.js';
   import { reportError } from '../../lib/errorReporter.js';
@@ -2124,16 +2124,16 @@ const upazilas = [
 
     setLoading(donorGroupConfirm, true, 'চালু হচ্ছে...');
 
-    const { error } = await supabase
+    const { error } = await dbRetry(() => supabase
       .from('profiles')
       .update({ blood_group: group, is_blood_donor: true })
-      .eq('id', currentUserId);
+      .eq('id', currentUserId));
 
     setLoading(donorGroupConfirm, false);
 
     if (error) {
       reportDbError('profile_donor_enable', 'ডোনার চালু করা ব্যর্থ', error);
-      showMsg(donorGroupMessage, 'আপডেট ব্যর্থ, আবার চেষ্টা করুন');
+      showMsg(donorGroupMessage, isNetError(error) ? 'নেট দুর্বল, আবার চেষ্টা করুন' : 'আপডেট ব্যর্থ, আবার চেষ্টা করুন');
       return;
     }
 
@@ -2320,13 +2320,16 @@ const upazilas = [
     currentUserEmail = session.user.email;
     currentAccessToken = session.access_token;
 
-    const { data: profile, error: profileLoadError } = await supabase
+    const { data: profile, error: profileLoadError } = await dbRetry(() => supabase
       .from('profiles')
       .select('full_name, phone, recovery_email, blood_group, upazila, avatar_url, is_blood_donor, donor_resume_on, club_id, role, is_shop_owner, is_club_owner')
       .eq('id', currentUserId)
-      .single();
+      .single());
 
-    if (profileLoadError) reportDbError('profile_load', 'প্রোফাইল লোড ব্যর্থ', profileLoadError);
+    if (profileLoadError) {
+      reportDbError('profile_load', 'প্রোফাইল লোড ব্যর্থ', profileLoadError);
+      if (isNetError(profileLoadError)) window.showToast?.('নেট দুর্বল, পেজটা আবার খুলুন', 'error');
+    }
 
     if (profile) {
       currentProfile = profile;
@@ -2511,13 +2514,13 @@ const upazilas = [
       updates.donor_resume_on = null;
     }
 
-    const { error } = await supabase.from('profiles').update(updates).eq('id', currentUserId);
+    const { error } = await dbRetry(() => supabase.from('profiles').update(updates).eq('id', currentUserId));
 
     setLoading(saveProfileBtn, false);
 
     if (error) {
       reportDbError('profile_save', 'প্রোফাইল সেভ ব্যর্থ', error);
-      showMsg(profileMessage, 'সেভ করতে সমস্যা হয়েছে: ' + error.message);
+      showMsg(profileMessage, isNetError(error) ? 'নেট দুর্বল, আবার সেভ করুন' : 'সেভ করতে সমস্যা হয়েছে: ' + error.message);
       return;
     }
 

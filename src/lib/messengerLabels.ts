@@ -22,7 +22,7 @@ async function graph(path: string, pageToken: string, body: Record<string, strin
   const res = await fetch(GRAPH + path + '?access_token=' + encodeURIComponent(pageToken), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    signal: AbortSignal.timeout(5000),
+    signal: AbortSignal.timeout(10000),
     body: JSON.stringify(body),
   });
   const data: any = await res.json().catch(() => null);
@@ -51,7 +51,9 @@ export async function addLabel(ctx: { db: any; pageToken: string; sandbox?: unkn
     if (have.includes(key)) { conv.labels = have; return; }
     if (!ctx.sandbox && ctx.pageToken) {
       const id = await fbLabelId(ctx.db, ctx.pageToken, key);
-      await graph('/' + encodeURIComponent(id) + '/label', ctx.pageToken, { user: conv.psid });
+      const attach = () => graph('/' + encodeURIComponent(id) + '/label', ctx.pageToken, { user: conv.psid });
+      // টাইমআউটে একবার আবার চেষ্টা (একই লেবেল দুবার বসালে ক্ষতি নেই)
+      await attach().catch((e: any) => { if (e?.name !== 'TimeoutError') throw e; return attach(); });
     }
     conv.labels = [...have, key];
     await ctx.db.from('messenger_conversations').update({ labels: conv.labels }).eq('id', conv.id);

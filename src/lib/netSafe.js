@@ -48,6 +48,16 @@ export async function storageUpload(supabase, bucket, path, blob, opts = {}, onR
   return { error };
 }
 
+// supabase কোয়েরি ({ data, error }) নেট-এররে আবার চালায়; শুধু বারবার চালালে ক্ষতি নেই এমন কাজে
+export async function dbRetry(run) {
+  let res = await run();
+  for (let attempt = 1; attempt <= DELAYS.length && res.error && isNetError(res.error); attempt += 1) {
+    await pause(attempt);
+    res = await run();
+  }
+  return res;
+}
+
 export async function fetchRetry(url, init, onRetry) {
   for (let attempt = 0; ; attempt += 1) {
     if (attempt) await pause(attempt, onRetry);
