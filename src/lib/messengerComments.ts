@@ -206,19 +206,28 @@ export async function handleFeedChange(ctx: Ctx, entryId: string, change: any): 
   if (pubText && wantsInbox && !privOk && /ইনবক্স|inbox|মেসেজ/i.test(pubText)) {
     pubText = (name ? name.replace(/\s+/g, ' ').slice(0, 40) + ', ' : '') + 'বিস্তারিত জানতে অনুগ্রহ করে আমাদের পেজে একটি মেসেজ দিন, আমরা দ্রুত জানিয়ে দেব';
   }
+  // কমেন্টের উত্তরই মুখ্য: AI পাবলিক উত্তর না দিলেও (বা লিংক বাদ পড়ে খালি হলেও) প্রশ্ন/অর্ডারে কমেন্টে উত্তর যাবেই; ইনবক্স অতিরিক্ত
+  if (!pubText && wantsInbox) {
+    const nm = name ? name.replace(/\s+/g, ' ').slice(0, 40) + ', ' : '';
+    const core = needsHuman ? '' : (privText || '').split('।').map((s) => s.trim()).filter((s) => s && !/^আসসালামু|কমেন্ট করার জন্য|ইনবক্স/.test(s)).join('। ');
+    pubText = core.length >= 20
+      ? (nm + core + '।').slice(0, 399)
+      : nm + 'আপনার কমেন্টের জন্য ধন্যবাদ। প্রশ্নটা পেয়েছি, আমাদের একজন প্রতিনিধি দেখে এখানেই জানাবেন।';
+  }
   if (pubText) {
-    const r = await graphPost('/' + encodeURIComponent(commentId) + '/comments', ctx.pageToken, { message: pubText });
+    let r = await graphPost('/' + encodeURIComponent(commentId) + '/comments', ctx.pageToken, { message: pubText });
+    if (!r.ok && r.error === 'TimeoutError') r = await graphPost('/' + encodeURIComponent(commentId) + '/comments', ctx.pageToken, { message: pubText }); // একবার আবার চেষ্টা
     pubOk = r.ok; if (!r.ok) errs.push('পাবলিক: ' + r.error);
   }
   await set({
     kind: d.kind,
-    status: pubOk || privOk ? (needsHuman ? 'human' : 'replied') : 'error',
+    status: pubOk || privOk ? (needsHuman || (pubText && !pubOk) ? 'human' : 'replied') : 'error',
     public_reply: pubOk ? pubText : null,
     private_reply: privOk ? privText : null,
     reason: errs.length ? errs.join(' | ').slice(0, 300) : (needsHuman ? (d.reason || 'বটের কাছে উত্তর নেই, প্রতিনিধি জানাবেন') : d.reason),
     replied_at: pubOk || privOk ? new Date().toISOString() : null,
   });
-  if (needsHuman && (pubOk || privOk)) await notifyHuman(ctx, name, message, 'উত্তর প্রতিনিধিকে দিতে হবে');
+  if ((needsHuman || (pubText && !pubOk)) && (pubOk || privOk)) await notifyHuman(ctx, name, message, pubText && !pubOk ? 'কমেন্টে উত্তর যায়নি' : 'উত্তর প্রতিনিধিকে দিতে হবে');
   if (errs.length) {
     await reportServerError(ctx.db, { route: ROUTE, action: 'messenger_comment_reply', title: 'কমেন্টের উত্তর যায়নি', message: errs.join(' | ').slice(0, 300), code: null, status: 502 });
   }

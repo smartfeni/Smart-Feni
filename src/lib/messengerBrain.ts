@@ -74,6 +74,7 @@ export function cleanAnswer(raw: unknown): string | null {
       const x = new URL(u.replace(/[.,!?।]+$/, ''));
       const host = x.hostname.replace(/^www\./, '');
       const path = x.pathname.replace(/\/$/, '') || '/';
+      if (host === 'play.google.com' && path === '/store/apps/details' && /^\?id=com\.smartfeni\.(app|pro)$/.test(x.search)) return 'https://play.google.com' + path + x.search;
       if (host !== 'smartfeni.com') { dropped = true; return ''; }
       if (path === '/market/shop' && /^\?id=[0-9a-f-]{36}$/i.test(x.search)) return SITE + path + x.search;
       if (x.search && ok.has(path + x.search)) return SITE + path + x.search;
