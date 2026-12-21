@@ -70,7 +70,8 @@ export const POST: APIRoute = async ({ request }) => {
     const floor = Date.now() - DAYS * 86400000;
     const wmTime = wm?.value ? Date.parse(wm.value) : NaN;
     const learnFrom = Number.isFinite(wmTime) && wmTime > floor ? wmTime : floor;
-    const markDone = () => db.from('site_settings').upsert({ key: LEARN_KEY, value: runAt, updated_at: runAt }, { onConflict: 'key' });
+    let doneAt = runAt; // কতদূর পর্যন্ত দেখা হলো (১২০-র সীমা ছুঁলে শেষ নেওয়া উত্তরের সময়)
+    const markDone = () => db.from('site_settings').upsert({ key: LEARN_KEY, value: doneAt, updated_at: runAt }, { onConflict: 'key' });
     const since = new Date(floor).toISOString();
     const { data: convs } = await db.from('messenger_conversations').select('id, psid').gte('last_message_at', since).limit(400);
     const ids = (convs || []).filter((c: any) => !String(c.psid || '').startsWith(SANDBOX_PREFIX)).map((c: any) => c.id);
@@ -80,9 +81,9 @@ export const POST: APIRoute = async ({ request }) => {
       .in('conversation_id', ids).gte('created_at', since).order('created_at', { ascending: true }).limit(3000);
     const byConv = new Map<string, any[]>();
     (msgs || []).forEach((m: any) => { if (m.text) { const a = byConv.get(m.conversation_id) || []; a.push(m); byConv.set(m.conversation_id, a); } });
-    const pairs: string[] = [];
+    const cand: { t: number; s: string }[] = [];
     for (const list of byConv.values()) {
-      for (let i = 0; i < list.length && pairs.length < MAX_PAIRS; i++) {
+      for (let i = 0; i < list.length; i++) {
         if (list[i].direction !== 'admin') continue;
         if (Date.parse(list[i].created_at) <= learnFrom) continue;
         const ans = String(list[i].text).replace(/\s+/g, ' ').trim();
@@ -93,10 +94,18 @@ export const POST: APIRoute = async ({ request }) => {
           if (list[j].direction === 'in' && !String(list[j].text).startsWith('[')) qs.unshift(String(list[j].text).replace(/\s+/g, ' ').trim().slice(0, 300));
         }
         if (!qs.length) continue;
-        pairs.push(`কাস্টমার: ${qs.join(' / ')}\nপ্রতিনিধি: ${ans.slice(0, 500)}`);
+        cand.push({ t: Date.parse(list[i].created_at), s: `কাস্টমার: ${qs.join(' / ')}\nপ্রতিনিধি: ${ans.slice(0, 500)}` });
       }
     }
-    if (!pairs.length) { await markDone(); return json({ ok: true, added: 0, note: 'আগের বারের পর প্রতিনিধির নতুন কোনো উত্তর নেই' }); }
+    cand.sort((a, b) => a.t - b.t);
+    const truncated = cand.length > MAX_PAIRS;
+    const used = cand.slice(0, MAX_PAIRS);
+    const pairs = used.map((c) => c.s);
+    if (truncated) doneAt = new Date(used[used.length - 1].t).toISOString();
+    const lastTxt = Number.isFinite(wmTime) && wmTime > floor
+      ? ' (শেষ চাপ ' + new Date(wmTime).toLocaleString('bn-BD', { timeZone: 'Asia/Dhaka', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) + ')'
+      : '';
+    if (!pairs.length) { await markDone(); return json({ ok: true, added: 0, note: 'আগের বারের পর' + lastTxt + ' প্রতিনিধির নতুন কোনো উত্তর নেই' }); }
 
     const { data: existing } = await db.from('bot_faq').select('question').limit(1000);
     const known = (existing || []).map((r: any) => '- ' + String(r.question).slice(0, 150)).join('\n');
@@ -149,12 +158,12 @@ ${pairs.join('\n\n')}
       .filter((r) => { const w = words(r.question); if (seen.some((x) => similar(w, x))) return false; seen.push(w); return true; })
       .slice(0, MAX_NEW)
       .map((r) => ({ ...r, is_active: false, source: 'learned', created_by: u.user.id }));
-    if (!rows.length) { await markDone(); return json({ ok: true, added: 0, note: 'নতুন কিছু পাওয়া যায়নি, যা পাওয়া গেছে তা আগেই আছে' }); }
+    if (!rows.length) { await markDone(); return json({ ok: true, added: 0, more: truncated, note: 'নতুন কিছু পাওয়া যায়নি, যা পাওয়া গেছে তা আগেই আছে' + (truncated ? '। আরও উত্তর বাকি আছে, আবার চাপুন' : '') }); }
     const { error: insErr } = await db.from('bot_faq').insert(rows);
     if (insErr) throw insErr;
     await markDone();
     clearKnowledgeCache();
-    return json({ ok: true, added: rows.length });
+    return json({ ok: true, added: rows.length, more: truncated, note: truncated ? 'আরও উত্তর বাকি আছে, আবার চাপুন' : undefined });
   } catch (e: any) {
     await reportServerError(db, { route: ROUTE, action: 'messenger_learn', title: 'বট শেখানো কাজ করেনি', message: String(e?.message || e).slice(0, 300), code: e?.code || null, status: 500 });
     return json({ error: 'হয়নি, আবার চেষ্টা করুন' }, 500);
