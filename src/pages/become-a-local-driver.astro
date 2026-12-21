@@ -188,6 +188,7 @@ const guideSteps = [
   <script>
     import { supabase } from '../lib/supabase.js';
     import { compressImage, isHeicFile } from '../lib/imageCompress.js';
+    import { storageUpload, retryText } from '../lib/netSafe.js';
 
     const $ = (id) => document.getElementById(id);
     const MAX_AREAS = 3;
@@ -436,20 +437,9 @@ const guideSteps = [
     // ডিসে ২০২৬: মোবাইল নেট মাঝপথে কাটলে ("Failed to fetch") আরও ২ বার চেষ্টা (২ ও ৪ সেকেন্ড পর)।
     // আগের চেষ্টায় ফাইল আসলে উঠে গিয়ে থাকলে "already exists" = সফল ধরা হয়।
     async function uploadTo(bucket, path, file) {
-      let lastMsg = '';
-      for (let i = 0; i < 3; i++) {
-        if (i > 0) await new Promise((r) => setTimeout(r, i * 2000));
-        try {
-          const { error } = await supabase.storage.from(bucket).upload(path, file, { contentType: file.type || 'image/jpeg', upsert: false });
-          if (!error) return;
-          lastMsg = error.message || String(error);
-          if (i > 0 && /already exists|Duplicate/i.test(lastMsg)) return;
-          if (!/fetch|network|timeout|timed out|load failed|aborted|5\d\d/i.test(lastMsg)) break; // নেটের সমস্যা নয় → আর চেষ্টা নয়
-        } catch (e) {
-          lastMsg = String((e && e.message) || e);
-        }
-      }
-      throw new Error('UPLOAD:' + lastMsg);
+      const { error } = await storageUpload(supabase, bucket, path, file, { contentType: file.type || 'image/jpeg', upsert: false },
+        (n, t) => { $('ldSubmit').textContent = retryText(n, t); });
+      if (error) throw new Error('UPLOAD:' + (error.message || error));
     }
 
     // ===== সাবমিট =====

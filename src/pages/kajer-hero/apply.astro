@@ -276,6 +276,7 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
   <script>
     import { supabase } from '../../lib/supabase.js';
     import { compressImage, isHeicFile } from '../../lib/imageCompress.js';
+    import { storageUpload, retryText } from '../../lib/netSafe.js';
     import { blockMarkup } from '../../lib/sfLoader.js';
     import { createSFMap, sfCenterPin } from '../../lib/sfMap.js';
 
@@ -532,22 +533,10 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
     async function upload(bucket, path, file, label) {
       const prev = uploaded.get(file);
       if (prev && prev.bucket === bucket) { upDone += 1; showProgress(); return prev.path; }
-      let lastMsg = '';
-      for (let attempt = 0; attempt < 3; attempt += 1) {
-        try {
-          const { error } = await supabase.storage.from(bucket).upload(path, file, { contentType: file.type || 'image/jpeg', upsert: false });
-          if (!error) { uploaded.set(file, { bucket, path }); upDone += 1; showProgress(); return path; }
-          lastMsg = String(error.message || error);
-          // আগের চেষ্টায় আসলে আপলোড হয়ে গিয়েছিল (শুধু রেসপন্স আসেনি)
-          if (attempt > 0 && /already exists|duplicate/i.test(lastMsg)) { uploaded.set(file, { bucket, path }); upDone += 1; showProgress(); return path; }
-          if (!isNetErr(lastMsg)) break;
-        } catch (e) {
-          lastMsg = String((e && e.message) || e);
-          if (!isNetErr(lastMsg)) break;
-        }
-        if (attempt < 2) await sleep(1500 * (attempt + 1));
-      }
-      throw new Error('UPLOAD[' + label + ',' + Math.round((file.size || 0) / 1024) + 'KB,' + (file.type || '?') + ']:' + lastMsg);
+      const { error } = await storageUpload(supabase, bucket, path, file, { contentType: file.type || 'image/jpeg', upsert: false },
+        (n, t) => { $('khNext').textContent = retryText(n, t); });
+      if (!error) { uploaded.set(file, { bucket, path }); upDone += 1; showProgress(); return path; }
+      throw new Error('UPLOAD[' + label + ',' + Math.round((file.size || 0) / 1024) + 'KB,' + (file.type || '?') + ']:' + (error.message || error));
     }
 
     // ===== সাবমিট =====
