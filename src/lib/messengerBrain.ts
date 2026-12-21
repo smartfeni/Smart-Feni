@@ -36,7 +36,8 @@ const CATEGORY_URL_OVERRIDE: Record<string, string> = { 'local-ride': '/ride', c
 const categoryUrl = (slug: string) => CATEGORY_URL_OVERRIDE[slug] || `/services/${slug}`;
 
 // সাইটের মূল পাতা (ক্যাটাগরির বাইরে) — বট লিংক দিতে পারে
-const EXTRA_PATHS = ['/market', '/ride', '/magic-map', '/kajer-hero', '/services/blood', '/services/doctor-directory', '/my-orders', '/pro-app'];
+const EXTRA_PATHS = ['/market', '/ride', '/magic-map', '/kajer-hero', '/services/blood', '/services/doctor-directory', '/my-orders', '/pro-app',
+  '/kajer-hero/apply', '/become-a-local-driver', '/become-a-shop-owner', '/become-a-clinic-rep', '/become-a-club-owner'];
 
 export function allowedPaths(): Set<string> {
   const set = new Set<string>(['/', ...EXTRA_PATHS]);

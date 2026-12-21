@@ -73,7 +73,7 @@ export const POST: APIRoute = async ({ request }) => {
     let doneAt = runAt; // কতদূর পর্যন্ত দেখা হলো (১২০-র সীমা ছুঁলে শেষ নেওয়া উত্তরের সময়)
     const markDone = () => db.from('site_settings').upsert({ key: LEARN_KEY, value: doneAt, updated_at: runAt }, { onConflict: 'key' });
     const since = new Date(floor).toISOString();
-    const { data: convs } = await db.from('messenger_conversations').select('id, psid').gte('last_message_at', since).limit(400);
+    const { data: convs } = await db.from('messenger_conversations').select('id, psid').gte('last_message_at', new Date(learnFrom).toISOString()).limit(400);
     const ids = (convs || []).filter((c: any) => !String(c.psid || '').startsWith(SANDBOX_PREFIX)).map((c: any) => c.id);
     if (!ids.length) return json({ ok: true, added: 0, note: 'গত ৩০ দিনে কোনো কথোপকথন নেই' });
     const { data: msgs } = await db.from('messenger_messages')
@@ -91,7 +91,10 @@ export const POST: APIRoute = async ({ request }) => {
         const qs: string[] = [];
         for (let j = i - 1; j >= 0 && qs.length < 3; j--) {
           if (list[j].direction === 'admin') break;
-          if (list[j].direction === 'in' && !String(list[j].text).startsWith('[')) qs.unshift(String(list[j].text).replace(/\s+/g, ' ').trim().slice(0, 300));
+          if (list[j].direction === 'in' && !String(list[j].text).startsWith('[')) {
+            const qt = String(list[j].text).replace(/\s+/g, ' ').trim();
+            if (qt.length >= 6) qs.unshift(qt.slice(0, 300)); // "ওকে/বলেন" জাতীয় ছোট মেসেজ প্রশ্ন নয়
+          }
         }
         if (!qs.length) continue;
         cand.push({ t: Date.parse(list[i].created_at), s: `কাস্টমার: ${qs.join(' / ')}\nপ্রতিনিধি: ${ans.slice(0, 500)}` });
@@ -117,6 +120,7 @@ export const POST: APIRoute = async ({ request }) => {
 
 কঠোর নিয়ম:
 - শুধু প্রতিনিধির উত্তরে স্পষ্ট লেখা তথ্য। নিজে কিছু যোগ করবে না, দাম/সময় বানাবে না।
+- প্রতিনিধির উত্তরে smartfeni.com-এর লিংক (আবেদন/ডাউনলোড পেজ) থাকলে সেটা উত্তরে হুবহু রাখবে।
 - কোনো মানুষের নাম, ফোন নম্বর, ঠিকানা, অর্ডার নম্বর, TrxID বা একজন কাস্টমারের নির্দিষ্ট অর্ডারের কথা রাখবে না।
 - "অপেক্ষা করুন", "দেখছি", "ধন্যবাদ" জাতীয় সাধারণ কথা বাদ।
 - নিচের "আগে থেকেই আছে" প্রশ্নগুলোর মতো প্রশ্ন আবার বানাবে না।
@@ -158,7 +162,7 @@ ${pairs.join('\n\n')}
       .filter((r) => { const w = words(r.question); if (seen.some((x) => similar(w, x))) return false; seen.push(w); return true; })
       .slice(0, MAX_NEW)
       .map((r) => ({ ...r, is_active: false, source: 'learned', created_by: u.user.id }));
-    if (!rows.length) { await markDone(); return json({ ok: true, added: 0, more: truncated, note: 'নতুন কিছু পাওয়া যায়নি, যা পাওয়া গেছে তা আগেই আছে' + (truncated ? '। আরও উত্তর বাকি আছে, আবার চাপুন' : '') }); }
+    if (!rows.length) { await markDone(); return json({ ok: true, added: 0, more: truncated, note: 'নতুন কিছু পাওয়া যায়নি (' + pairs.length + 'টা উত্তর দেখা হলো, AI ' + items.length + 'টা প্রশ্নোত্তর বের করেছে, বাকি সব আগেই আছে বা বাদ পড়েছে)' + (truncated ? '। আরও উত্তর বাকি আছে, আবার চাপুন' : '') }); }
     const { error: insErr } = await db.from('bot_faq').insert(rows);
     if (insErr) throw insErr;
     await markDone();
