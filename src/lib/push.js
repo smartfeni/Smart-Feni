@@ -229,6 +229,13 @@ async function syncNativeToken(session) {
     const [lastUserId, lastTime] = (localStorage.getItem(SYNC_KEY) || '').split(':');
     if (lastUserId === session.user.id && Date.now() - Number(lastTime) < SYNC_INTERVAL_MS) return;
 
+    // ব্যর্থ হলে প্রতি পেজ লোডে আবার নয়: একই ইউজারের জন্য কমপক্ষে ১০ মিনিট ব্যবধান।
+    // (ধীর নেটে এই রিকোয়েস্ট ~৫ সেকেন্ড ঝুলে পেজ লোডের ব্যান্ডউইথ কাড়ত: ৮৬৩ ডিভাইসে সপ্তাহে ৪,৯২১ ফেল)
+    const tryKey = 'smartfeni_push_last_try';
+    const lastTry = lastUserId === session.user.id ? Number(localStorage.getItem(tryKey) || 0) : 0;
+    if (lastTry && Date.now() - lastTry < 10 * 60 * 1000) return;
+    localStorage.setItem(tryKey, String(Date.now()));
+
     const { PushNotifications } = await import('@capacitor/push-notifications');
 
     // ফোনের সেটিংসে অনুমতি না থাকলে কিছু করি না (অনুমতি চাওয়া প্রম্পটের কাজ)
@@ -372,11 +379,12 @@ export function initNativePushLifecycle() {
       return;
     }
     if (session && (event === 'INITIAL_SESSION' || event === 'SIGNED_IN')) {
-      setTimeout(() => syncNativeToken(session), 0);
+      // অ্যাপ খোলার মুহূর্তে (INITIAL_SESSION) ৪ সেকেন্ড পরে, যাতে পেজ লোডের সাথে নেটওয়ার্কে পাল্লা না দেয়; নতুন লগইনে সাথে সাথে
+      setTimeout(() => syncNativeToken(session), event === 'INITIAL_SESSION' ? 4000 : 0);
     }
     // অ্যাপ খুলেছে কিন্তু লগইন নেই → গেস্ট ডিভাইস হিসেবে রেজিস্টার (অনুমতি থাকলে)
     if (!session && event === 'INITIAL_SESSION') {
-      setTimeout(registerGuestDevice, 0);
+      setTimeout(registerGuestDevice, 4000);
     }
   });
 }
