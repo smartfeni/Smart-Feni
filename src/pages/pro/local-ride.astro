@@ -153,6 +153,15 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
     .pl-line { background: #fff; border: 1.5px solid #D5DCE8; color: #1B2A4A; }
     .pl-danger { background: #FFF0EA; color: #D14343; }
     .pl-btn:disabled { opacity: .6; cursor: default; }
+    .pl-hint2 { margin: 6px 0 0; font-size: 12.5px; color: #5B6B86; }
+    .pl-bar { display: flex; gap: 8px; margin-top: 10px; align-items: stretch; }
+    .pl-main { flex: 1; min-width: 0; height: 50px; border: 0; border-radius: 14px; padding: 0 10px; font-family: inherit; font-size: 15px; font-weight: 700; color: #fff; cursor: pointer; white-space: nowrap; }
+    .pl-main:disabled { opacity: .6; cursor: default; }
+    .pl-ic { position: relative; flex: none; width: 50px; height: 50px; border-radius: 14px; border: 1.5px solid #D5DCE8; background: #fff; color: #1B2A4A; display: inline-flex; align-items: center; justify-content: center; font-size: 18px; cursor: pointer; text-decoration: none; font-family: inherit; padding: 0; }
+    .pl-ic-pri { background: #FF6B35; border-color: #FF6B35; color: #fff; }
+    .pl-ic:disabled { opacity: .6; }
+    .pl-ibdg { position: absolute; top: -7px; right: -7px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: #D14343; color: #fff; font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center; border: 2px solid #fff; box-sizing: border-box; }
+    .pl-bar .sf-more-btn { width: 50px; min-width: 50px; height: 50px; min-height: 50px; }
     .pl-offer-in { display: none; gap: 8px; margin-top: 10px; }
     .pl-offer-in.on { display: flex; }
     .pl-offer-in input { flex: 1; min-width: 0; border: 1.5px solid #D5DCE8; border-radius: 12px; padding: 0 12px; min-height: 46px; font-size: 15px; font-family: inherit; box-sizing: border-box; }
@@ -202,6 +211,7 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
     let editAreas = [];
     let editUpazilas = [];
     const reportedIds = new Set();
+    let unreadMap = {};       // request_id -> যাত্রীর আনরিড মেসেজ সংখ্যা
 
     function toast(msg, type) { if (typeof window.showToast === 'function') window.showToast(msg, type || 'error'); }
     function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
@@ -692,71 +702,95 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
       card.appendChild(meta);
       if (t.note) card.appendChild(el('p', 'pl-note', t.note));
 
+      const cMs = t.completed_at ? new Date(t.completed_at).getTime() : 0;
+      const recent = Date.now() - cMs <= 24 * 60 * 60 * 1000;
+      const hasReport = !!(t.has_open_report || reportedIds.has(t.id));
+      const mineNote = () => {
+        const mine = el('p', 'pl-mine', 'আপনার রিপোর্ট জমা আছে, অ্যাডমিন দেখছেন। ');
+        const sl = el('a', null, 'সাপোর্ট চ্যাট খুলুন'); sl.href = '/pro/support'; sl.style.cssText = 'font-weight:700;text-decoration:underline;';
+        mine.appendChild(sl);
+        return mine;
+      };
+      const reportFlow = async (btn) => {
+        const res = await askReport();
+        if (!res) return;
+        act(btn, () => supabase.rpc('local_ride_report_create', { p_request_id: t.id, p_reason: res.reason, p_note: res.note || null }), 'রিপোর্ট জমা হয়েছে, সাপোর্ট চ্যাটে উত্তর পাবেন', () => reportedIds.add(t.id));
+      };
+
       if (!done) {
-        card.appendChild(el('p', 'pl-note', 'ট্রিপ চলাকালে অ্যাপ খোলা রাখুন, যাত্রী ম্যাপে আপনার গাড়ি দেখবেন।'));
-        const acts = el('div', 'pl-acts');
+        card.appendChild(el('p', 'pl-hint2', 'ট্রিপ চলাকালে অ্যাপ খোলা রাখুন'));
+        const bar = el('div', 'pl-bar');
+        // মুখ্য বাটন: একটাই, ধাপ অনুযায়ী (পৌঁছেছি → যাত্রা শুরু → ট্রিপ শেষ; যাত্রী প্রতিটার নোটিফিকেশন পান)
+        let main;
+        if (!t.arrived_at && !t.started_at) {
+          main = el('button', 'pl-main pl-ok', 'পিকআপে পৌঁছেছি'); main.type = 'button';
+          main.addEventListener('click', () => act(main, () => supabase.rpc('local_ride_driver_arrived', { p_request_id: t.id }), 'যাত্রীকে জানানো হয়েছে ✓'));
+        } else if (!t.started_at) {
+          main = el('button', 'pl-main pl-ok', 'যাত্রা শুরু'); main.type = 'button';
+          main.addEventListener('click', () => act(main, () => supabase.rpc('local_ride_driver_start', { p_request_id: t.id }), 'যাত্রা শুরু হয়েছে ✓'));
+        } else {
+          main = el('button', 'pl-main pl-ok', confirmDone.has(t.id) ? 'নিশ্চিত, ট্রিপ শেষ' : 'ট্রিপ শেষ'); main.type = 'button';
+          main.addEventListener('click', () => {
+            if (!confirmDone.has(t.id)) { confirmDone.add(t.id); renderTrips(); return; }
+            confirmDone.delete(t.id);
+            act(main, () => supabase.rpc('local_ride_driver_complete', { p_request_id: t.id }), 'ট্রিপ শেষ হয়েছে ✓');
+          });
+        }
+        bar.appendChild(main);
+
+        // শুধু আইকন: কল, মেসেজ (আনরিড ব্যাজসহ), ⋯ আরও
         const ph = safePhone(t.customer_phone);
         if (ph) {
-          const call = el('a', 'pl-btn pl-pri'); call.href = 'tel:' + ph;
-          call.appendChild(icon('fas fa-phone')); call.appendChild(document.createTextNode(' যাত্রীকে কল'));
-          acts.appendChild(call);
+          const call = el('a', 'pl-ic pl-ic-pri'); call.href = 'tel:' + ph; call.setAttribute('aria-label', 'যাত্রীকে কল');
+          call.appendChild(icon('fas fa-phone'));
+          bar.appendChild(call);
         }
-        acts.appendChild(chatBtn());
+        const cb = el('button', 'pl-ic'); cb.type = 'button'; cb.setAttribute('aria-label', 'যাত্রীকে মেসেজ');
+        cb.appendChild(icon('fas fa-comments'));
+        const unread = Number(unreadMap[t.id] || 0);
+        let bdg = null;
+        if (unread > 0) { bdg = el('span', 'pl-ibdg', unread > 9 ? '৯+' : bn(unread)); cb.appendChild(bdg); }
+        cb.addEventListener('click', () => {
+          unreadMap[t.id] = 0;
+          if (bdg) { bdg.remove(); bdg = null; }
+          if (window.openChatModal) window.openChatModal({ requestId: t.id, otherPartyName: t.customer_name || 'যাত্রী', kind: 'local_ride' });
+        });
+        bar.appendChild(cb);
+
+        const items = [];
         // যাত্রা শুরুর আগে পিকআপে, পরে গন্তব্যে নেভিগেট
         const nav = t.started_at ? navUrl(t.drop_lat, t.drop_lng) : navUrl(t.pickup_lat, t.pickup_lng);
         if (nav) {
-          const a = el('a', 'pl-btn pl-line'); a.href = nav; a.target = '_blank'; a.rel = 'noopener';
-          a.appendChild(icon('fas fa-location-arrow')); a.appendChild(document.createTextNode(t.started_at ? ' গন্তব্যে নেভিগেট' : ' পিকআপে নেভিগেট'));
-          acts.appendChild(a);
+          items.push({ label: t.started_at ? 'গন্তব্যে নেভিগেট' : 'পিকআপে নেভিগেট', sub: 'গুগল ম্যাপে খুলবে', onClick: () => {
+            const a = document.createElement('a'); a.href = nav; a.target = '_blank'; a.rel = 'noopener';
+            document.body.appendChild(a); a.click(); a.remove();
+          } });
         }
-        // ধাপ: পৌঁছেছি → যাত্রা শুরু → ট্রিপ শেষ (যাত্রী প্রতিটার নোটিফিকেশন পান)
-        if (!t.arrived_at && !t.started_at) {
-          const ar = el('button', 'pl-btn pl-ok', 'পিকআপে পৌঁছেছি'); ar.type = 'button';
-          ar.addEventListener('click', () => act(ar, () => supabase.rpc('local_ride_driver_arrived', { p_request_id: t.id }), 'যাত্রীকে জানানো হয়েছে ✓'));
-          acts.appendChild(ar);
-        } else if (!t.started_at) {
-          const sb = el('button', 'pl-btn pl-ok', 'যাত্রা শুরু'); sb.type = 'button';
-          sb.addEventListener('click', () => act(sb, () => supabase.rpc('local_ride_driver_start', { p_request_id: t.id }), 'যাত্রা শুরু হয়েছে ✓'));
-          acts.appendChild(sb);
-        } else {
-          const fin = el('button', 'pl-btn pl-ok', confirmDone.has(t.id) ? 'নিশ্চিত, ট্রিপ শেষ' : 'ট্রিপ শেষ'); fin.type = 'button';
-          fin.addEventListener('click', () => {
-            if (!confirmDone.has(t.id)) { confirmDone.add(t.id); renderTrips(); return; }
-            confirmDone.delete(t.id);
-            act(fin, () => supabase.rpc('local_ride_driver_complete', { p_request_id: t.id }), 'ট্রিপ শেষ হয়েছে ✓');
-          });
-          acts.appendChild(fin);
+        if (!hasReport) {
+          items.push({ label: 'সমস্যা রিপোর্ট করুন', sub: 'অ্যাডমিন দেখবেন, সাপোর্ট চ্যাটে উত্তর পাবেন', onClick: () => reportFlow(mb) });
         }
-        card.appendChild(acts);
         // যাত্রা শুরুর আগে ট্রিপ ছাড়া → রাইড নিজে থেকে মার্কেটে ফেরত (local_ride_driver_release)
         if (!t.started_at) {
-          // ছেড়ে দেওয়া ⋮ মেনুতে (চোখের সামনে নয়, যাতে ট্রিপ সম্পন্নের পথে বাধা না হয়)
-          const rl = moreMenuButton([{ label: 'ট্রিপ ছেড়ে দিন', sub: 'যেতে না পারলে। কারণ লিখতে হবে, বারবার ছাড়লে সীমা লাগে', danger: true, onClick: () => releaseTrip() }], 'আরও অপশন');
-          const releaseTrip = async () => {
+          items.push({ label: 'ট্রিপ ছেড়ে দিন', sub: 'যেতে না পারলে। কারণ লিখতে হবে, বারবার ছাড়লে সীমা লাগে', danger: true, onClick: async () => {
             const why = await askRelease(releasePreNote((await myLimits() || {}).driver));
             if (!why) return;
-            act(rl, () => supabase.rpc('local_ride_driver_release', { p_request_id: t.id, p_reason: why }), 'ট্রিপ ছেড়ে দেওয়া হয়েছে, রাইড আবার অন্যদের কাছে গেছে', null, { keys: ['release'] });
-          };
-          acts.appendChild(rl);
+            act(mb, () => supabase.rpc('local_ride_driver_release', { p_request_id: t.id, p_reason: why }), 'ট্রিপ ছেড়ে দেওয়া হয়েছে, রাইড আবার অন্যদের কাছে গেছে', null, { keys: ['release'] });
+          } });
         }
-      }
-      // রিপোর্ট: কনফার্ম ট্রিপে, বা সম্পন্ন হওয়ার ২৪ ঘণ্টার মধ্যে
-      const cMs = t.completed_at ? new Date(t.completed_at).getTime() : 0;
-      if (!done || (Date.now() - cMs <= 24 * 60 * 60 * 1000)) {
-        if (done) { const cb2 = chatBtn(); cb2.style.cssText = 'width:100%;margin-top:10px;'; card.appendChild(cb2); }
-        if (t.has_open_report || reportedIds.has(t.id)) {
-          const mine = el('p', 'pl-mine', 'আপনার রিপোর্ট জমা আছে, অ্যাডমিন দেখছেন। ');
-          const sl = el('a', null, 'সাপোর্ট চ্যাট খুলুন'); sl.href = '/pro/support'; sl.style.cssText = 'font-weight:700;text-decoration:underline;';
-          mine.appendChild(sl); card.appendChild(mine);
+        const mb = moreMenuButton(items, 'আরও অপশন');
+        bar.appendChild(mb);
+        card.appendChild(bar);
+        if (hasReport) card.appendChild(mineNote());
+      } else if (recent) {
+        // সম্পন্ন ট্রিপ (২৪ ঘণ্টার মধ্যে): মেসেজ ও রিপোর্ট আগের মতো
+        const cb2 = chatBtn(); cb2.style.cssText = 'width:100%;margin-top:10px;'; card.appendChild(cb2);
+        if (hasReport) {
+          card.appendChild(mineNote());
         } else {
           const rb = el('button', 'pl-btn pl-line', 'সমস্যা হয়েছে? রিপোর্ট করুন');
           rb.type = 'button';
           rb.style.cssText = 'width:100%;margin-top:10px;';
-          rb.addEventListener('click', async () => {
-            const res = await askReport();
-            if (!res) return;
-            act(rb, () => supabase.rpc('local_ride_report_create', { p_request_id: t.id, p_reason: res.reason, p_note: res.note || null }), 'রিপোর্ট জমা হয়েছে, সাপোর্ট চ্যাটে উত্তর পাবেন', () => reportedIds.add(t.id));
-          });
+          rb.addEventListener('click', () => reportFlow(rb));
           card.appendChild(rb);
         }
       }
@@ -772,6 +806,22 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
       const b = $('plTripBadge');
       b.textContent = bn(active);
       b.style.display = active ? '' : 'none';
+    }
+
+    // চলমান ট্রিপগুলোতে যাত্রীর পড়া-বাকি মেসেজ (এক কোয়েরিতে; ব্যর্থ হলে ব্যাজ ছাড়া)
+    async function loadUnread(list) {
+      const ids = list.filter((x) => x.status === 'confirmed').map((x) => x.id);
+      if (!ids.length) return {};
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const uid = session && session.user && session.user.id;
+        if (!uid) return {};
+        const { data, error } = await supabase.from('local_ride_messages').select('request_id').in('request_id', ids).neq('sender_id', uid).eq('is_read', false);
+        if (error) return {};
+        const m = {};
+        (data || []).forEach((r) => { m[r.request_id] = (m[r.request_id] || 0) + 1; });
+        return m;
+      } catch (_) { return {}; }
     }
 
     // ===== রিফ্রেশ =====
@@ -794,8 +844,9 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
       }
       if (!t.error) {
         const list = Array.isArray(t.data) ? t.data : [];
-        const sig = JSON.stringify(list);
-        if (force || sig !== tripSig) { tripSig = sig; tripData = list; renderTrips(); }
+        const um = await loadUnread(list);
+        const sig = JSON.stringify(list) + JSON.stringify(um);
+        if (force || sig !== tripSig) { tripSig = sig; tripData = list; unreadMap = um; renderTrips(); }
       }
     }
 
