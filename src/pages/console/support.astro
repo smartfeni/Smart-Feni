@@ -109,7 +109,8 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
     import { supabase } from '../../lib/supabase.js';
     import { onConsoleReady, canOpenAdminPath, refreshSupportBadge } from '../../lib/consoleApp.js';
     import { topicLabel, errText, el, bn, agoText, uploadImage, renderMessages, SUPPORT_CSS } from '../../lib/supportChat.js';
-    import { openRideChat } from '../../lib/consoleLocalRide.js';
+    import { openRideChat, openRideCancelSheet } from '../../lib/consoleLocalRide.js';
+import { openCancelOrderSheet } from '../../lib/consoleOrderActions.js';
     import { resolveDispute } from '../../lib/deliveryClient.js';
     import { getSignedUrls } from '../../lib/storageSigned.js';
 
@@ -139,14 +140,23 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
     }
 
     // ---- ডেলিভারি ডিসপিউট প্যানেল (পুরনো /console/disputes-এর কাজ; নিষ্পত্তি API একই: resolve-dispute) ----
-    let canDisputes = false;
+    let canDisputes = false, canRideManage = false, canOrderManage = false;
+    // রাইড রিপোর্টের রাইডের অবস্থা: ride id -> { id, request_no, status } | null (লোড চলছে/পাওয়া যায়নি)
+    const rcache = {};
+    async function loadRideStatus(id) {
+      if (rcache[id] !== undefined) return;
+      rcache[id] = null;
+      const { data } = await supabase.from('local_ride_requests').select('id, request_no, status').eq('id', id).maybeSingle();
+      rcache[id] = data || null;
+      if (curRow && curRow.report_ref_id === id) paintInfo();
+    }
     const dcache = {}; // request_id -> { d, proofs, failed, loading }
     async function loadDispute(reqId) {
       const c = dcache[reqId] || (dcache[reqId] = {});
       if (c.loading) return;
       c.loading = true;
       const { data, error } = await supabase.from('delivery_requests').select(`
-          id, order_no, description, upazila, area_detail, final_price, status, dispute_reason, disputed_at, dispute_resolution,
+          id, order_no, category, description, upazila, area_detail, final_price, status, dispute_reason, disputed_at, dispute_resolution,
           customer_profile_id, accepted_rider_id,
           customer:profiles!delivery_requests_customer_profile_id_fkey(full_name, phone),
           accepted_rider:delivery_riders!delivery_requests_accepted_rider_id_fkey(profile_id, profiles!delivery_riders_profile_id_fkey(full_name, phone))
@@ -222,8 +232,21 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
         row.append(ok, no);
         const more = el('a', null, 'অন্য রাইডার দিন / মার্কেটে ফেরত (অর্ডার পেজে) →'); more.href = '/console/order?no=' + encodeURIComponent(d.order_no || '');
         const mw = el('div'); mw.style.cssText = 'margin-top:6px;'; mw.appendChild(more); wrap.appendChild(mw);
+      } else if (d.status === 'open' || d.status === 'confirmed') {
+        // ডিসপিউটেড হয়নি: চলমান (খোলা) বা কনফার্ম অর্ডার অ্যাডমিন সরাসরি বাতিল করতে পারে
+        const sn = el('div'); sn.style.cssText = 'margin-top:8px;font-weight:700;';
+        sn.textContent = 'অর্ডারের অবস্থা: ' + (d.status === 'confirmed' ? 'কনফার্ম' : 'চলমান (খোলা)');
+        wrap.appendChild(sn);
+        if (canOrderManage) {
+          const cx = el('button', null, 'অর্ডার বাতিল করুন'); cx.type = 'button'; cx.style.cssText = bcss + 'color:#D14343;border-color:#F3C9C9;';
+          cx.addEventListener('click', () => openCancelOrderSheet(
+            { id: reqId, order_no: d.order_no, price: d.final_price, category: d.category, upazila: d.upazila, status: d.status, eff_status: d.status },
+            () => { delete dcache[reqId]; curSig = ''; paintInfo(); loadList(); }
+          ));
+          row.appendChild(cx);
+        } else wrap.appendChild(el('div', null, 'বাতিলের অনুমতি (delivery_orders.manage) আপনার নেই।'));
       } else {
-        const res = d.dispute_resolution === 'resolve_completed' ? 'রাইডারের পক্ষে (সম্পন্ন)' : d.dispute_resolution === 'resolve_cancelled' ? 'ডিল বাতিল' : d.status;
+        const res = d.dispute_resolution === 'resolve_completed' ? 'রাইডারের পক্ষে (সম্পন্ন)' : d.dispute_resolution === 'resolve_cancelled' ? 'ডিল বাতিল' : ({ cancelled: 'অর্ডার বাতিল', completed: 'সম্পন্ন', delivered: 'ডেলিভারড', expired: 'মেয়াদ শেষ' }[d.status] || d.status);
         const s = el('div'); s.style.cssText = 'margin-top:8px;font-weight:700;color:#15803D;'; s.textContent = 'নিষ্পত্তি হয়েছে: ' + res;
         wrap.appendChild(s);
       }
@@ -327,7 +350,16 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
         cbtn.addEventListener('click', () => openRideChat(curRow.report_ref_id));
         const rno = (curRow.context && curRow.context.ref_no) || '';
         const rl = el('a', null, 'রাইড খুলুন'); rl.style.cssText = bcss; rl.href = '/console/local-rides?open=' + encodeURIComponent(rno);
-        rw.append(cbtn, rl); box.appendChild(rw);
+        rw.append(cbtn, rl);
+        const rid = curRow.report_ref_id;
+        const rst = rcache[rid];
+        if (rst === undefined) loadRideStatus(rid);
+        else if (rst && canRideManage && (rst.status === 'open' || rst.status === 'confirmed')) {
+          const cx = el('button', null, 'রাইড বাতিল করুন'); cx.type = 'button'; cx.style.cssText = bcss + 'color:#D14343;border-color:#F3C9C9;';
+          cx.addEventListener('click', () => openRideCancelSheet(rst, () => { delete rcache[rid]; paintInfo(); loadList(); }));
+          rw.appendChild(cx);
+        }
+        box.appendChild(rw);
       }
       // ডেলিভারি ডিসপিউট: বিবরণ, প্রুফ, চ্যাট হিস্ট্রি ও নিষ্পত্তির বাটন এখানেই
       if (curRow.report_kind === 'delivery' && curRow.report_ref_id) paintDispute(box);
@@ -417,6 +449,8 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
       const acc = ctx.access;
       canManage = !!ctx.isSuper || !acc.isStaff || acc.can('support.manage');
       canDisputes = !!ctx.isSuper || !acc.isStaff || acc.can('disputes.manage');
+      canRideManage = !!ctx.isSuper || !acc.isStaff || acc.can('local_ride.manage');
+      canOrderManage = !!ctx.isSuper || !acc.isStaff || acc.can('delivery_orders.manage');
       $('csp').hidden = false;
       const op = new URLSearchParams(location.search).get('open');
       if (op) { filter = 'open'; document.querySelectorAll('.csp-tabs button').forEach((x) => x.setAttribute('aria-selected', String(x.dataset.f === 'open'))); }

@@ -356,6 +356,9 @@ function cancelOrReopen(o, reopen, reload) {
   });
 }
 
+// সাপোর্ট চ্যাটের ডিসপিউট প্যানেল থেকেও অর্ডার বাতিল (অনুমতি সার্ভারে চেক: delivery_orders.manage)
+export function openCancelOrderSheet(o, reload) { cancelOrReopen(o, false, reload); }
+
 function alertRiders(o, reload) {
   openSheet({
     title: 'রাইডারদের এলার্ট দিন',

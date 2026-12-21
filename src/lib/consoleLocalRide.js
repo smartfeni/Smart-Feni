@@ -85,6 +85,18 @@ async function runRpc(name, args) {
   return { data };
 }
 
+// সাপোর্ট চ্যাটের রাইড রিপোর্ট থেকে রাইড বাতিল (খোলা/কনফার্ম; অনুমতি সার্ভারে চেক: local_ride.manage)
+export function openRideCancelSheet(ride, reload) {
+  const st = ride.status;
+  reasonSheet({
+    title: 'রাইড বাতিল করবেন?',
+    line: (ride.request_no || '') + ' · ' + (STATUS_BN[st] || st),
+    okText: 'বাতিল করুন', danger: true, rpc: 'admin_local_ride_cancel', argName: 'p_reason', ride,
+    label: 'কারণ', hint: 'যাত্রী' + (st === 'confirmed' ? ' ও ড্রাইভার' : '') + ' কারণসহ নোটিফিকেশন পাবেন।',
+    okMsg: 'রাইড বাতিল করা হয়েছে', after: reload,
+  });
+}
+
 function reasonSheet({ title, line, label, hint, okText, danger, rpc, argName, ride, okMsg, after }) {
   openSheet({
     title,
