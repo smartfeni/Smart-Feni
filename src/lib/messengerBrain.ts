@@ -39,8 +39,25 @@ const categoryUrl = (slug: string) => CATEGORY_URL_OVERRIDE[slug] || `/services/
 const EXTRA_PATHS = ['/market', '/ride', '/magic-map', '/kajer-hero', '/services/blood', '/services/doctor-directory', '/my-orders', '/pro-app',
   '/kajer-hero/apply', '/become-a-local-driver', '/become-a-shop-owner', '/become-a-clinic-rep', '/become-a-club-owner'];
 
+// অনুমোদিত FAQ-র উত্তরে লেখা smartfeni.com লিংক (অ্যাডমিনের লেখা, তাই বিশ্বস্ত) — জ্ঞান তৈরির সময় ভরে
+let faqPaths = new Set<string>();
+function faqLinkPaths(text: string): string[] {
+  const out: string[] = [];
+  (text.match(/https?:\/\/[^\s)\]]+/gi) || []).forEach((u) => {
+    try {
+      const x = new URL(u.replace(/[.,!?।]+$/, ''));
+      if (x.hostname.replace(/^www\./, '') !== 'smartfeni.com') return;
+      const path = x.pathname.replace(/\/$/, '') || '/';
+      out.push(path);
+      if (x.search) out.push(path + x.search);
+    } catch { /* বাদ */ }
+  });
+  return out;
+}
+
 export function allowedPaths(): Set<string> {
   const set = new Set<string>(['/', ...EXTRA_PATHS]);
+  faqPaths.forEach((p) => set.add(p));
   for (const c of categories as any[]) if (!c.hidden && c.slug) set.add(categoryUrl(c.slug));
   for (const f of chatFeatures as any[]) if (f.url) set.add(f.url);
   return set;
@@ -104,6 +121,7 @@ export async function buildKnowledge(db: any): Promise<string> {
     const { data } = await db.from('bot_faq').select('question, answer').eq('is_active', true).limit(MAX_FAQ);
     faq = (data || []).map((r: any) => `প্রশ্ন: ${String(r.question).trim()}\nউত্তর: ${String(r.answer).trim()}`).join('\n\n');
   } catch { /* FAQ ছাড়া */ }
+  faqPaths = new Set<string>(faqLinkPaths(faq));
 
   let menus: BotMenu[] = [];
   try {
