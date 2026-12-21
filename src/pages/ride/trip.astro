@@ -160,6 +160,14 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
     .rt-route-l i { background: #16A34A; }
     .rt-route-l i.o { background: #1B2A4A; border-radius: 0; }
     .rt-step.now i { background: #16A34A; box-shadow: 0 0 0 5px rgba(22,163,74,.18); }
+    /* কনফার্ম ট্রিপের অ্যাকশন বার: চওড়া শেয়ার + শুধু আইকন (কল, মেসেজ ব্যাজসহ, ⋯) */
+    .rt-bar { display: flex; gap: 8px; align-items: stretch; }
+    .rt-share { flex: 1; min-width: 0; height: 50px; border-radius: 16px; border: 1.5px solid #E2E6EE; background: #fff; font: inherit; font-size: 14.5px; font-weight: 700; color: #1B2A4A; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 10px; white-space: nowrap; }
+    .rt-share svg, .rt-ic svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .rt-ic { position: relative; flex: none; width: 50px; height: 50px; border-radius: 16px; border: 1.5px solid #E2E6EE; background: #fff; color: #1B2A4A; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; text-decoration: none; padding: 0; font: inherit; }
+    .rt-ic.orange { background: #FF6B35; border-color: #FF6B35; color: #fff; }
+    .rt-ibdg { position: absolute; top: -7px; right: -7px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: #D14343; color: #fff; font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center; border: 2px solid #fff; box-sizing: border-box; }
+    .rt-bar .sf-more-btn { width: 50px; min-width: 50px; height: 50px; min-height: 50px; border-radius: 16px; }
   </style>
 
   <script>
@@ -198,6 +206,7 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
     let lastOfferCount = -1;
     let raiseInfo = null; // { used, limit, remaining } — ভাড়া বাড়ানোর কাউন্টার (local_ride_fare_raises)
     let drvLoc = null, drvMarker = null, drvFitted = false;
+    let unread = 0; // চালকের পড়া-বাকি মেসেজ (চ্যাট আইকনের ব্যাজ)
 
     const toast = (m, t) => { if (window.showToast) window.showToast(m, t || 'error'); };
     const mk = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -404,6 +413,56 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
       return b;
     }
 
+    // কনফার্ম ট্রিপের অ্যাকশন বার: ট্রিপ শেয়ার (চওড়া) + আইকন কল / মেসেজ (আনরিড ব্যাজ) / ⋯ আরও
+    function actionBar(d) {
+      const bar = mk('div', 'rt-bar');
+      const share = mk('button', 'rt-share'); share.type = 'button';
+      share.append(svgI(['M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7', 'M16 6l-4-4-4 4', 'M12 2v13']), document.createTextNode('ট্রিপ শেয়ার'));
+      share.addEventListener('click', shareTrip);
+      bar.appendChild(share);
+
+      const ph = bdPhone(d.phone);
+      if (ph) {
+        const call = mk('a', 'rt-ic orange'); call.href = 'tel:+' + ph; call.setAttribute('aria-label', 'চালককে কল');
+        call.appendChild(svgI(['M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z']));
+        bar.appendChild(call);
+      }
+      const cb = mk('button', 'rt-ic'); cb.type = 'button'; cb.setAttribute('aria-label', 'ড্রাইভারকে মেসেজ');
+      cb.appendChild(svgI(['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z']));
+      let bdg = null;
+      if (unread > 0) { bdg = mk('span', 'rt-ibdg', unread > 9 ? '৯+' : bn(unread)); cb.appendChild(bdg); }
+      cb.addEventListener('click', () => {
+        unread = 0;
+        if (bdg) { bdg.remove(); bdg = null; }
+        if (window.openChatModal) window.openChatModal({ requestId: id, otherPartyName: (trip.driver && trip.driver.name) || 'ড্রাইভার', kind: 'local_ride' });
+      });
+      bar.appendChild(cb);
+
+      const items = [];
+      if (ph) items.push({ label: 'হোয়াটসঅ্যাপে মেসেজ', sub: 'চালকের হোয়াটসঅ্যাপ খুলবে', onClick: () => {
+        const a = document.createElement('a'); a.href = 'https://wa.me/' + ph; a.target = '_blank'; a.rel = 'noopener';
+        document.body.appendChild(a); a.click(); a.remove();
+      } });
+      if (trip.has_open_report) items.push({ label: 'রিপোর্ট জমা · সাপোর্ট চ্যাট', sub: 'উত্তর দেখুন', onClick: () => { location.href = '/support'; } });
+      else items.push({ label: 'সমস্যা রিপোর্ট করুন', sub: 'সাপোর্ট টিম চ্যাটে সমাধান করবে', onClick: openReport });
+      // কনফার্মের পর বাতিল ⋮ মেনুতে (যাত্রা শুরুর আগে পর্যন্ত)
+      if (!trip.started_at) items.push({ label: 'রাইড বাতিল', sub: 'চালক আসছেন; বাতিলে কারণ লিখতে হবে', danger: true, onClick: () => cancelConfirmed(more) });
+      const more = moreMenuButton(items, 'আরও অপশন');
+      bar.appendChild(more);
+      return bar;
+    }
+
+    // চলমান ট্রিপে চালকের পড়া-বাকি মেসেজ গোনা (ব্যর্থ হলে ০, ব্যাজ ছাড়া)
+    async function loadUnread() {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const uid = session && session.user && session.user.id;
+        if (!uid) return 0;
+        const { count, error } = await supabase.from('local_ride_messages').select('id', { count: 'exact', head: true }).eq('request_id', id).neq('sender_id', uid).eq('is_read', false);
+        return error ? 0 : (count || 0);
+      } catch (_) { return 0; }
+    }
+
     function liveEta() {
       if (!drvLoc) return '';
       const to = trip.started_at ? (trip.drop_lat != null ? [trip.drop_lat, trip.drop_lng] : null) : (trip.pickup_lat != null ? [trip.pickup_lat, trip.pickup_lng] : null);
@@ -423,28 +482,13 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
       const d = trip.driver || {};
       const card = mk('div', 'rt-card');
       card.appendChild(whoRow(d));
-      const cb = contactButtons(d);
-      if (cb) card.appendChild(cb);
-      card.appendChild(chatButton());
+      card.appendChild(actionBar(d));
       body.appendChild(card);
       const info = mk('div', 'rt-card');
       info.appendChild(routeBox());
       const fl = mk('div', 'rt-fare-line'); fl.append(mk('span', null, 'ভাড়া (চালককে সরাসরি দিন)'), mk('b', null, tk(trip.final_price || trip.fare)));
       info.appendChild(fl);
       body.appendChild(info);
-      const b2 = mk('div', 'rt-2');
-      const share = mk('button', 'rt-btn'); share.type = 'button';
-      share.append(svgI(['M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7', 'M16 6l-4-4-4 4', 'M12 2v13']), document.createTextNode('ট্রিপ শেয়ার'));
-      share.addEventListener('click', shareTrip);
-      b2.appendChild(share);
-      b2.appendChild(reportButton());
-      // কনফার্মের পর বাতিল ⋮ মেনুতে (যাত্রা শুরুর আগে পর্যন্ত)
-      if (!trip.started_at) {
-        b2.style.gridTemplateColumns = 'minmax(0,1fr) minmax(0,1fr) 46px';
-        const more = moreMenuButton([{ label: 'রাইড বাতিল', sub: 'চালক আসছেন; বাতিলে কারণ লিখতে হবে', danger: true, onClick: () => cancelConfirmed(more) }], 'আরও অপশন');
-        b2.appendChild(more);
-      }
-      body.appendChild(b2);
     }
 
     function renderCompleted(body) {
@@ -728,6 +772,7 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
       }
       data.__fetchedAt = Date.now();
       drvLoc = data.status === 'confirmed' ? await fetchTripDriverLoc(id) : null;
+      unread = data.status === 'confirmed' ? await loadUnread() : 0;
       const before = trip ? trip.status + (trip.arrived_at || '') + (trip.started_at || '') : '';
       trip = data;
       render();
