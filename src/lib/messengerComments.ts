@@ -181,6 +181,14 @@ export async function handleFeedChange(ctx: Ctx, entryId: string, change: any): 
   // আগে ইনবক্স: পাবলিক উত্তরে "ইনবক্সে জানানো হয়েছে" বলার আগে নিশ্চিত হই যে ইনবক্সে সত্যিই গেছে
   const wantsInbox = d.kind === 'question' || d.kind === 'order';
   let privText = d.private_reply ? stripEmoji(d.private_reply) : d.private_reply;
+  // ইনবক্সের উত্তর খালি (AI দেয়নি বা লিংক বাদ পড়ে বাতিল) কিন্তু পাবলিক উত্তরে আসল উত্তর আছে → সেটাই ইনবক্সে পাঠাই, প্রতিনিধিকে ডাকি না
+  if (wantsInbox && !privText && d.public_reply && !d.needs_human) {
+    const core = stripEmoji(d.public_reply).split('।').map((s) => s.trim()).filter((s) => s && !/ইনবক্স|inbox/i.test(s)).join('। ');
+    if (core.length >= 20) {
+      privText = 'আসসালামু আলাইকুম' + (name ? ' ' + name.replace(/\s+/g, ' ').slice(0, 40) : '') + '। পেজে কমেন্ট করার জন্য ধন্যবাদ। ' + core
+        + '। আরও কিছু জানার থাকলে বা অর্ডার দিতে চাইলে এখানেই লিখুন।';
+    }
+  }
   // বটের কাছে উত্তর নেই (AI নিজে জানিয়েছে, বা ইনবক্সের লেখা ফাঁকা এসেছে) → প্রতিনিধি জানাবেন
   const needsHuman = wantsInbox && (d.needs_human || (d.kind === 'question' && !privText));
   if (wantsInbox && !privText) {
