@@ -101,12 +101,14 @@ export async function buildKnowledge(db: any): Promise<string> {
   let nightFrom = 21;
   let nightTo = 10;
   let fares = '';
+  let quoteFare = true;
   let faq = '';
   try {
-    const { data } = await db.from('site_settings').select('key, value').in('key', ['messenger_night_from', 'messenger_night_to']);
+    const { data } = await db.from('site_settings').select('key, value').in('key', ['messenger_night_from', 'messenger_night_to', 'messenger_quote_fare']);
     (data || []).forEach((r: any) => {
       if (r.key === 'messenger_night_from') nightFrom = parseInt(r.value, 10) || nightFrom;
       if (r.key === 'messenger_night_to') nightTo = parseInt(r.value, 10) || nightTo;
+      if (r.key === 'messenger_quote_fare') quoteFare = String(r.value) !== 'false';
     });
   } catch { /* ডিফল্ট */ }
   try {
@@ -118,6 +120,7 @@ export async function buildKnowledge(db: any): Promise<string> {
     });
     fares = Object.entries(by).map(([u, l]) => `- ${u}: ${l.join(', ')}`).join('\n');
   } catch { /* টেবিল না পেলে চার্জের টেবিল ছাড়া */ }
+  if (!quoteFare) fares = '';
   try {
     const { data } = await db.from('bot_faq').select('question, answer').eq('is_active', true).limit(MAX_FAQ);
     faq = (data || []).map((r: any) => `প্রশ্ন: ${String(r.question).trim()}\nউত্তর: ${String(r.answer).trim()}`).join('\n\n');
@@ -194,14 +197,13 @@ export async function buildKnowledge(db: any): Promise<string> {
 ## Messenger-এ ডেলিভারি অর্ডারের নিয়ম
 - যেকোনো দোকান থেকে যেকোনো জিনিস (খাবার, ওষুধ, বাজার, পার্সেল) এনে দেওয়া হয়, শুধু ফেনী জেলার ভেতরে।
 - অর্ডার দিতে মেসেজে লিখতে হয়: কী আনতে হবে (কোন দোকান থেকে), কোথায় পৌঁছাতে হবে, আর ফোন নম্বর।
-- পণ্যের দাম দোকানের বিল অনুযায়ী। ডেলিভারি চার্জ ঠিকানার ইউনিয়ন অনুযায়ী (নিচের টেবিল), ম্যাপ লোকেশন দিলে দূরত্ব অনুযায়ী।
+- পণ্যের দাম দোকানের বিল অনুযায়ী। ${quoteFare ? 'ডেলিভারি চার্জ ঠিকানার ইউনিয়ন অনুযায়ী (নিচের টেবিল), ম্যাপ লোকেশন দিলে দূরত্ব অনুযায়ী।' : 'ডেলিভারি চার্জ আমাদের প্রতিনিধি জানাবেন।'}
 - ক্যাশ অন ডেলিভারি নেই। রাইডার নিজের টাকায় পণ্য কেনেন, তাই অর্ডার নিশ্চিত করতে অগ্রিম লাগে। শুধু ডেলিভারি চার্জ দিলেও চলে, বাকি টাকা পণ্য হাতে পেয়ে।
 - রাইডার অর্ডার নিলে অগ্রিম পাঠানোর বিকাশ নম্বর মেসেজে জানানো হয়। টাকা পাঠিয়ে TrxID বা যে নম্বর থেকে পাঠিয়েছেন তার শেষ ৪ সংখ্যা লিখতে হয়।
 - রাত ${bnHour(nightFrom)}টা থেকে সকাল ${bnHour(nightTo)}টার মধ্যে অর্ডার নেওয়া হয়, তবে রাইডার সকালে রওনা দিতে পারেন।
 - একজন কাস্টমার একসাথে সর্বোচ্চ ৩টা চালু অর্ডার দিতে পারেন।
 
-## ইউনিয়ন অনুযায়ী ডেলিভারি চার্জ (শহর থেকে)
-${fares || '(টেবিল নেই — চার্জের প্রশ্নে নিশ্চিত নয়)'}
+${quoteFare ? '## ইউনিয়ন অনুযায়ী ডেলিভারি চার্জ (শহর থেকে)\n' + (fares || '(টেবিল নেই — চার্জের প্রশ্নে নিশ্চিত নয়)') : '## ডেলিভারি চার্জ\nডেলিভারি চার্জ আমাদের প্রতিনিধি জানাবেন। চার্জের কোনো টাকার অঙ্ক বলবে না, বলবে প্রতিনিধি অর্ডারের সময় জানিয়ে দেবেন।'}
 
 ## ওয়েবসাইটের সেবা (ক্যাটাগরি)
 ${cats}
@@ -331,7 +333,7 @@ ${ROUTER_MARK}
 ২) intent "question" হলে answer লিখবে, শুধু নিচের "জ্ঞান" থেকে:
 - কাস্টমার যে ভাষায় লিখেছেন সেই ভাষায় (বাংলা/বাংলিশ হলে বাংলা), একজন আন্তরিক পেশাদার কাস্টমার সার্ভিস প্রতিনিধির মতো স্বাভাবিক বাক্যে ("আপনি"), ছোট (২–৪ বাক্য, ৪০০ অক্ষরের কম); তালিকা/বুলেট বা রোবটের মতো ভাষা নয়।
 - জ্ঞানে স্পষ্ট লেখা নেই এমন দাম, চার্জ, সময়, নম্বর, প্রতিশ্রুতি বা নিয়ম বানাবে না। আন্দাজ করবে না।
-- চার্জের প্রশ্নে শুধু ইউনিয়নের টেবিল থেকে বলবে; ইউনিয়ন না মিললে confident=false।
+- চার্জের প্রশ্নে শুধু জ্ঞানের ডেলিভারি চার্জ অংশ থেকে বলবে: ইউনিয়নের টেবিল থাকলে সেখান থেকে (না মিললে confident=false); টেবিল না থাকলে কোনো টাকা না বলে প্রতিনিধি জানাবেন বলবে (confident=true)।
 - লিংক দিলে শুধু জ্ঞানে থাকা https://smartfeni.com/... লিংক, হুবহু।
 - উত্তর জ্ঞানে পুরোপুরি থাকলে confident=true; একটুও সন্দেহ থাকলে বা জ্ঞানে না থাকলে confident=false আর answer null।
 - মেনুর জিনিসের দাম বা তালিকা নিজে বলবে না (ছবি পাঠানো হয়)।

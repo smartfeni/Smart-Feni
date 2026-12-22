@@ -58,7 +58,7 @@ export const T = {
     + 'ঠিকানা: ' + f.drop_address + '\n'
     + 'মোবাইল: ' + f.customer_phone + '\n'
     + (f.is_asap || !(f.delivery_date || f.delivery_time) ? '' : 'সময়: ' + [f.delivery_date, f.delivery_time].filter(Boolean).join(' ') + '\n')
-    + (free ? 'ডেলিভারি চার্জ: ফ্রি\n' : fee ? 'ডেলিভারি চার্জ: ৳' + fee + '\n' : '')
+    + (free ? 'ডেলিভারি চার্জ: ফ্রি\n' : fee ? 'ডেলিভারি চার্জ: ৳' + fee + '\n' : 'ডেলিভারি চার্জ আমাদের প্রতিনিধি জানাবেন।\n')
     + '\nঠিক থাকলে "কনফার্ম" চাপুন।',
   confirmed: (no: string) => 'ধন্যবাদ, আপনার অর্ডার #' + no + ' গ্রহণ করা হয়েছে। আমাদের প্রতিনিধি ডেলিভারি চার্জ নিশ্চিত করে রাইডার ঠিক করবেন, এরপর অগ্রিম পাঠানোর বিকাশ নম্বর আপনাকে জানানো হবে।',
   published: (no: string) => 'ধন্যবাদ, আপনার অর্ডার #' + no + ' গ্রহণ করা হয়েছে এবং রাইডারদের কাছে পাঠানো হয়েছে। একজন রাইডার অর্ডারটি নিলেই অগ্রিম পাঠানোর বিকাশ নম্বর আপনাকে জানিয়ে দেব।',
@@ -511,6 +511,12 @@ export function khejurFree(f: OrderFields): boolean {
 // সব তথ্য আছে: চার্জ বের করে সারাংশ। উপজেলা/ইউনিয়ন বাটন নেই (SF ১৭ ডিসে); ক্রম:
 // ১) কাস্টমারের পিন/ম্যাপ লিংক ২) ঠিকানার গ্রাম/জায়গার নাম থেকে লোকেশন (ভুল ইউনিয়ন লিখলেও গ্রাম ধরে)
 // ৩) লেখায় ইউনিয়নের নাম ৪) একবার লোকেশন/গ্রাম-ইউনিয়ন চাওয়া ৫) তবুও না হলে চার্জ ছাড়া, প্রতিনিধি বসাবেন
+// site_settings.messenger_quote_fare = 'false' হলে বট চার্জ বলে না, প্রতিনিধি জানান (না থাকলে আগের মতো চালু)
+async function fareQuoteEnabled(db: any): Promise<boolean> {
+  const { data } = await db.from('site_settings').select('value').eq('key', 'messenger_quote_fare').maybeSingle();
+  return String(data?.value ?? 'true') !== 'false';
+}
+
 async function quoteAndSummarize(ctx: Ctx, conv: any, state: any, fields: OrderFields, night: boolean) {
   const t = tOf(conv);
   const pin = state.coords || coordsFromLink(fields.drop_map_link);
@@ -528,7 +534,10 @@ async function quoteAndSummarize(ctx: Ctx, conv: any, state: any, fields: OrderF
   const coords = pin || (geo ? { lat: geo.lat, lng: geo.lng } : null);
   let fee: number | null = null;
   let basis: string | null = null;
-  const { data: q, error: qErr } = await ctx.db.rpc('bot_quote_fare', { p_lat: coords?.lat ?? null, p_lng: coords?.lng ?? null, p_union: coords ? null : union });
+  const quoteOn = await fareQuoteEnabled(ctx.db);
+  const { data: q, error: qErr } = quoteOn
+    ? await ctx.db.rpc('bot_quote_fare', { p_lat: coords?.lat ?? null, p_lng: coords?.lng ?? null, p_union: coords ? null : union })
+    : { data: null, error: null };
   if (qErr) await reportServerError(ctx.db, { route: ROUTE, action: 'messenger_quote', title: 'Messenger বট: চার্জ হিসাব হয়নি', message: String(qErr.message || '').slice(0, 200), code: qErr.code || null });
   else if (Number(q?.fare) > 0) { fee = Number(q.fare); basis = geo && !pin && q.basis === 'map' ? 'address' : q.basis || null; }
   // অফার: খেঁজুরের রস ৫ লিটার বা বেশি হলে কাস্টমারের ডেলিভারি চার্জ ফ্রি (SF ১৭ ডিসে); রাইডারের পেমেন্ট প্রতিনিধি বসান
