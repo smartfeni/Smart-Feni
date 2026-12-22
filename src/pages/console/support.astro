@@ -40,9 +40,12 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
           <a class="csp-ib" id="cspCall" aria-label="কল করুন" hidden><i class="fas fa-phone" aria-hidden="true"></i></a>
           <button type="button" class="csp-ib" id="cspInfoBtn" aria-label="তথ্য"><i class="fas fa-circle-info" aria-hidden="true"></i></button>
         </header>
+        <button type="button" class="csp-sum" id="cspSum" aria-expanded="false" aria-controls="cspInfo" hidden><span id="cspSumT"></span><i aria-hidden="true">▾</i></button>
         <div class="csp-info" id="cspInfo" hidden></div>
         <div class="sc-msgs" id="cspMsgs"></div>
         <div class="sc-attach" id="cspAttach" hidden><img id="cspAttachImg" alt=""><span>ছবি পাঠানো হবে</span><button type="button" id="cspAttachX" aria-label="ছবি বাদ দিন">✕</button></div>
+        <div class="csp-acts" id="cspActs" hidden></div>
+        <div id="cspHold" hidden></div>
         <div class="sc-compose" id="cspCompose">
           <button type="button" class="sc-cbtn" id="cspImgBtn" aria-label="ছবি দিন"><i class="fas fa-paperclip" aria-hidden="true"></i></button>
           <input type="file" id="cspImg" accept="image/*" hidden>
@@ -102,6 +105,22 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
     .csp-info a { color: #C2410C; font-weight: 700; }
     .csp-closebar { background: #F0F2F5; padding: 0 10px 8px; }
     .csp-closebar[hidden] { display: none; }
+    /* বন্ধ করার বার এখন ⋯ মেনুতে; পুরনো বার লুকানো (বাটন এলিমেন্ট রয়ে গেছে) */
+    .csp-closebar { display: none !important; }
+    .csp-info { max-height: 38dvh; overflow-y: auto; }
+    .csp-sum { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; border-bottom: 1px solid #F0E3B0; background: #FFF6D6; padding: 9px 14px; font: inherit; font-size: 13.5px; color: #5B4A00; text-align: left; cursor: pointer; }
+    .csp-sum[hidden] { display: none; }
+    .csp-sum span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .csp-sum i { font-style: normal; transition: transform .2s; }
+    .csp-sum[aria-expanded="true"] i { transform: rotate(180deg); }
+    .csp-acts { display: flex; gap: 8px; padding: 8px 10px; background: #F0F2F5; }
+    .csp-acts[hidden] { display: none; }
+    .csp-pri { flex: 1; min-width: 0; height: 46px; border: 0; border-radius: 12px; background: #1B7A3C; color: #fff; font: inherit; font-size: 14.5px; font-weight: 700; cursor: pointer; }
+    .csp-mo { flex: none; width: 46px; height: 46px; margin-left: auto; border-radius: 12px; border: 1px solid #E7E2DA; background: #fff; color: #1B2A4A; cursor: pointer; font-size: 18px; display: flex; align-items: center; justify-content: center; }
+    /* মোবাইলে চ্যাট খুললে ফুলস্ক্রিন: নিচের নেভ ও উপরের হেডার ঢেকে মেসেজ এলাকা বড় */
+    @media (max-width: 899px) {
+      .csp.has-chat { position: fixed; inset: 0; height: 100dvh; min-height: 0; border: 0; border-radius: 0; z-index: 5000; padding: env(safe-area-inset-top, 0px) 0 env(safe-area-inset-bottom, 0px); background: #EFE7DD; }
+    }
     .csp-closebtn { width: 100%; min-height: 40px; border: 1px dashed #9AA3B2; border-radius: 12px; background: #fff; font: inherit; font-size: 13.5px; font-weight: 600; color: #15803D; cursor: pointer; }
   </style>
 
@@ -113,6 +132,7 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
 import { openCancelOrderSheet } from '../../lib/consoleOrderActions.js';
     import { resolveDispute } from '../../lib/deliveryClient.js';
     import { getSignedUrls } from '../../lib/storageSigned.js';
+  import { openMoreMenu } from '../../lib/moreMenu.js';
 
     const $ = (id) => document.getElementById(id);
     const toast = (m, t) => { if (window.showToast) window.showToast(m, t || 'error'); };
@@ -133,6 +153,34 @@ import { openCancelOrderSheet } from '../../lib/consoleOrderActions.js';
     }
     const roleText = (t) => (t && t.app === 'pro' ? 'Pro' + (proRoles[t.user_id] ? ' · ' + proRoles[t.user_id] : '') : '');
 
+    // ---- অ্যাকশন: একটা মুখ্য বাটন + বাকি সব ⋯ মেনুতে ----
+    // আগের বাটনগুলো (লজিকসহ) হুবহু বানানো হয়, শুধু লুকানো হোল্ডারে থাকে; মুখ্য বাটন/মেনু সেগুলোকে click() করে।
+    const closeBtn = $('cspClose');
+    $('cspHold').appendChild(closeBtn);
+    let curActs = [];
+    function reg(label, node, kind) { curActs.push({ label, node, kind: kind || '' }); }
+    function paintActs() {
+      const hold = $('cspHold');
+      Array.from(hold.children).forEach((n) => { if (n !== closeBtn) n.remove(); });
+      curActs.forEach((a) => { if (a.node !== closeBtn) hold.appendChild(a.node); });
+      const box = $('cspActs');
+      box.textContent = '';
+      const pri = curActs.find((a) => a.kind === 'primary');
+      const rest = curActs.filter((a) => a !== pri);
+      if (pri) { const b = el('button', 'csp-pri', pri.label); b.type = 'button'; b.addEventListener('click', () => pri.node.click()); box.appendChild(b); }
+      if (rest.length) {
+        const m = el('button', 'csp-mo'); m.type = 'button'; m.setAttribute('aria-label', 'আরও অপশন');
+        const ic = el('i', 'fas fa-ellipsis'); ic.setAttribute('aria-hidden', 'true'); m.appendChild(ic);
+        m.addEventListener('click', () => openMoreMenu(rest.map((a) => ({ label: a.label, danger: a.kind === 'danger', onClick: () => a.node.click() })), { title: 'আরও অপশন' }));
+        box.appendChild(m);
+      }
+      box.hidden = !box.childNodes.length;
+    }
+    function toggleInfo() {
+      const open = $('cspInfo').hidden;
+      $('cspInfo').hidden = !open;
+      $('cspSum').setAttribute('aria-expanded', String(open));
+    }
     function avatar(box, p) {
       box.textContent = '';
       if (p && p.avatar_url && /^https:\/\//.test(p.avatar_url)) { const i = document.createElement('img'); i.src = p.avatar_url; i.alt = ''; box.appendChild(i); }
@@ -212,8 +260,7 @@ import { openCancelOrderSheet } from '../../lib/consoleOrderActions.js';
           customerId: d.customer_profile_id || null, customerName: (d.customer && d.customer.full_name) || '',
           riderId: (d.accepted_rider && d.accepted_rider.profile_id) || null, riderName: rProf.full_name || '' });
       });
-      row.appendChild(chat);
-      wrap.appendChild(row);
+      reg('চ্যাট হিস্ট্রি দেখুন', chat);
       if (d.status === 'disputed') {
         if (!canDisputes) { wrap.appendChild(el('div', null, 'নিষ্পত্তির অনুমতি (disputes.manage) আপনার নেই।')); return; }
         const doResolve = async (resolution, msg, btn) => {
@@ -229,9 +276,9 @@ import { openCancelOrderSheet } from '../../lib/consoleOrderActions.js';
         ok.addEventListener('click', () => doResolve('resolve_completed', 'রাইডারের পক্ষে নিষ্পত্তি করবেন? ডেলিভারি সম্পন্ন গণ্য হবে ও রাইডারের স্ট্যাট আপডেট হবে।', ok));
         const no = el('button', null, 'ডিল বাতিল করুন'); no.type = 'button'; no.style.cssText = bcss + 'color:#D14343;';
         no.addEventListener('click', () => doResolve('resolve_cancelled', 'ডিলটি বাতিল করবেন? কারো স্ট্যাটে কিছু যোগ হবে না।', no));
-        row.append(ok, no);
+        reg('রাইডারের পক্ষে (সম্পন্ন)', ok, 'primary'); reg('ডিল বাতিল করুন', no, 'danger');
         const more = el('a', null, 'অন্য রাইডার দিন / মার্কেটে ফেরত (অর্ডার পেজে) →'); more.href = '/console/order?no=' + encodeURIComponent(d.order_no || '');
-        const mw = el('div'); mw.style.cssText = 'margin-top:6px;'; mw.appendChild(more); wrap.appendChild(mw);
+        reg('অন্য রাইডার দিন / মার্কেটে ফেরত', more);
       } else if (d.status === 'open' || d.status === 'confirmed') {
         // ডিসপিউটেড হয়নি: চলমান (খোলা) বা কনফার্ম অর্ডার অ্যাডমিন সরাসরি বাতিল করতে পারে
         const sn = el('div'); sn.style.cssText = 'margin-top:8px;font-weight:700;';
@@ -243,7 +290,7 @@ import { openCancelOrderSheet } from '../../lib/consoleOrderActions.js';
             { id: reqId, order_no: d.order_no, price: d.final_price, category: d.category, upazila: d.upazila, status: d.status, eff_status: d.status },
             () => { delete dcache[reqId]; curSig = ''; paintInfo(); loadList(); }
           ));
-          row.appendChild(cx);
+          reg('অর্ডার বাতিল করুন', cx, 'danger');
         } else wrap.appendChild(el('div', null, 'বাতিলের অনুমতি (delivery_orders.manage) আপনার নেই।'));
       } else {
         const res = d.dispute_resolution === 'resolve_completed' ? 'রাইডারের পক্ষে (সম্পন্ন)' : d.dispute_resolution === 'resolve_cancelled' ? 'ডিল বাতিল' : ({ cancelled: 'অর্ডার বাতিল', completed: 'সম্পন্ন', delivered: 'ডেলিভারড', expired: 'মেয়াদ শেষ' }[d.status] || d.status);
@@ -333,6 +380,7 @@ import { openCancelOrderSheet } from '../../lib/consoleOrderActions.js';
     function paintInfo() {
       const box = $('cspInfo');
       box.textContent = '';
+      curActs = [];
       const c = curRow.context || {};
       const u = curRow.user || {};
       const lines = [];
@@ -350,16 +398,16 @@ import { openCancelOrderSheet } from '../../lib/consoleOrderActions.js';
         cbtn.addEventListener('click', () => openRideChat(curRow.report_ref_id));
         const rno = (curRow.context && curRow.context.ref_no) || '';
         const rl = el('a', null, 'রাইড খুলুন'); rl.style.cssText = bcss; rl.href = '/console/local-rides?open=' + encodeURIComponent(rno);
-        rw.append(cbtn, rl);
+        reg('চ্যাট দেখুন', cbtn); reg('রাইড খুলুন', rl);
         const rid = curRow.report_ref_id;
         const rst = rcache[rid];
         if (rst === undefined) loadRideStatus(rid);
         else if (rst && canRideManage && (rst.status === 'open' || rst.status === 'confirmed')) {
           const cx = el('button', null, 'রাইড বাতিল করুন'); cx.type = 'button'; cx.style.cssText = bcss + 'color:#D14343;border-color:#F3C9C9;';
           cx.addEventListener('click', () => openRideCancelSheet(rst, () => { delete rcache[rid]; paintInfo(); loadList(); }));
-          rw.appendChild(cx);
+          reg('রাইড বাতিল করুন', cx, 'danger');
         }
-        box.appendChild(rw);
+        /* বাটন এখন অ্যাকশন বারে */
       }
       // ডেলিভারি ডিসপিউট: বিবরণ, প্রুফ, চ্যাট হিস্ট্রি ও নিষ্পত্তির বাটন এখানেই
       if (curRow.report_kind === 'delivery' && curRow.report_ref_id) paintDispute(box);
@@ -370,8 +418,23 @@ import { openCancelOrderSheet } from '../../lib/consoleOrderActions.js';
         const la = el('a', null, RLINK[1] + ' →'); la.href = RLINK[0];
         lw.appendChild(la); box.appendChild(lw);
       }
-      if (curRow.error_log_id) { const a = el('a', null, 'এরর লগে দেখুন →'); a.href = '/console/errors?status=all'; box.appendChild(a); }
-      const uu = el('a', null, 'ইউজার প্রোফাইল →'); uu.href = '/console/users?q=' + encodeURIComponent(u.phone || curRow.user_id); uu.style.marginLeft = '10px'; box.appendChild(uu);
+      const regLink = (label, href) => { const a = el('a', null, label); a.href = href; reg(label, a); };
+      if (curRow.error_log_id) regLink('এরর লগে দেখুন', '/console/errors?status=all');
+      regLink('ইউজার প্রোফাইল', '/console/users?q=' + encodeURIComponent(u.phone || curRow.user_id));
+      if (curRow.status === 'open' && canManage) reg('সমাধান হয়েছে, চ্যাট বন্ধ করুন', closeBtn, 'ok');
+      // রিপোর্ট থ্রেডে এক লাইনের সামারি (ভাঁজ করা; ট্যাপে পুরো তথ্য)
+      const sum = $('cspSum');
+      if (curRow.report_kind) {
+        let t = '#' + bn(curRow.ticket_no) + ' · ' + topicLabel(curRow.topic);
+        if (curRow.report_kind === 'delivery') {
+          const dc = dcache[curRow.report_ref_id];
+          if (dc && dc.d) t = '#' + (dc.d.order_no || '') + ' · ৳' + bn(dc.d.final_price || 0) + ' · ' + (dc.d.dispute_reason || 'অভিযোগ');
+        } else if (curRow.context && curRow.context.ref_no) {
+          t = curRow.context.ref_no + ' · ' + topicLabel(curRow.topic);
+        }
+        $('cspSumT').textContent = t; sum.hidden = false;
+      } else { sum.hidden = true; }
+      paintActs();
     }
     async function openThread(id) {
       cur = id; curSig = ''; chatFile = null;
@@ -381,8 +444,7 @@ import { openCancelOrderSheet } from '../../lib/consoleOrderActions.js';
       history.replaceState(null, '', '/console/support?open=' + encodeURIComponent(id));
       renderList();
       await loadThread();
-      // রিপোর্ট থ্রেডে সামারি/বাটনের প্যানেল শুরুতেই খোলা
-      if (curRow && curRow.report_kind) $('cspInfo').hidden = false;
+      $('cspSum').setAttribute('aria-expanded', 'false');
     }
     function closeChat() {
       cur = null; clearTimeout(pollT);
@@ -421,7 +483,8 @@ import { openCancelOrderSheet } from '../../lib/consoleOrderActions.js';
     });
     $('cspAttachX').addEventListener('click', () => { chatFile = null; $('cspAttach').hidden = true; });
     $('cspBack').addEventListener('click', closeChat);
-    $('cspInfoBtn').addEventListener('click', () => { $('cspInfo').hidden = !$('cspInfo').hidden; });
+    $('cspInfoBtn').addEventListener('click', toggleInfo);
+    $('cspSum').addEventListener('click', toggleInfo);
     $('cspClose').addEventListener('click', async () => {
       if (!cur) return;
       if (curRow && curRow.report_kind === 'delivery') {
