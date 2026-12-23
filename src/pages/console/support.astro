@@ -353,7 +353,7 @@ import { openCancelOrderSheet } from '../../lib/consoleOrderActions.js';
         supabase.from('support_threads').select('*, user:profiles!support_threads_user_id_fkey(full_name, phone, avatar_url), closer:profiles!support_threads_closed_by_fkey(full_name)').eq('id', cur).maybeSingle(),
         supabase.from('support_messages').select('id, sender_role, body, image_path, created_at, delivered_at, seen_at, sender:profiles!support_messages_sender_id_fkey(full_name)').eq('thread_id', cur).order('created_at'),
       ]);
-      if (th.error || !th.data) { toast('চ্যাট পাওয়া যায়নি'); closeChat(); return; }
+      if (th.error || !th.data) { toast('চ্যাট পাওয়া যায়নি'); leaveChat(); return; }
       curRow = th.data;
       const list = ms.data || [];
       const u = curRow.user || {};
@@ -443,7 +443,10 @@ import { openCancelOrderSheet } from '../../lib/consoleOrderActions.js';
       $('cspMsgs').textContent = ''; delete $('cspMsgs').dataset.ready;
       $('cspPh').hidden = true; $('cspCwrap').hidden = false; $('cspInfo').hidden = true;
       $('csp').classList.add('has-chat');
-      history.replaceState(null, '', '/console/support?open=' + encodeURIComponent(id));
+      // ব্যাক = তালিকা: চ্যাট খুললে হিস্ট্রিতে একটাই ধাপ, তার নিচে তালিকা
+      const url = '/console/support?open=' + encodeURIComponent(id);
+      if (history.state && history.state.cspChat) history.replaceState({ cspChat: id }, '', url);
+      else { history.replaceState(null, '', '/console/support'); history.pushState({ cspChat: id }, '', url); }
       renderList();
       await loadThread();
       $('cspSum').setAttribute('aria-expanded', 'false');
@@ -455,6 +458,20 @@ import { openCancelOrderSheet } from '../../lib/consoleOrderActions.js';
       history.replaceState(null, '', '/console/support');
       loadList();
     }
+
+    let leaving = false;
+    function leaveChat() {
+      if (!(history.state && history.state.cspChat)) { closeChat(); return; }
+      if (leaving) return;
+      leaving = true;
+      history.back();
+    }
+    window.addEventListener('popstate', () => {
+      leaving = false;
+      const id = history.state && history.state.cspChat;
+      if (id) { if (id !== cur) openThread(id); }
+      else if (cur) closeChat();
+    });
 
     async function send() {
       if (sending || !cur) return;
@@ -484,7 +501,7 @@ import { openCancelOrderSheet } from '../../lib/consoleOrderActions.js';
       if (chatFile) { $('cspAttachImg').src = URL.createObjectURL(chatFile); $('cspAttach').hidden = false; }
     });
     $('cspAttachX').addEventListener('click', () => { chatFile = null; $('cspAttach').hidden = true; });
-    $('cspBack').addEventListener('click', closeChat);
+    $('cspBack').addEventListener('click', leaveChat);
     $('cspInfoBtn').addEventListener('click', toggleInfo);
     $('cspSum').addEventListener('click', toggleInfo);
     $('cspClose').addEventListener('click', async () => {
