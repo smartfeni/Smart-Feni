@@ -209,6 +209,14 @@ export async function POST({ request }) {
       .select()
       .single();
 
+    // ছাড়া অর্ডার / সাসপেন্ড: DB-র বাংলা বার্তা হুবহু দেখানো (এরর লগে নয়)
+    if (upsertError?.code === 'P0001') {
+      return new Response(JSON.stringify({ error: upsertError.message }), {
+        status: 403,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
     if (upsertError || !upserted) {
       await reportServerError(reportClient, {
         route: ROUTE,

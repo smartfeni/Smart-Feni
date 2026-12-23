@@ -1603,9 +1603,13 @@ const riderGuideSteps = [
             alert('কারণ কমপক্ষে ৩ অক্ষর লিখুন।');
             return;
           }
-          if (!window.confirm('অ্যাডমিনের কাছে ছাড়ার অনুরোধ যাবে। অনুমোদন না হওয়া পর্যন্ত অর্ডারটা আপনার দায়িত্বে থাকবে। অনুরোধ পাঠাবেন?')) return;
+          const { data: hs } = await supabase.rpc('my_hero_status');
+          const relUsed = Number(hs?.used) || 0;
+          const relNote = relUsed >= 2 ? 'সতর্কতা: এটা ছাড়লে আপনার হিরো ও ড্রাইভার কাজ সাময়িক বন্ধ হবে।\n\n'
+            : relUsed === 1 ? 'গত ৩০ দিনে আপনি ১ বার ছেড়েছেন। ৩ বার হলে কাজ সাময়িক বন্ধ হবে।\n\n' : '';
+          if (!window.confirm(relNote + 'অর্ডারটি ছেড়ে দেবেন? আপনি এই অর্ডার আর নিতে পারবেন না।')) return;
           btn.disabled = true;
-          const { data, error } = await supabase.rpc('rider_release_order', {
+          const { data, error } = await supabase.rpc('rider_release_now', {
             p_request_id: req.id,
             p_reason: reason,
           });
@@ -1621,7 +1625,16 @@ const riderGuideSteps = [
             loadRiderSection();
             return;
           }
-          alert('ছাড়ার অনুরোধ অ্যাডমিনের কাছে পাঠানো হয়েছে। অনুমোদন না হওয়া পর্যন্ত অর্ডারটা আপনারই।');
+          if (data.pending) {
+            alert('এই অর্ডারে অগ্রিম টাকা বা কেনাকাটা আছে, তাই অ্যাডমিন দেখবেন। ততক্ষণ অর্ডারটা আপনারই।');
+          } else if (data.suspended_until) {
+            const till = new Date(data.suspended_until).toLocaleString('bn-BD', { timeZone: 'Asia/Dhaka' });
+            alert('অর্ডার ছাড়া হয়েছে। বারবার ছাড়ার কারণে ' + till + ' পর্যন্ত নতুন কাজ নিতে পারবেন না।');
+          } else if (Number(data.used) >= 2) {
+            alert('অর্ডার ছাড়া হয়েছে। ওয়ার্নিং: আর ১ বার ছাড়লে আপনার কাজ সাময়িক বন্ধ হবে।');
+          } else {
+            alert('অর্ডার ছাড়া হয়েছে।');
+          }
           loadRiderSection();
         };
 
@@ -1649,7 +1662,7 @@ const riderGuideSteps = [
           if (req.status === 'confirmed' && !isPickupDone) {
             moreItems.push(req.release_requested_at
               ? { label: 'ছাড়ার অনুরোধ তুলে নিন', sub: 'অর্ডারটা আপনারই থাকবে', onClick: withdrawRelease }
-              : { label: 'অর্ডার ছাড়ার অনুরোধ', sub: 'অ্যাডমিন অনুমোদন না দেওয়া পর্যন্ত অর্ডার আপনার দায়িত্বে থাকবে', danger: true, onClick: releaseOrder });
+              : { label: 'অর্ডার ছেড়ে দিন', sub: 'কারণ লিখলেই ছাড়া হবে', danger: true, onClick: releaseOrder });
           }
           moreSlot.appendChild(moreMenuButton(moreItems, 'আরও অপশন'));
         }

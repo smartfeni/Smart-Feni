@@ -45,8 +45,8 @@ const TEXT = {
     ? 'একসাথে সর্বোচ্চ ' + bn(s.limit) + 'টা অফার চালু রাখা যায়। আগেরগুলো তুলে নিন বা উত্তরের অপেক্ষা করুন।'
     : 'চালু অফার ' + bn(s.used) + '/' + bn(s.limit) + '। আর ' + bn(s.remaining) + 'টা দেওয়া যাবে।',
   release: (s, end) => end
-    ? 'ট্রিপ ছাড়ার লিমিট শেষ (' + hrs(s) + 'য় ' + bn(s.limit) + '/' + bn(s.limit) + ')। ' + hrs(s) + ' অফার ও রাইড নেওয়া বন্ধ।'
-    : 'ওয়ার্নিং: ' + hrs(s) + 'য় ' + bn(s.used) + '/' + bn(s.limit) + ' বার ট্রিপ ছেড়েছেন। আর ' + bn(s.remaining) + ' বার ছাড়লে ' + hrs(s) + ' অফার ও রাইড নেওয়া বন্ধ।',
+    ? 'বারবার ছাড়ার কারণে ' + hrs(s) + ' অফার ও রাইড নেওয়া বন্ধ।'
+    : 'ওয়ার্নিং: গত ৩০ দিনে ' + bn(s.used) + '/' + bn(s.limit) + ' বার ছেড়েছেন। আর ' + bn(s.remaining) + ' বার ছাড়লে ' + hrs(s) + ' অফার ও রাইড নেওয়া বন্ধ।',
 };
 
 // limits = RPC-র `limits` (বা my_limits().customer / .driver)। keys দিলে শুধু ওই কী-গুলো দেখে।
@@ -58,7 +58,7 @@ export function limitWarning(limits, keys) {
   names.forEach((k) => {
     const s = limits[k];
     if (!s || typeof s !== 'object' || !TEXT[k] || s.limit == null) return;
-    if (num(s.used) <= 0) return;
+    if (num(s.used) < 2 && num(s.remaining) > 0) return; // ১ম বারে ওয়ার্নিং নয়
     if (k === 'pending' && num(s.remaining) > 1) return;
     c.push({ k, s, end: num(s.remaining) <= 0 });
   });
@@ -97,6 +97,6 @@ export function releasePreNote(d) {
   const s = d && d.release;
   if (!s) return '';
   if (num(s.remaining) <= 1) return 'সতর্কতা: এটা ছাড়লে ' + hrs(s) + ' অফার ও রাইড নেওয়া বন্ধ থাকবে।';
-  if (num(s.used) > 0) return hrs(s) + 'য় ' + bn(s.used) + '/' + bn(s.limit) + ' বার ট্রিপ ছেড়েছেন।';
+  if (num(s.used) > 0) return 'গত ৩০ দিনে ' + bn(s.used) + '/' + bn(s.limit) + ' বার ট্রিপ ছেড়েছেন।';
   return '';
 }
