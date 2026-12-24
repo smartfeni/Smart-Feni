@@ -402,23 +402,12 @@ export async function POST({ request }) {
       parcelSize,
       customerFare,
       customerPhone,
-      dropWritten,
-      pickupWritten,
     } = await request.json();
 
     // ===== কুইক ডেলিভারি: শপ অর্ডার (সব দাম/পিকআপ/চার্জ সার্ভারে, ক্লায়েন্ট বিশ্বাস নয়) =====
     let market = null; // { isTest }
     if (isMarket === true) {
       const isAny = orderType === 'anything' || orderType === 'send';
-      // লিখিত ঠিকানা বাধ্যতামূলক (ড্রপ; পাঠান ও নিজের দেওয়া পিকআপ পিনে পিকআপও)
-      const short = (v) => typeof v !== 'string' || v.trim().length < 3;
-      const needPickup = orderType === 'send' || (orderType === 'anything' && !marketShopId && pickupLat !== null && pickupLat !== undefined);
-      if (short(dropWritten) || (needPickup && short(pickupWritten))) {
-        return new Response(JSON.stringify({ error: 'লিখিত ঠিকানা দিন (না দেখলে পেজটা রিলোড করুন)', code: 'WRITTEN_ADDRESS_REQUIRED' }), {
-          status: 400,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
       const r = isAny
         ? await prepareMarketAny(client, user, {
           orderType, description, marketShopId, pickupAddress, pickupLat, pickupLng, pickupUpazila, pickupUnion,

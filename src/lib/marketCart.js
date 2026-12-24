@@ -150,13 +150,6 @@ export function getDrop() {
   return d;
 }
 
-// লিখিত ঠিকানা আছে কিনা: হাতে লেখা ঠিকানা, অথবা ম্যাপের পিনের সাথে অন্তত ৩ অক্ষর
-export function writtenOf(d) {
-  if (!d) return '';
-  const t = String(d.instructions || '').trim() || (d.source === 'text' ? String(d.address || '').trim() : '');
-  return t.length >= 3 ? t : '';
-}
-
 export function setDrop(d) {
   const clean = {
     address: String(d.address || '').trim().slice(0, 300),
