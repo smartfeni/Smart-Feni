@@ -35,6 +35,7 @@ function isIgnorable(message, stack, filename) {
   if (!msg) return true;
   if (isExtensionNoise(stack) || isExtensionNoise(filename) || isExtensionNoise(msg)) return true;
   if (/ResizeObserver loop/i.test(msg)) return true;
+  if (/__firefox__/.test(msg)) return true; // iPhone ব্রাউজারের নিজের ইনজেক্ট করা স্ক্রিপ্ট
   if (/^Script error\.?$/i.test(msg.trim())) return true;
   if (/AbortError|The user aborted a request|signal is aborted/i.test(msg)) return true;
   try {

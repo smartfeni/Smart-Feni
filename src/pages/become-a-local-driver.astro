@@ -414,7 +414,8 @@ const guideSteps = [
             input.value = '';
             return;
           }
-          files[key] = c;
+          // কিছু Android ফোনে বাছাই করা ফাইল পরে আর পড়া যায় না, তাই এখনই মেমরিতে তুলে রাখি
+          files[key] = new File([await c.arrayBuffer()], c.name, { type: c.type });
           const thumb = $(thumbId);
           thumb.textContent = '';
           const img = document.createElement('img');
@@ -436,10 +437,15 @@ const guideSteps = [
 
     // ডিসে ২০২৬: মোবাইল নেট মাঝপথে কাটলে ("Failed to fetch") আরও ২ বার চেষ্টা (২ ও ৪ সেকেন্ড পর)।
     // আগের চেষ্টায় ফাইল আসলে উঠে গিয়ে থাকলে "already exists" = সফল ধরা হয়।
-    async function uploadTo(bucket, path, file) {
+    async function uploadTo(bucket, path, file, label) {
       const { error } = await storageUpload(supabase, bucket, path, file, { contentType: file.type || 'image/jpeg', upsert: false },
         (n, t) => { $('ldSubmit').textContent = retryText(n, t); });
-      if (error) throw new Error('UPLOAD:' + (error.message || error));
+      if (error) {
+        // সাইজ ভাগে ভাগে লেখা, যাতে একই এরর অনেকগুলো আলাদা গ্রুপ না হয়
+        const size = file.size < 200 * 1024 ? '<200KB' : file.size < 1024 * 1024 ? '200KB-1MB' : '>1MB';
+        const net = navigator.onLine === false ? 'offline' : 'online';
+        throw new Error('UPLOAD:' + (error.message || error) + ' [' + [label, size, file.type, net].join(', ') + ']');
+      }
     }
 
     // ===== সাবমিট =====
@@ -465,16 +471,16 @@ const guideSteps = [
         const ts = Date.now();
 
         const photoPath = uid + '/local-ride-photo-' + ts + '.' + extOf(files.photo);
-        await uploadTo('rider-photos', photoPath, files.photo);
+        await uploadTo('rider-photos', photoPath, files.photo, 'profile');
         const photoUrl = supabase.storage.from('rider-photos').getPublicUrl(photoPath).data.publicUrl;
 
         const idPath = uid + '/local-ride-id-' + ts + '.' + extOf(files.idcard);
-        await uploadTo('rider-verification', idPath, files.idcard);
+        await uploadTo('rider-verification', idPath, files.idcard, 'id');
 
         let vehicleUrl = null;
         if (files.vehicle) {
           const vPath = uid + '/local-ride-vehicle-' + ts + '.' + extOf(files.vehicle);
-          await uploadTo('rider-photos', vPath, files.vehicle);
+          await uploadTo('rider-photos', vPath, files.vehicle, 'vehicle');
           vehicleUrl = supabase.storage.from('rider-photos').getPublicUrl(vPath).data.publicUrl;
         }
 
