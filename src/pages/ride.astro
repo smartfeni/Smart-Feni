@@ -78,7 +78,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
             <select id="rdPUni"><option value="">বাছুন</option></select>
           </label>
         </div>
-        <label class="rd-field">কোথায় দাঁড়াবেন (ঐচ্ছিক)
+        <label class="rd-field">কোথায় দাঁড়াবেন
           <input type="text" id="rdPLand" maxlength="120" placeholder="যেমন: মসজিদের সামনে" autocomplete="off" />
         </label>
       </div>
@@ -137,6 +137,12 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       <div class="rd-grip"></div>
       <div class="rd-vscroll">
         <div class="rd-route" id="rdRoute"></div>
+        <label class="rd-field"><span>কোথায় দাঁড়াবেন <span class="required-mark">*</span></span>
+          <input type="text" id="rdPAddr" maxlength="120" placeholder="যেমন: মসজিদের সামনে" autocomplete="off" />
+        </label>
+        <label class="rd-field"><span>কোথায় নামবেন <span class="required-mark">*</span></span>
+          <input type="text" id="rdDAddr" maxlength="120" placeholder="যেমন: বড় মসজিদের গেট" autocomplete="off" />
+        </label>
         <div class="rd-fare">
           <span class="rd-fare-t"><b>আপনার দাম</b><small id="rdFareHint"></small></span>
           <span class="rd-step">
@@ -180,6 +186,9 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
           <span class="rd-prow-t"><small>উঠবেন</small><b id="rdRPick">—</b></span>
           <button type="button" class="rd-link" id="rdRPickChange">বদলান</button>
         </div>
+        <label class="rd-field"><span>কোথায় দাঁড়াবেন <span class="required-mark">*</span></span>
+          <input type="text" id="rdRPAddr" required minlength="3" maxlength="120" placeholder="যেমন: মসজিদের সামনে" autocomplete="off" />
+        </label>
         <label class="rd-field"><span>কোথায় যাবেন <span class="required-mark">*</span></span>
           <input type="text" id="rdRDrop" required minlength="2" maxlength="200" placeholder="যেমন: চট্টগ্রাম এয়ারপোর্ট, যাওয়া-আসা" autocomplete="off" />
         </label>
@@ -562,6 +571,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     function showStep(n, push) {
       step = n;
       $('rd').dataset.step = String(n);
+      if (n === 4 || n === 5) paintAddr();
       [1, 2, 3, 4, 5].forEach((i) => { $('rdS' + i).hidden = i !== n; });
       $('rdPinTag').textContent = n === 3 ? 'এখানে নামবেন' : 'এখান থেকে উঠবেন';
       if (push) history.pushState({ rdStep: n }, '', location.pathname + location.search);
@@ -573,6 +583,21 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       if (map && n !== 2) setTimeout(() => { map.invalidateSize(); placeFloat(); drawForStep(); }, 30);
     }
     function goStep(n) { showStep(n, true); }
+
+    // লিখিত ঠিকানা: পিন প্রায় ১০০ মিটারের বেশি সরলে আগের লেখা মুছে যায়
+    const farFrom = (at, lat, lng) => !!at && lat != null && Math.abs(at[0] - lat) + Math.abs(at[1] - lng) > 0.001;
+    function paintAddr() {
+      if (farFrom(st.pAt, st.pLat, st.pLng)) { st.pLand = ''; st.pAt = null; }
+      if (farFrom(st.dAt, st.dLat, st.dLng)) { st.dAddr = ''; st.dAt = null; }
+      $('rdPAddr').value = $('rdRPAddr').value = $('rdPLand').value = st.pLand || '';
+      $('rdDAddr').value = st.dAddr || '';
+    }
+    function needAddr(id, msg) {
+      const i = $(id);
+      if (i.value.trim().length >= 3) return false;
+      toast(msg); i.scrollIntoView({ block: 'center' }); i.focus();
+      return true;
+    }
 
     // ---------- ম্যাপ ----------
     function sheetTop() {
@@ -985,6 +1010,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       if (window.SFValidateForm && !window.SFValidateForm($('rdRForm'))) return;
       const drop = $('rdRDrop').value.trim();
       if (drop.length < 2) { toast('কোথায় যাবেন লিখুন'); $('rdRDrop').focus(); return; }
+      if (needAddr('rdRPAddr', 'কোথায় দাঁড়াবেন লিখুন')) return;
       if (!resTypeId()) { toast('গাড়ি বাছুন'); return; }
       if (!st.pAreaId) { toast(ERR.PICKUP_AREA_REQUIRED); showStep(1, true); return; }
       const dv = $('rdRDate').value, tv = $('rdRTime').value;
@@ -993,7 +1019,7 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       if (!(at.getTime() > Date.now() + 30 * 60000)) { toast('কমপক্ষে ৩০ মিনিট পরের সময় দিন'); $('rdRTime').focus(); return; }
       if (!(await ensureRidePhone())) return;
       const pa = areaById(st.pAreaId), pp = pickupPoint();
-      const pName = st.pLand || pickNearName;
+      const pName = [st.pLand, pickNearName].filter(Boolean).join(', ');
       const btn = $('rdRSubmit');
       reserving = true; btn.disabled = true; btn.textContent = 'পাঠানো হচ্ছে…';
       try {
@@ -1056,12 +1082,13 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       if (!st.dAreaId) { toast('গন্তব্য ফেনী জেলার ভেতরে দিন'); showStep(3, true); return; }
       if (!st.types.length) { toast(ERR.VEHICLE_TYPE_REQUIRED); return; }
       const pa = areaById(st.pAreaId), da = areaById(st.dAreaId), dp = dropPoint(), pp = pickupPoint();
+      if (needAddr('rdPAddr', 'কোথায় দাঁড়াবেন লিখুন') || needAddr('rdDAddr', 'কোথায় নামবেন লিখুন')) return;
       st.note = $('rdNote').value.trim();
       if (!(await ensureRidePhone())) return;
       const btn = $('rdSubmit');
       submitting = true; btn.disabled = true; btn.textContent = 'পাঠানো হচ্ছে…';
-      const pName = st.pLand || pickNearName;
-      const dName = st.dLand || dropNearName;
+      const pName = [st.pLand, pickNearName].filter(Boolean).join(', ');
+      const dName = [(st.dAddr || '').trim(), st.dLand || dropNearName].filter(Boolean).join(', ');
       try {
         const { data: newId, error } = await supabase.rpc('local_ride_create', {
           p_pickup_area_id: st.pAreaId,
@@ -1186,7 +1213,10 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
       }
       paintPickup(); save();
     });
-    $('rdPLand').addEventListener('input', (e) => { st.pLand = e.target.value.trim().slice(0, 120); paintPickup(); save(); });
+    ['rdPLand', 'rdPAddr', 'rdRPAddr'].forEach((id) => $(id).addEventListener('input', (e) => {
+      st.pLand = e.target.value.trim().slice(0, 120); st.pAt = [st.pLat, st.pLng]; paintPickup(); save();
+    }));
+    $('rdDAddr').addEventListener('input', (e) => { st.dAddr = e.target.value.slice(0, 120); st.dAt = [st.dLat, st.dLng]; save(); });
     $('rdNext3').addEventListener('click', () => {
       if (!st.dAreaId) { toast('পিনটা ফেনী জেলার ভেতরে নামার জায়গায় আনুন'); return; }
       suggest = null;
