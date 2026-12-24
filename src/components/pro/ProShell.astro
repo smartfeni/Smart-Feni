@@ -111,7 +111,7 @@
 
 <script>
   import { isProApp } from '../../lib/proApp.js';
-  import { getMyProRoles, ROLE_META, rememberRole, getProBadges, paintChips, bnCount } from '../../lib/proRoles.js';
+  import { getMyProRoles, ROLE_META, rememberRole, lastRole, getProBadges, paintChips, bnCount } from '../../lib/proRoles.js';
   import { proLogout } from '../../lib/proLogin.js';
   import { supabase } from '../../lib/supabase.js';
   import { countProUnread, markRead, subscribeProInbox, isProAlertNotif } from '../../lib/proInbox.js';
@@ -309,27 +309,44 @@
     }
 
     const path = window.location.pathname;
-    (res.roles || []).forEach((r) => {
-      const m = ROLE_META[r.role];
-      if (!m) return;
-      if (r.role === 'instant_shop' && r.shops && r.shops.length) {
-        list.appendChild(h('div', 'psh-grp', 'ইনস্ট্যান্ট শপ'));
-        const wanted = new URLSearchParams(window.location.search).get('shop');
-        r.shops.forEach((s) => {
-          const cur = path.indexOf('/pro/shop') === 0 && (wanted ? wanted === s.id : r.shops[0].id === s.id);
-          const a = opt('a', 'fa-utensils', s.name, cur ? 'এখন এখানে আছেন' : 'এই দোকানে যান', cur, 'instant_shop:' + s.id);
-          a.href = '/pro/shop?shop=' + encodeURIComponent(s.id);
-          a.addEventListener('click', () => rememberRole('instant_shop'));
-          list.appendChild(a);
-        });
+    // মেনুতে শুধু বর্তমান রোল (SF ২৫ ডিসে)
+    const roles = res.roles || [];
+    const byPath = [['/pro/local-ride','local_driver'],['/pro/hero','rider'],['/pro/shop','instant_shop'],['/pro/club','club'],['/pro/clinic','clinic'],['/pro/kajer-hero','kajer_hero']].find((x) => path.indexOf(x[0]) === 0);
+    const want = byPath ? byPath[1] : lastRole();
+    const me = roles.find((r) => r.role === want) || roles[0];
+    const tiles = h('div', '');
+    tiles.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;';
+    const tile = (icon, title, href) => {
+      const a = opt('a', icon, title, '', false);
+      a.href = href;
+      a.style.cssText = 'flex-direction:column;align-items:flex-start;gap:8px;';
+      tiles.appendChild(a);
+    };
+    if (me) {
+      list.appendChild(h('div', 'psh-grp', ROLE_META[me.role].label));
+      if (me.role === 'local_driver') {
+        tile('fa-list', 'রিকোয়েস্ট', '/pro/local-ride?tab=feed');
+        tile('fa-tag', 'আমার অফার', '/pro/local-ride?tab=offers');
+        tile('fa-van-shuttle', 'চলমান ট্রিপ', '/pro/local-ride?tab=trips');
+        tile('fa-wallet', 'হিস্টোরি ও হিসাব', '/pro/local-ride-history');
+        tile('fa-gear', 'সেটিংস', '/pro/local-ride-settings');
+      } else if (me.role === 'rider') {
+        tile('fa-motorcycle', 'অর্ডার', '/pro/hero');
+        tile('fa-receipt', 'হিসাব ও সম্পন্ন অর্ডার', '/pro/hero/account');
+        tile('fa-wallet', 'ওয়ালেট', '/pro/hero/wallet');
+      } else if (me.role === 'instant_shop' && me.shops && me.shops.length) {
+        const wanted = new URLSearchParams(window.location.search).get('shop') || me.shops[0].id;
+        me.shops.forEach((s) => tile('fa-utensils', s.name, '/pro/shop?shop=' + encodeURIComponent(s.id)));
       } else {
-        const cur = path.indexOf(m.href) === 0;
-        const a = opt('a', m.icon, m.label, m.sub, cur, r.role);
-        a.href = m.href;
-        a.addEventListener('click', () => rememberRole(r.role));
-        list.appendChild(a);
+        tile(ROLE_META[me.role].icon, ROLE_META[me.role].label, ROLE_META[me.role].href);
       }
-    });
+      list.appendChild(tiles);
+    }
+    if (roles.length > 1) {
+      const sw = opt('a', 'fa-repeat', 'রোল বদলান', '', false);
+      sw.href = '/pro?pick=1';
+      list.appendChild(sw);
+    }
 
     paintMenuChips();
     refreshWork();
@@ -341,13 +358,6 @@
     sp.href = '/pro/support';
     list.appendChild(sp);
     list.appendChild(langOpt());
-
-    // মেইন অ্যাপের প্রোফাইল বাদ; রাইডারের জন্য হিসাব ও সম্পন্ন অর্ডার
-    if ((res.roles || []).some((r) => r.role === 'rider')) {
-      const acc = opt('a', 'fa-wallet', 'হিসাব ও সম্পন্ন অর্ডার', 'আজকের ও আগের হিসাব, সম্পন্ন অর্ডার', path.indexOf('/pro/hero/account') === 0);
-      acc.href = '/pro/hero/account';
-      list.appendChild(acc);
-    }
 
     const lo = opt('button', 'fa-arrow-right-from-bracket', 'লগআউট', '', false);
     lo.classList.add('danger');

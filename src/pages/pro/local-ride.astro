@@ -60,10 +60,11 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
         <div class="pl-tabs" role="tablist">
           <button type="button" class="pl-tab active" data-tab="feed">রিকোয়েস্ট</button>
           <button type="button" class="pl-tab" data-tab="trips">ট্রিপ <span class="pl-badge" id="plTripBadge" style="display:none;">0</span></button>
-          <button type="button" class="pl-tab" data-tab="areas">এরিয়া</button>
+          <a class="pl-tab" style="text-decoration:none;" href="/pro/local-ride-history">হিস্টোরি</a>
         </div>
 
         <div id="plPanelFeed">
+          <div class="pl-areatabs"><button type="button" class="pl-atab" data-view="new" aria-pressed="true">নতুন</button><button type="button" class="pl-atab" data-view="offers" aria-pressed="false">আমার অফার <span id="plOfferN"></span></button></div>
           <div class="pl-areatabs" id="plAreaTabs"></div>
           <p class="pl-off" id="plOffNote" style="display:none;"><i class="fas fa-circle-info"></i> আপনি অফলাইনে আছেন। একসেপ্ট বা অফার দিতে উপরের সুইচ দিয়ে অনলাইন হোন।</p>
           <div id="plFeed" class="pl-list"></div>
@@ -201,6 +202,7 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
     let me = null;            // { id, is_online, vehicle, areas: [{id,name_bn,upazila}] }
     let allAreas = [];
     let curTab = 'feed';
+    let feedView = 'new';
     let areaFilter = null;    // null = সব
     let feedSig = '', tripSig = '';
     let feedData = [], tripData = [];
@@ -559,8 +561,12 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
       const ae = document.activeElement;
       if (ae && ae.tagName === 'INPUT' && box.contains(ae)) return;
       box.textContent = '';
-      feedData.forEach((r) => box.appendChild(reqCard(r)));
-      $('plFeedEmpty').style.display = feedData.length ? 'none' : '';
+      const mine = feedData.filter((r) => r.my_offer_price != null);
+      const shown = feedView === 'offers' ? mine : feedData.filter((r) => r.my_offer_price == null);
+      $('plOfferN').textContent = mine.length ? '(' + bn(mine.length) + ')' : '';
+      shown.forEach((r) => box.appendChild(reqCard(r)));
+      $('plFeedEmpty').textContent = feedView === 'offers' ? 'যাত্রীর উত্তরের অপেক্ষায় কোনো অফার নেই।' : 'এখন কোনো রিকোয়েস্ট নেই। নতুন এলে এখানেই দেখা যাবে।';
+      $('plFeedEmpty').style.display = shown.length ? 'none' : '';
     }
 
     // রিপোর্টের কারণ + ঐচ্ছিক নোট (বটম শিট) — { reason, note } ফেরত দেয়, বাদ দিলে null
@@ -805,8 +811,10 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
     function renderTrips() {
       const box = $('plTrips');
       box.textContent = '';
-      tripData.forEach((t) => box.appendChild(tripCard(t)));
-      $('plTripsEmpty').style.display = tripData.length ? 'none' : '';
+      const openId = new URLSearchParams(window.location.search).get('trip');
+      const shown = tripData.filter((t) => t.status === 'confirmed' || t.id === openId);
+      shown.forEach((t) => box.appendChild(tripCard(t)));
+      $('plTripsEmpty').style.display = shown.length ? 'none' : '';
       const active = tripData.filter((t) => t.status === 'confirmed').length;
       const b = $('plTripBadge');
       b.textContent = bn(active);
@@ -991,6 +999,7 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
       try {
         const qt = new URLSearchParams(window.location.search).get('tab');
         if (qt === 'trips' || qt === 'areas' || qt === 'feed') setTab(qt);
+        if (qt === 'offers') document.querySelector('[data-view="offers"]').click();
         if (new URLSearchParams(window.location.search).get('open') === 'direct') { setTab('feed'); window.scrollTo({ top: 0 }); }
       } catch (_) { /* উপেক্ষা */ }
       clearInterval(timer);
@@ -1010,7 +1019,12 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
       if (want) pingNow();
       toast(want ? 'আপনি এখন অনলাইন · অ্যাপ খোলা রাখুন, যাত্রীরা ম্যাপে আপনার গাড়ি দেখবেন' : 'আপনি এখন অফলাইন', 'success');
     });
-    document.querySelectorAll('.pl-tab').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
+    document.querySelectorAll('.pl-tab[data-tab]').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
+    document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
+      feedView = b.dataset.view;
+      document.querySelectorAll('[data-view]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      renderFeed();
+    }));
     $('plUpazila').addEventListener('change', renderUnions);
     $('plSaveAreas').addEventListener('click', async () => {
       const isUpa = me.scope === 'upazila';
