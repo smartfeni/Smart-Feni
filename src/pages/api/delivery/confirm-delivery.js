@@ -127,6 +127,13 @@ export async function POST({ request }) {
       );
     }
 
+    if (deliveryRequest.status === 'confirmed' && Date.now() - Date.parse(deliveryRequest.pickup_done_at) < 300000) {
+      return new Response(
+        JSON.stringify({ error: 'পিকআপের ৫ মিনিট পর ডেলিভারি সম্পন্ন করা যাবে', code: 'WAIT_5_MIN' }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
     const { client: adminClient, error: adminError } = getAdminClient();
     if (adminError) {
       // সার্ভিস-কী কনফিগ সমস্যা — ইউজারের client দিয়ে রিপোর্ট

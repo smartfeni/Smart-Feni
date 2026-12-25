@@ -74,7 +74,7 @@ export async function POST({ request }) {
 
     const { data: reqRow, error: reqError } = await client
       .from('delivery_requests')
-      .select('id, status, accepted_rider_id, pickup_done_at, order_confirmed_at, shop_ids, is_market, advance_verified')
+      .select('id, status, accepted_rider_id, pickup_done_at, order_confirmed_at, shop_ids, is_market, advance_verified, market_accepted_at')
       .eq('id', requestId)
       .maybeSingle();
 
@@ -114,6 +114,13 @@ export async function POST({ request }) {
     if (reqRow.pickup_done_at) {
       return new Response(
         JSON.stringify({ error: 'পিকআপ ইতিমধ্যে সম্পন্ন হিসেবে মার্ক করা আছে' }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    if (reqRow.market_accepted_at && Date.now() - Date.parse(reqRow.market_accepted_at) < 300000) {
+      return new Response(
+        JSON.stringify({ error: 'অর্ডার নেওয়ার ৫ মিনিট পর পিকআপ সম্পন্ন করা যাবে', code: 'WAIT_5_MIN' }),
         { status: 400, headers: { 'Content-Type': 'application/json' } }
       );
     }
