@@ -38,6 +38,7 @@ const ALLOWED_BUCKETS = [
   'listing-images',
   'rider-photos',
   'rider-verification',
+  'kh-docs',
   'delivery-proofs',
   'chat-images',
 ];
@@ -94,6 +95,25 @@ async function collectFiles(db, userId, profile) {
     ownerIds.push(r.id);
     add(r.photo_url, 'rider-photos');
     add(r.id_card_photo_url, 'rider-verification');
+  }
+
+  const { data: drivers } = await db
+    .from('local_ride_drivers')
+    .select('id_card_photo_url, id_card_back_url')
+    .eq('user_id', userId);
+  for (const d of drivers || []) {
+    add(d.id_card_photo_url, 'rider-verification');
+    add(d.id_card_back_url, 'rider-verification');
+  }
+
+  const { data: workers } = await db.from('kh_workers').select('id').eq('profile_id', userId);
+  for (const w of workers || []) {
+    const { data: docs } = await db
+      .from('kh_worker_docs')
+      .select('storage_path')
+      .eq('worker_id', w.id)
+      .in('kind', ['nid_front', 'nid_back', 'birth']);
+    for (const d of docs || []) add(d.storage_path, 'kh-docs');
   }
 
   const { data: msgs } = await db
