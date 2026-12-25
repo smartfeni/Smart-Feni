@@ -78,7 +78,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
 
   const $ = (id) => document.getElementById(id);
   const toast = (t, type = 'success') => window.showToast?.(t, type);
-  const TABS = [['pending', 'অপেক্ষায়'], ['approved', 'চালু'], ['rejected', 'বাতিল']];
+  const TABS = [['pending', 'অপেক্ষায়'], ['approved', 'চালু'], ['rejected', 'বাতিল'], ['changes', 'তথ্য বদল']];
   const params = new URLSearchParams(location.search);
   const st = { tab: TABS.some(([k]) => k === params.get('tab')) ? params.get('tab') : 'approved', q: '' };
   let drivers = [];
@@ -102,10 +102,58 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       b.setAttribute('role', 'tab');
       b.setAttribute('aria-selected', String(k === st.tab));
       b.appendChild(document.createTextNode(name));
-      const n = drivers.filter((d) => d.status === k).length;
-      if (n) b.appendChild(el('i', k === 'pending' ? 'hot' : null, bn(n)));
+      const n = k === 'changes' ? changes.length : drivers.filter((d) => d.status === k).length;
+      if (n) b.appendChild(el('i', k === 'pending' || k === 'changes' ? 'hot' : null, bn(n)));
       b.addEventListener('click', () => { st.tab = k; render(); });
       box.appendChild(b);
+    });
+  }
+
+  let changes = [];
+  let vtNames = new Map();
+  function renderChanges(box) {
+    const list = changes.map((c) => ({ c, d: drivers.find((x) => x.id === c.driver_id) })).filter((x) => x.d && qMatch(x.d));
+    if (!list.length) { box.appendChild(el('div', 'dv-empty', 'তথ্য বদলের কোনো অনুরোধ নেই।')); return; }
+    list.forEach(({ c, d }) => {
+      const card = el('div');
+      card.style.cssText = 'background:#fff;border-radius:18px;padding:14px;margin-bottom:10px;box-shadow:0 2px 12px rgba(27,42,74,.08);color:#1B2A4A;';
+      card.appendChild(el('b', null, ((d.profile && d.profile.full_name) || 'ড্রাইভার') + ' · ' + ((d.profile && d.profile.phone) || '')));
+      const line = (label, a, b) => { const p = el('p', null, label + ': ' + (a || 'নেই') + ' → ' + b); p.style.margin = '8px 0 0'; card.appendChild(p); };
+      if (c.vehicle_type_id) line('গাড়ির ধরন', d.vtName, vtNames.get(c.vehicle_type_id) || '');
+      if (c.vehicle_number) line('গাড়ির নম্বর', d.vehicle_number, c.vehicle_number);
+      [['photo_url', d.own, 'ছবি'], ['vehicle_photo_url', d.veh, 'গাড়ির ছবি']].forEach(([k, old, label]) => {
+        if (!c[k]) return;
+        const row = el('div');
+        row.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;';
+        doc(row, 'আগের ' + label, old);
+        doc(row, 'নতুন ' + label, publicPhoto(c[k]));
+        card.appendChild(row);
+      });
+      if (canManage) {
+        const row = el('div');
+        row.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;';
+        const why = el('input');
+        why.placeholder = 'বাতিল করলে কারণ লিখুন';
+        why.style.cssText = 'width:100%;box-sizing:border-box;margin-top:10px;padding:11px;border-radius:12px;border:1.5px solid #D5DCE8;';
+        const go = (approve, text, bg) => {
+          const b = el('button', null, text);
+          b.type = 'button';
+          b.style.cssText = 'padding:12px;border:0;border-radius:12px;font-weight:700;background:' + bg + ';';
+          b.addEventListener('click', async () => {
+            if (!approve && !why.value.trim()) { toast('কারণ লিখুন', 'error'); why.focus(); return; }
+            b.disabled = true;
+            const { error } = await supabase.rpc('admin_local_ride_change_decide', { p_id: c.id, p_approve: approve, p_reason: approve ? null : why.value.trim() });
+            if (error) { b.disabled = false; toast('হয়নি, আবার চেষ্টা করুন', 'error'); return; }
+            toast(approve ? 'অনুমোদন দেওয়া হয়েছে' : 'বাতিল করা হয়েছে');
+            load();
+          });
+          row.appendChild(b);
+        };
+        go(false, 'বাতিল', '#EEF1F7');
+        go(true, 'অনুমোদন দিন', '#FF6B35');
+        card.append(why, row);
+      }
+      box.appendChild(card);
     });
   }
 
@@ -224,6 +272,7 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
     renderTabs();
     const box = $('dvList');
     box.textContent = '';
+    if (st.tab === 'changes') { renderChanges(box); return; }
     const list = drivers.filter((d) => d.status === st.tab && qMatch(d));
     if (!list.length) { box.appendChild(el('div', 'dv-empty', st.q ? 'কাউকে পাওয়া যায়নি।' : st.tab === 'pending' ? 'যাচাইয়ের অপেক্ষায় কেউ নেই।' : 'এখানে কেউ নেই।')); return; }
     list.forEach((d) => box.appendChild(card(d)));
@@ -265,6 +314,9 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       profile: prMap.get(d.user_id) || null,
       done: doneBy[d.id] || 0,
     })));
+    const { data: ch } = await supabase.from('local_ride_driver_changes').select('*').eq('status', 'pending').order('created_at');
+    changes = ch || [];
+    vtNames = vtMap;
     drivers.sort((a, b) => (b.is_online - a.is_online) || (b.done - a.done));
     const ok = drivers.filter((d) => d.status === 'approved');
     $('dvSub').textContent = bn(ok.length) + ' জন চালু · ' + bn(ok.filter((d) => d.is_online).length) + ' জন এখন অনলাইন';

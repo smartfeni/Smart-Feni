@@ -1,0 +1,83 @@
+---
+// পেজ: ড্রাইভারের তথ্য বদলের অনুরোধ
+export const prerender = false;
+import BaseLayout from '../../components/layout/BaseLayout.astro';
+---
+<BaseLayout title="আমার তথ্য | Smart Feni Pro">
+  <div id="x" style="max-width:520px;margin:0 auto;padding:14px 14px 110px;min-height:70vh;color:#1B2A4A;font-family:'Hind Siliguri',system-ui,sans-serif;display:flex;flex-direction:column;gap:10px;">
+    <div style="background:#1B2A4A;color:#fff;border-radius:22px;padding:18px;"><h1 style="margin:0;font-size:21px;color:#fff;">আমার তথ্য</h1></div>
+    <div id="body" style="display:flex;flex-direction:column;gap:10px;">লোড হচ্ছে…</div>
+  </div>
+  <script>
+    import { supabase } from '../../lib/supabase.js';
+    const body = document.getElementById('body');
+    const CARD = 'background:#fff;border-radius:18px;padding:14px;box-shadow:0 2px 12px rgba(27,42,74,.08);display:block;color:#1B2A4A;text-decoration:none;';
+    function el(tag, css, text) { const n = document.createElement(tag); if (css) n.style.cssText = css; if (text != null) n.textContent = text; return n; }
+    import { compressImage, isHeicFile } from '../../lib/imageCompress.js';
+    import { storageUpload } from '../../lib/netSafe.js';
+    const INP = 'width:100%;box-sizing:border-box;margin-top:6px;padding:12px;border-radius:12px;border:1.5px solid #D5DCE8;font:600 16px inherit;';
+    async function init() {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) { location.replace('/pro/login?next=/pro/local-ride-profile'); return; }
+      const uid = session.user.id;
+      const { data: d } = await supabase.from('local_ride_drivers').select('id, vehicle_type_id, vehicle_number').eq('user_id', uid).eq('status', 'approved').maybeSingle();
+      if (!d) { body.textContent = 'অনুমোদিত ড্রাইভার অ্যাকাউন্ট পাওয়া যায়নি'; return; }
+      const [{ data: types }, { data: last }] = await Promise.all([
+        supabase.from('local_ride_vehicle_types').select('id, name_bn').eq('is_active', true).order('sort_order'),
+        supabase.from('local_ride_driver_changes').select('status, reason').eq('driver_id', d.id).order('created_at', { ascending: false }).limit(1),
+      ]);
+      body.textContent = '';
+      const l = last && last[0];
+      if (l && l.status === 'pending') body.appendChild(el('div', CARD + 'background:#FFF4EC;', 'আপনার অনুরোধ যাচাইয়ের অপেক্ষায়। আবার পাঠালে আগেরটা বাদ যাবে।'));
+      if (l && l.status === 'rejected') body.appendChild(el('div', CARD + 'background:#FDECEC;', 'আগের অনুরোধ বাতিল হয়েছে: ' + (l.reason || '')));
+      const files = {};
+      const field = (label, node) => { const c = el('label', CARD); c.append(el('b', 'display:block;', label), node); body.appendChild(c); return node; };
+      const photo = (key, label) => {
+        const i = field(label, el('input', INP)); i.type = 'file'; i.accept = 'image/*';
+        i.addEventListener('change', async () => {
+          delete files[key];
+          const f = i.files && i.files[0]; if (!f) return;
+          try {
+            const c = await compressImage(f);
+            if (isHeicFile(c) || !String(c.type).startsWith('image/')) throw new Error('type');
+            files[key] = new File([await c.arrayBuffer()], c.name, { type: c.type });
+          } catch (e) { i.value = ''; window.showToast?.('এই ছবি ব্যবহার করা যাবে না, অন্য ছবি বাছুন', 'error'); }
+        });
+      };
+      photo('photo', 'আপনার নতুন ছবি');
+      photo('vehicle', 'গাড়ির নতুন ছবি');
+      const type = field('গাড়ির ধরন', el('select', INP));
+      (types || []).forEach((t) => { const o = el('option', '', t.name_bn); o.value = t.id; type.appendChild(o); });
+      type.value = d.vehicle_type_id;
+      const num = field('গাড়ির নম্বর', el('input', INP)); num.value = d.vehicle_number || ''; num.maxLength = 40;
+      const btn = el('button', 'padding:15px;border:0;border-radius:14px;background:#FF6B35;color:#1B2A4A;font:700 16px inherit;', 'অনুমোদনের জন্য পাঠান');
+      btn.type = 'button';
+      body.append(el('p', 'color:#55627A;margin:0;', 'অনুমোদন না হওয়া পর্যন্ত আগের তথ্য দিয়েই কাজ চলবে।'), btn);
+      async function up(key) {
+        const f = files[key]; if (!f) return null;
+        const ext = f.type === 'image/png' ? 'png' : f.type === 'image/webp' ? 'webp' : 'jpg';
+        const path = uid + '/local-ride-' + key + '-' + Date.now() + '.' + ext;
+        const { error } = await storageUpload(supabase, 'rider-photos', path, f, { contentType: f.type, upsert: false });
+        if (error) throw error;
+        return supabase.storage.from('rider-photos').getPublicUrl(path).data.publicUrl;
+      }
+      btn.addEventListener('click', async () => {
+        btn.disabled = true; btn.textContent = 'পাঠানো হচ্ছে...';
+        try {
+          const p = await up('photo');
+          const v = await up('vehicle');
+          const { error } = await supabase.rpc('local_ride_driver_change_request', { p_vehicle_type_id: type.value, p_vehicle_number: num.value, p_photo_url: p, p_vehicle_photo_url: v });
+          if (error) throw error;
+          window.showToast?.('অনুরোধ পাঠানো হয়েছে', 'success');
+          setTimeout(() => location.reload(), 1200);
+        } catch (e) {
+          const m = String(e.message || e);
+          window.showToast?.(m.includes('NO_CHANGE') ? 'কোনো তথ্য বদলাননি' : m.includes('NUMBER_INVALID') ? 'গাড়ির নম্বর ঠিকভাবে দিন' : 'পাঠানো যায়নি, আবার চেষ্টা করুন', 'error');
+          if (!/NO_CHANGE|NUMBER_INVALID/.test(m)) window.SFReportError?.({ kind: 'api_fail', action: 'local_driver_change', title: 'ড্রাইভার তথ্য বদল ব্যর্থ', message: m });
+          btn.disabled = false; btn.textContent = 'অনুমোদনের জন্য পাঠান';
+        }
+      });
+    }
+    init();
+  </script>
+</BaseLayout>
