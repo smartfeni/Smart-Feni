@@ -128,7 +128,7 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
     .pl-badge { background: #D14343; color: #fff; font-size: 11px; font-weight: 800; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 20px; display: inline-flex; align-items: center; justify-content: center; }
     .pl-tab.active .pl-badge { background: #fff; color: #D14343; }
     .pl-areatabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 8px; margin-bottom: 4px; }
-    .pl-atab { flex: none; min-height: 40px; border: 1.5px solid #D5DCE8; background: #fff; border-radius: 999px; padding: 0 14px; font-weight: 600; font-size: 14px; cursor: pointer; font-family: inherit; color: #1B2A4A; }
+    .pl-atab { flex: none; min-height: 34px; border: 1.5px solid #D5DCE8; background: #fff; border-radius: 999px; padding: 0 14px; font-weight: 600; font-size: 14px; cursor: pointer; font-family: inherit; color: #1B2A4A; }
     .pl-atab[aria-pressed="true"] { border-color: #FF6B35; background: #FFF6F1; }
     .pl-off { font-size: 13px; color: #7A3E00; background: #FFF4E5; border-radius: 12px; padding: 10px 12px; margin: 4px 0 10px; line-height: 1.5; }
     .pl-list { display: flex; flex-direction: column; gap: 12px; }
@@ -233,6 +233,8 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
     const ERR = {
       NOT_APPROVED: 'আপনি অনুমোদিত ড্রাইভার নন',
       DRIVER_OFFLINE: 'আগে অনলাইন হোন',
+      DRIVER_BUSY: 'আপনার একটা ট্রিপ চলছে',
+      RESERVE_CLASH: '২ ঘণ্টার মধ্যে আরেকটা রিজার্ভ আছে',
       REQUEST_NOT_AVAILABLE: 'রিকোয়েস্টটা আর খোলা নেই (কেউ নিয়ে নিয়েছে বা মেয়াদ শেষ)',
       REQUEST_NOT_FOUND: 'রিকোয়েস্ট পাওয়া যায়নি',
       SELF_ACCEPT: 'নিজের রিকোয়েস্ট নেওয়া যায় না',
@@ -264,7 +266,7 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
       const k = Object.keys(ERR).find((key) => m.includes(key));
       return k ? ERR[k] : (limitErrorText(error) || 'কাজটা করা যায়নি, আবার চেষ্টা করুন');
     }
-    const EXPECTED = /NOT_REPORTABLE|REPORT_WINDOW_CLOSED|ALREADY_REPORTED|DAILY_LIMIT|REASON_INVALID|UPAZILA_|NOT_APPROVED|DRIVER_OFFLINE|REQUEST_NOT_|SELF_|VEHICLE_MISMATCH|AREA_|OFFER_EXISTS|PRICE_INVALID|CANNOT_COMPLETE|TOO_MANY_AREAS|AUTH_REQUIRED|ALREADY_STARTED|REASON_REQUIRED|NOT_ALLOWED|FORBIDDEN/;
+    const EXPECTED = /DRIVER_BUSY|RESERVE_CLASH|NOT_REPORTABLE|REPORT_WINDOW_CLOSED|ALREADY_REPORTED|DAILY_LIMIT|REASON_INVALID|UPAZILA_|NOT_APPROVED|DRIVER_OFFLINE|REQUEST_NOT_|SELF_|VEHICLE_MISMATCH|AREA_|OFFER_EXISTS|PRICE_INVALID|CANNOT_COMPLETE|TOO_MANY_AREAS|AUTH_REQUIRED|ALREADY_STARTED|REASON_REQUIRED|NOT_ALLOWED|FORBIDDEN/;
 
     // ৫ মিনিট পূর্ণ না হলে বাটন বন্ধ, গায়ে কাউন্টডাউন
     function holdBtn(btn, since) {
@@ -356,18 +358,41 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
 
     // ===== ফিড =====
     function paintAreaTabs() {
+      if (!me) return;
       const box = $('plAreaTabs');
       box.textContent = '';
-      const mk = (label, id) => {
-        const b = el('button', 'pl-atab', label);
-        b.type = 'button';
+      // শুধু বাছাই করা যেসব এলাকায় ওপেন ট্রিপ আছে; ২টার কম হলে ফিল্টার হাইড
+      const mineAreas = me.scope === 'upazila' ? me.upazilas.map((u) => [u, u]) : me.areas.map((a) => [a.name_bn, a.id]);
+      const open = feedData.filter((r) => r.my_offer_price == null);
+      const rows = mineAreas
+        .map(([label, id]) => [label, id, open.filter((r) => areaKey(r) === id).length])
+        .filter((x) => x[2] > 0);
+      const show = feedView !== 'offers' && !onTrip() && rows.length > 1;
+      box.style.display = show ? '' : 'none';
+      if (!show || !rows.some((x) => x[1] === areaFilter)) areaFilter = null;
+      if (!show) return;
+      const mk = (label, id, n) => {
+        const b = el('button', 'pl-atab', label); b.type = 'button';
+        b.appendChild(el('b', '', bn(n)));
         b.setAttribute('aria-pressed', areaFilter === id ? 'true' : 'false');
-        b.addEventListener('click', () => { areaFilter = id; feedSig = ''; paintAreaTabs(); refresh(true); });
+        b.addEventListener('click', () => { areaFilter = id; renderFeed(); });
         box.appendChild(b);
       };
-      mk('সব', null);
-      if (me.scope === 'upazila') me.upazilas.forEach((u) => mk(u, u));
-      else me.areas.forEach((a) => mk(a.name_bn, a.id));
+      mk('সব', null, open.length);
+      rows.forEach((x) => mk(x[0], x[1], x[2]));
+    }
+
+    function areaKey(r) { return me.scope === 'upazila' ? r.pickup_upazila : r.pickup_area_id; }
+
+    // ডাটাবেসের private.lr_driver_busy-র সমান নিয়ম
+    function onTrip() {
+      const now = Date.now(), H = 3600000;
+      return tripData.some((t) => {
+        if (t.status !== 'confirmed') return false;
+        if (t.kind !== 'reserve') return now - Date.parse(t.confirmed_at) < 6 * H;
+        const at = Date.parse(t.reserve_at);
+        return now >= at - H / 2 && now < at + 3 * H;
+      });
     }
 
     // রিকোয়েস্ট কার্ডে মিনি-ম্যাপ (ডিজাইন স্ক্রিন ৭, ডিসে ২০২৬): শেয়ার্ড ম্যাপে পিকআপ (সবুজ) → গন্তব্য (নেভি) রুট,
@@ -582,7 +607,8 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
       if (ae && ae.tagName === 'INPUT' && box.contains(ae)) return;
       box.textContent = '';
       const mine = feedData.filter((r) => r.my_offer_price != null);
-      const shown = feedView === 'offers' ? mine : feedData.filter((r) => r.my_offer_price == null);
+      paintAreaTabs();
+      const shown = feedView === 'offers' ? mine : feedData.filter((r) => r.my_offer_price == null && (areaFilter === null || areaKey(r) === areaFilter));
       $('plOfferN').textContent = mine.length ? '(' + bn(mine.length) + ')' : '';
       shown.forEach((r) => box.appendChild(reqCard(r)));
       $('plFeedEmpty').textContent = feedView === 'offers' ? 'যাত্রীর উত্তরের অপেক্ষায় কোনো অফার নেই।' : 'এখন কোনো রিকোয়েস্ট নেই। নতুন এলে এখানেই দেখা যাবে।';
@@ -862,7 +888,7 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
     async function refresh(force) {
       if (!me) return;
       const [f, t, dm] = await Promise.all([
-        supabase.rpc('local_ride_driver_feed', me.scope === 'upazila' ? { p_area_id: null, p_upazila: areaFilter } : { p_area_id: areaFilter, p_upazila: null }),
+        supabase.rpc('local_ride_driver_feed', { p_area_id: null, p_upazila: null }),
         supabase.rpc('local_ride_driver_trips'),
         supabase.rpc('local_ride_direct_inbox'),
       ]);
@@ -880,7 +906,7 @@ import ChatModal from '../../components/delivery/ChatModal.astro';
         const list = Array.isArray(t.data) ? t.data : [];
         const um = await loadUnread(list);
         const sig = JSON.stringify(list) + JSON.stringify(um);
-        if (force || sig !== tripSig) { tripSig = sig; tripData = list; unreadMap = um; renderTrips(); }
+        if (force || sig !== tripSig) { tripSig = sig; tripData = list; unreadMap = um; renderTrips(); if (curTab === 'feed') renderFeed(); }
       }
     }
 
@@ -1071,7 +1097,8 @@ body .pl-page { background:#F6F7FB; min-height:100vh; }
 .pl-views { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:10px; }
 .pl-views button { min-height:46px; border:0; border-radius:14px; background:#EEF1F7; color:#1B2A4A; font-family:inherit;font-weight:700;font-size:15px; cursor:pointer; }
 .pl-views button[aria-pressed="true"] { background:#FF6B35; }
-#plAreaTabs { display:none !important; }
+.pl-atab { display:flex; align-items:center; gap:6px; }
+.pl-atab b { min-width:18px; height:18px; padding:0 4px; border-radius:9px; background:#1B2A4A; color:#fff; font-size:11px; display:flex; align-items:center; justify-content:center; }
 .pl-card .pl-res { background:none; color:#1B2A4A; padding:0; font-size:16px; }
 .pl-card .pl-route { gap:0; margin-top:8px; }
 .pl-card .pl-pt > i, .pl-card .pl-pt small { display:none; }
