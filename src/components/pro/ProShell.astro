@@ -309,55 +309,50 @@
     }
 
     const path = window.location.pathname;
-    // মেনুতে শুধু বর্তমান রোল (SF ২৫ ডিসে)
+    // মেনু = অনুমোদিত ডিজাইন: উপরে প্রোফাইল কার্ড, হোমের অপশন রিপিট নয়, শুধু বর্তমান রোল
     const roles = res.roles || [];
     const byPath = [['/pro/local-ride','local_driver'],['/pro/hero','rider'],['/pro/shop','instant_shop'],['/pro/club','club'],['/pro/clinic','clinic'],['/pro/kajer-hero','kajer_hero']].find((x) => path.indexOf(x[0]) === 0);
     const want = byPath ? byPath[1] : lastRole();
     const me = roles.find((r) => r.role === want) || roles[0];
-    const tiles = h('div', '');
-    tiles.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;';
-    const tile = (icon, title, href) => {
-      const a = opt('a', icon, title, '', false);
-      a.href = href;
-      a.style.cssText = 'flex-direction:column;align-items:flex-start;gap:8px;';
-      tiles.appendChild(a);
-    };
-    if (me) {
-      list.appendChild(h('div', 'psh-grp', ROLE_META[me.role].label));
-      if (me.role === 'local_driver') {
-        tile('fa-list', 'রিকোয়েস্ট', '/pro/local-ride?tab=feed');
-        tile('fa-tag', 'আমার অফার', '/pro/local-ride?tab=offers');
-        tile('fa-van-shuttle', 'চলমান ট্রিপ', '/pro/local-ride?tab=trips');
-        tile('fa-wallet', 'হিস্টোরি ও হিসাব', '/pro/local-ride-history');
-        tile('fa-gear', 'সেটিংস', '/pro/local-ride-settings');
-      } else if (me.role === 'rider') {
-        tile('fa-motorcycle', 'অর্ডার', '/pro/hero');
-        tile('fa-receipt', 'হিসাব ও সম্পন্ন অর্ডার', '/pro/hero/account');
-        tile('fa-wallet', 'ওয়ালেট', '/pro/hero/wallet');
-      } else if (me.role === 'instant_shop' && me.shops && me.shops.length) {
-        const wanted = new URLSearchParams(window.location.search).get('shop') || me.shops[0].id;
-        me.shops.forEach((s) => tile('fa-utensils', s.name, '/pro/shop?shop=' + encodeURIComponent(s.id)));
-      } else {
-        tile(ROLE_META[me.role].icon, ROLE_META[me.role].label, ROLE_META[me.role].href);
-      }
-      list.appendChild(tiles);
+    $('pshOv').querySelector('.psh-sh').style.display = 'none';
+    const card = h('div', 'psh-me');
+    const face = h('span', 'psh-face'); face.appendChild(h('i', 'fas fa-user'));
+    const who = h('span', 'psh-who');
+    const nm = h('b', '', me ? ROLE_META[me.role].label : 'Smart Feni Pro');
+    const sub = h('span', '', me ? ROLE_META[me.role].label : '');
+    who.append(nm, sub); card.append(face, who); list.appendChild(card);
+    supabase.auth.getSession().then(async ({ data }) => {
+      const uid = data.session && data.session.user.id;
+      if (!uid) return;
+      const { data: p } = await supabase.from('profiles').select('full_name').eq('id', uid).maybeSingle();
+      if (p && p.full_name) nm.textContent = p.full_name;
+      if (!me || me.role !== 'local_driver') return;
+      const { data: d } = await supabase.from('local_ride_drivers').select('photo_url, vehicle_number, is_online, local_ride_vehicle_types(name_bn)').eq('user_id', uid).maybeSingle();
+      if (!d) return;
+      const vt = Array.isArray(d.local_ride_vehicle_types) ? d.local_ride_vehicle_types[0] : d.local_ride_vehicle_types;
+      sub.textContent = [vt && vt.name_bn, d.vehicle_number, d.is_online ? 'অনলাইন' : 'অফলাইন'].filter(Boolean).join(' · ');
+      if (d.photo_url) { face.textContent = ''; const im = h('img', ''); im.src = d.photo_url; im.alt = ''; face.appendChild(im); }
+    });
+    const box = h('div', 'psh-card');
+    const item = (icon, title, href) => { const a = opt('a', icon, title, '', false); a.href = href; box.appendChild(a); };
+    if (me && me.role === 'local_driver') {
+      item('fa-gear', 'সেটিংস', '/pro/local-ride-settings');
+      item('fa-location-dot', 'আমার এরিয়া', '/pro/local-ride?tab=areas');
+    } else if (me && me.role === 'rider') {
+      item('fa-receipt', 'হিসাব ও সম্পন্ন অর্ডার', '/pro/hero/account');
+      item('fa-wallet', 'আমার ওয়ালেট', '/pro/hero/wallet');
+    } else if (me && me.role === 'instant_shop' && me.shops && me.shops.length > 1) {
+      me.shops.forEach((s) => item('fa-utensils', s.name, '/pro/shop?shop=' + encodeURIComponent(s.id)));
     }
-    if (roles.length > 1) {
-      const sw = opt('a', 'fa-repeat', 'রোল বদলান', '', false);
-      sw.href = '/pro?pick=1';
-      list.appendChild(sw);
-    }
-
+    item('fa-book-open', 'নির্দেশনা', '/pro/guide');
+    item('fa-headset', 'রিপোর্ট ও সাপোর্ট', '/pro/support');
+    if (!me || me.role !== 'local_driver') box.appendChild(langOpt());
+    list.appendChild(box);
+    const foot = h('div', 'psh-foot');
+    if (roles.length > 1) { const sw = opt('a', 'fa-repeat', 'রোল বদলান', '', false); sw.href = '/pro?pick=1'; foot.appendChild(sw); }
+    list.appendChild(foot);
     paintMenuChips();
     refreshWork();
-    list.appendChild(h('div', 'psh-grp', 'অ্যাকাউন্ট'));
-    const gd = opt('a', 'fa-book-open', 'নির্দেশনা', 'কাজ ও অ্যাপ ব্যবহারের নিয়ম', false);
-    gd.href = '/pro/guide';
-    list.appendChild(gd);
-    const sp = opt('a', 'fa-headset', 'রিপোর্ট ও সাপোর্ট', 'সমস্যা জানান, চ্যাটে উত্তর পাবেন', path.indexOf('/pro/support') === 0);
-    sp.href = '/pro/support';
-    list.appendChild(sp);
-    list.appendChild(langOpt());
 
     const lo = opt('button', 'fa-arrow-right-from-bracket', 'লগআউট', '', false);
     lo.classList.add('danger');
@@ -373,7 +368,7 @@
       }
       proLogout();
     });
-    list.appendChild(lo);
+    foot.appendChild(lo);
   }
 
   $('pshMenuBtn')?.addEventListener('click', openMenu);
@@ -396,3 +391,15 @@
     }, 10000);
   }
 </script>
+
+<style is:global>
+  .psh-me { display:flex; align-items:center; gap:12px; background:#1B2A4A; color:#fff; border-radius:22px; padding:18px; }
+  .psh-face { width:56px; height:56px; border-radius:50%; background:#FFF1E9; color:#FF6B35; display:flex; align-items:center; justify-content:center; overflow:hidden; flex:none; font-size:22px; }
+  .psh-face img { width:100%; height:100%; object-fit:cover; }
+  .psh-who b { display:block; font-size:19px; } .psh-who span { display:block; font-size:13.5px; color:#C9D2E6; }
+  .psh-card { background:#fff; border-radius:20px; padding:4px; box-shadow:0 6px 18px rgba(27,42,74,.08); }
+  .psh-card .psh-opt { border:0; box-shadow:none; }
+  .psh-foot { display:flex; gap:10px; } .psh-foot > * { flex:1; }
+</style>
+
+<!-- /* SF-DESIGN-V4 */ -->

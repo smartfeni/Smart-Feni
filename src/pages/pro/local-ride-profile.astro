@@ -4,23 +4,25 @@ export const prerender = false;
 import BaseLayout from '../../components/layout/BaseLayout.astro';
 ---
 <BaseLayout title="আমার তথ্য | Smart Feni Pro">
-  <div id="x" style="max-width:520px;margin:0 auto;padding:14px 14px 110px;min-height:70vh;color:#1B2A4A;font-family:'Hind Siliguri',system-ui,sans-serif;display:flex;flex-direction:column;gap:10px;">
-    <div style="background:#1B2A4A;color:#fff;border-radius:22px;padding:18px;"><h1 style="margin:0;font-size:21px;color:#fff;">আমার তথ্য</h1></div>
+  <div id="x" style="max-width:520px;margin:0 auto;padding:14px 14px 110px;min-height:100vh;background:#F6F7FB;color:#1B2A4A;font-family:'Hind Siliguri',system-ui,sans-serif;display:flex;flex-direction:column;gap:10px;">
+    <div style="background:#1B2A4A;color:#fff;border-radius:0 0 28px 28px;margin:-14px -14px 4px;padding:24px 18px 20px;"><h1 style="margin:0;font-size:23px;color:#fff;">আমার তথ্য</h1><p style="margin:2px 0 0;font-size:14px;color:#C9D2E6;">অ্যাডমিন অনুমোদনের পর বদলাবে</p></div>
     <div id="body" style="display:flex;flex-direction:column;gap:10px;">লোড হচ্ছে…</div>
   </div>
   <script>
     import { supabase } from '../../lib/supabase.js';
     const body = document.getElementById('body');
+    const SEG = 'display:flex;background:#fff;border-radius:18px;padding:5px;gap:4px;';
+    const sb = (on) => 'flex:1;min-height:46px;border:0;border-radius:14px;font-family:inherit;font-weight:700;font-size:15px;text-align:center;text-decoration:none;display:flex;align-items:center;justify-content:center;background:' + (on ? '#1B2A4A;color:#fff;' : 'transparent;color:#1B2A4A;');
     const CARD = 'background:#fff;border-radius:18px;padding:14px;box-shadow:0 2px 12px rgba(27,42,74,.08);display:block;color:#1B2A4A;text-decoration:none;';
     function el(tag, css, text) { const n = document.createElement(tag); if (css) n.style.cssText = css; if (text != null) n.textContent = text; return n; }
     import { compressImage, isHeicFile } from '../../lib/imageCompress.js';
     import { storageUpload } from '../../lib/netSafe.js';
-    const INP = 'width:100%;box-sizing:border-box;margin-top:6px;padding:12px;border-radius:12px;border:1.5px solid #D5DCE8;font:600 16px inherit;';
+    const INP = 'width:100%;box-sizing:border-box;margin-top:6px;padding:12px;border-radius:12px;border:1.5px solid #D5DCE8;font-family:inherit;font-weight:600;font-size:16px;';
     async function init() {
       const { data: { session } } = await supabase.auth.getSession();
       if (!session) { location.replace('/pro/login?next=/pro/local-ride-profile'); return; }
       const uid = session.user.id;
-      const { data: d } = await supabase.from('local_ride_drivers').select('id, vehicle_type_id, vehicle_number').eq('user_id', uid).eq('status', 'approved').maybeSingle();
+      const { data: d } = await supabase.from('local_ride_drivers').select('id, vehicle_type_id, vehicle_number, photo_url, vehicle_photo_url').eq('user_id', uid).eq('status', 'approved').maybeSingle();
       if (!d) { body.textContent = 'অনুমোদিত ড্রাইভার অ্যাকাউন্ট পাওয়া যায়নি'; return; }
       const [{ data: types }, { data: last }] = await Promise.all([
         supabase.from('local_ride_vehicle_types').select('id, name_bn').eq('is_active', true).order('sort_order'),
@@ -32,25 +34,34 @@ import BaseLayout from '../../components/layout/BaseLayout.astro';
       if (l && l.status === 'rejected') body.appendChild(el('div', CARD + 'background:#FDECEC;', 'আগের অনুরোধ বাতিল হয়েছে: ' + (l.reason || '')));
       const files = {};
       const field = (label, node) => { const c = el('label', CARD); c.append(el('b', 'display:block;', label), node); body.appendChild(c); return node; };
-      const photo = (key, label) => {
-        const i = field(label, el('input', INP)); i.type = 'file'; i.accept = 'image/*';
+      const grid = el('div', 'display:grid;grid-template-columns:1fr 1fr;gap:10px;');
+      body.appendChild(grid);
+      const photo = (key, label, old) => {
+        const c = el('div', CARD + 'display:flex;flex-direction:column;gap:8px;');
+        const img = el('img', 'width:100%;height:96px;object-fit:cover;border-radius:12px;background:#EEF1F7;'); img.alt = ''; if (old) img.src = old;
+        const i = el('input', 'display:none;'); i.type = 'file'; i.accept = 'image/*';
+        const pick = el('button', 'min-height:46px;border:0;border-radius:14px;background:#EEF1F7;color:#1B2A4A;font-family:inherit;font-weight:700;font-size:15px;', 'বদলান'); pick.type = 'button';
+        pick.addEventListener('click', () => i.click());
         i.addEventListener('change', async () => {
           delete files[key];
           const f = i.files && i.files[0]; if (!f) return;
           try {
-            const c = await compressImage(f);
-            if (isHeicFile(c) || !String(c.type).startsWith('image/')) throw new Error('type');
-            files[key] = new File([await c.arrayBuffer()], c.name, { type: c.type });
+            const x = await compressImage(f);
+            if (isHeicFile(x) || !String(x.type).startsWith('image/')) throw new Error('type');
+            files[key] = new File([await x.arrayBuffer()], x.name, { type: x.type });
+            img.src = URL.createObjectURL(x);
           } catch (e) { i.value = ''; window.showToast?.('এই ছবি ব্যবহার করা যাবে না, অন্য ছবি বাছুন', 'error'); }
         });
+        c.append(img, el('span', 'font-size:13.5px;color:#55627A;', label), pick, i);
+        grid.appendChild(c);
       };
-      photo('photo', 'আপনার নতুন ছবি');
-      photo('vehicle', 'গাড়ির নতুন ছবি');
+      photo('photo', 'আপনার ছবি', d.photo_url);
+      photo('vehicle', 'গাড়ির ছবি', d.vehicle_photo_url);
       const type = field('গাড়ির ধরন', el('select', INP));
       (types || []).forEach((t) => { const o = el('option', '', t.name_bn); o.value = t.id; type.appendChild(o); });
       type.value = d.vehicle_type_id;
       const num = field('গাড়ির নম্বর', el('input', INP)); num.value = d.vehicle_number || ''; num.maxLength = 40;
-      const btn = el('button', 'padding:15px;border:0;border-radius:14px;background:#FF6B35;color:#1B2A4A;font:700 16px inherit;', 'অনুমোদনের জন্য পাঠান');
+      const btn = el('button', 'padding:15px;border:0;border-radius:14px;background:#FF6B35;color:#1B2A4A;font-family:inherit;font-weight:700;font-size:16px;', 'অনুমোদনের জন্য পাঠান');
       btn.type = 'button';
       body.append(el('p', 'color:#55627A;margin:0;', 'অনুমোদন না হওয়া পর্যন্ত আগের তথ্য দিয়েই কাজ চলবে।'), btn);
       async function up(key) {
