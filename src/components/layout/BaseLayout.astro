@@ -168,21 +168,168 @@ const localBusinessSchema = {
 <head>
   <meta charset="UTF-8" />
     <script is:inline>
-      // পুরনো বা অর্ধেক লোড হওয়া পেজে CSS না এলে: সেভ করা কপি মুছে একবার রিলোড (১ মিনিটে একবারের বেশি না)
-      window.addEventListener('error', function (e) {
-        var l = e.target;
-        if (!l || l.tagName !== 'LINK' || l.rel !== 'stylesheet' || l.href.indexOf('/_astro/') < 0) return;
-        if (!navigator.onLine) return;
-        try {
-          if (Date.now() - Number(sessionStorage.getItem('sf_css_reload') || 0) < 60000) return;
-          sessionStorage.setItem('sf_css_reload', String(Date.now()));
-        } catch (x) { return; }
-        var go = function () { location.reload(); };
-        if (!window.caches) return go();
-        caches.keys().then(function (ks) {
-          return Promise.all(ks.map(function (k) { return caches.open(k).then(function (c) { return c.delete(location.href); }); }));
-        }).then(go, go);
-      }, true);
+      // ডিজাইন (CSS) বা JS ফাইল লোড না হলে: কারণ পরীক্ষা করে রিপোর্ট + CSS হলে একবার রিলোড (১ মিনিটে একবারের বেশি না)।
+      // inline ও ES5 ইচ্ছা করেই: বান্ডেল ফাইল ফেইল করলেও এটা চলে। রিপোর্ট যায় client_health_logs (detail.type = asset_probe) ও /admin/errors-এ।
+      (function () {
+        var API = 'https://hedloawcvnbleehnurqd.supabase.co/rest/v1/rpc/';
+        var KEY = 'sb_publishable_T58iE-MmcLsM3I2bQ7vofQ_9c6CG3qx';
+        var QK = 'sf_asset_q', FK = 'sf_asset_failed';
+        var seen = {}, count = 0, sending = false;
+
+        function get(s, k) { try { return window[s].getItem(k); } catch (x) { return null; } }
+        function set(s, k, v) { try { window[s].setItem(k, v); return true; } catch (x) { return false; } }
+        function readQ() { try { return JSON.parse(get('localStorage', QK) || '[]'); } catch (x) { return []; } }
+        function writeQ(q) { set('localStorage', QK, JSON.stringify(q.slice(-5))); }
+        function limit(p, ms, fallback) {
+          return new Promise(function (done) {
+            var t = setTimeout(function () { done(fallback); }, ms);
+            p.then(function (v) { clearTimeout(t); done(v); }, function () { clearTimeout(t); done(fallback); });
+          });
+        }
+        function deviceId() {
+          var d = get('localStorage', 'sf_did');
+          if (!d) { d = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12); set('localStorage', 'sf_did', d); }
+          return String(d).slice(0, 64);
+        }
+        function platform() {
+          if (document.documentElement.hasAttribute('data-pro-app')) return 'pro_app';
+          var c = window.Capacitor;
+          return c && c.isNativePlatform && c.isNativePlatform() ? 'android_app' : 'web';
+        }
+
+        // ফাইলটা আবার এনে দেখা: কী স্ট্যাটাস, কোন সার্ভার (cf-ray-র শেষ অংশ), কোন cache থেকে
+        function check(url, opts) {
+          var t0 = Date.now();
+          var p = fetch(url, opts).then(function (r) {
+            var h = function (n) { return r.headers.get(n); };
+            var out = { st: r.status, type: (h('content-type') || '').slice(0, 40), ray: h('cf-ray'), cf: h('cf-cache-status'), vc: h('x-vercel-cache'), age: h('age') };
+            return r.text().then(function (body) {
+              out.len = body.length; out.ms = Date.now() - t0; return out;
+            }, function (err) {
+              out.err = 'body: ' + String(err && err.message).slice(0, 60); return out;
+            });
+          }, function (err) {
+            return { st: 0, err: String(err && err.message).slice(0, 80), ms: Date.now() - t0 };
+          });
+          return limit(p, 5000, { st: 0, err: 'timeout' });
+        }
+
+        function good(r, isCss) { return r.st === 200 && !r.err && r.len > 0 && r.type.indexOf(isCss ? 'css' : 'script') >= 0; }
+
+        function verdictOf(normal, fresh, isCss) {
+          if (!navigator.onLine) return 'offline';
+          if (good(fresh, isCss)) return good(normal, isCss) ? 'ok_on_retry' : 'bad_cached_copy';
+          if (fresh.st === 404 || fresh.st === 410) return 'file_missing';
+          if (fresh.st >= 500) return 'server_error';
+          if (fresh.st >= 400) return 'blocked_' + fresh.st;
+          if (fresh.st === 200 && !fresh.err) return 'wrong_content';
+          return 'network_fail';
+        }
+
+        function native() {
+          var c = window.Capacitor, p = c && c.Plugins && c.Plugins.SFHealth;
+          if (!p || !p.getInfo) return Promise.resolve(null);
+          try { return limit(p.getInfo(), 1000, null); } catch (x) { return Promise.resolve(null); }
+        }
+
+        function post(fn, body) {
+          return fetch(API + fn, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', apikey: KEY }, body: JSON.stringify(body) })
+            .then(function (r) { return r.ok; });
+        }
+
+        function flush() {
+          var q = readQ();
+          if (sending || !q.length || !navigator.onLine) return;
+          sending = true;
+          var item = q[0];
+          post('log_client_health', { p_events: [item.log] }).then(function (ok) {
+            if (!ok) { sending = false; return; }
+            writeQ(readQ().filter(function (x) { return x.id !== item.id; }));
+            var next = function () { sending = false; flush(); };
+            if (!item.alert) return next();
+            post('report_client_error', item.alert).then(next, next);
+          }, function () { sending = false; });
+        }
+
+        function push(detail, app, alert) {
+          var q = readQ();
+          q.push({
+            id: Date.now() + '-' + Math.random().toString(36).slice(2, 8),
+            log: { event: 'request_fail', device_id: deviceId(), platform: platform(), page: location.pathname, app_version: app, detail: detail },
+            alert: alert
+          });
+          writeQ(q);
+          flush();
+        }
+
+        function probe(url, tag) {
+          var u = new URL(url, location.href);
+          var isCss = tag === 'LINK';
+          var perf = (performance.getEntriesByName && performance.getEntriesByName(u.href)[0]) || {};
+          var inCache = window.caches ? limit(caches.match(u.href).then(function (r) { return !!r; }), 1000, null) : Promise.resolve(null);
+          var fresh = u.href + (u.search ? '&' : '?') + 'sfprobe=' + Date.now();
+          return Promise.all([check(u.href, {}), check(fresh, { cache: 'no-store' }), inCache, native()]).then(function (a) {
+            var normal = a[0], again = a[1], n = a[3] || {};
+            var verdict = verdictOf(normal, again, isCss);
+            var file = u.pathname.split('/').pop();
+            var after = Date.now() - Number(get('sessionStorage', 'sf_css_reload') || 0) < 60000;
+            var c = navigator.connection || {};
+            var detail = {
+              type: 'asset_probe', tag: tag, path: u.pathname.slice(0, 160), verdict: verdict, after_reload: after,
+              first: { st: perf.responseStatus, ms: Math.round(perf.duration || 0), bytes: perf.transferSize },
+              normal: normal, fresh: again, in_sw_cache: a[2],
+              sw: !!(navigator.serviceWorker && navigator.serviceWorker.controller),
+              net: c.effectiveType || null, save_data: !!c.saveData,
+              native: { conn: n.conn || null, private_dns: n.privateDns || null, data_saver: n.dataSaver, webview: n.webview || null }
+            };
+            var alert = verdict === 'offline' ? null : {
+              p_kind: 'other', p_page: '/asset-load', p_action: isCss ? 'css_load_fail' : 'js_load_fail',
+              p_message: file.split('.')[0] + (isCss ? '.css' : '.js') + ' | ' + verdict,
+              p_title: (isCss ? 'ডিজাইন ফাইল (CSS)' : 'কোড ফাইল (JS)') + ' লোড হয়নি: ' + verdict,
+              p_user_agent: navigator.userAgent
+            };
+            push(detail, n.appVersion ? String(n.appVersion) : null, alert);
+          });
+        }
+
+        // CSS না এলে: প্রোব শেষ হলে (সর্বোচ্চ ৭ সেকেন্ড) সেভ করা পেজ মুছে রিলোড
+        function reloadOnce() {
+          if (!navigator.onLine) return;
+          if (Date.now() - Number(get('sessionStorage', 'sf_css_reload') || 0) < 60000) return;
+          if (!set('sessionStorage', 'sf_css_reload', String(Date.now()))) return;
+          var go = function () { location.reload(); };
+          if (!window.caches) return go();
+          caches.keys().then(function (ks) {
+            return Promise.all(ks.map(function (k) { return caches.open(k).then(function (c) { return c.delete(location.href); }); }));
+          }).then(go, go);
+        }
+
+        window.addEventListener('error', function (e) {
+          var l = e.target;
+          if (!l || !l.tagName) return;
+          var tag = l.tagName, url = tag === 'LINK' && l.rel === 'stylesheet' ? l.href : (tag === 'SCRIPT' ? l.src : '');
+          if (!url || url.indexOf(location.origin + '/') !== 0) return;
+          if (tag === 'SCRIPT' && url.indexOf('/_astro/') < 0) return;
+          if (seen[url] || count >= 3) return;
+          seen[url] = 1; count++;
+          var mustReload = tag === 'LINK' && url.indexOf('/_astro/') >= 0;
+          set('sessionStorage', FK, new URL(url).pathname);
+          var done = function () { if (mustReload) reloadOnce(); };
+          try { limit(probe(url, tag), 7000, null).then(done, done); } catch (x) { done(); }
+        }, true);
+
+        window.addEventListener('online', flush);
+        window.addEventListener('load', function () {
+          setTimeout(function () {
+            var path = get('sessionStorage', FK);
+            if (path && !count) {
+              try { sessionStorage.removeItem(FK); } catch (x) {}
+              push({ type: 'asset_recovered', path: path }, null, null);
+            }
+            flush();
+          }, 4000);
+        });
+      })();
     </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{title}</title>

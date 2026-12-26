@@ -5,6 +5,8 @@ import sentry from '@sentry/astro';
 
 export default defineConfig({
   output: 'static',
+  // CSS আলাদা ফাইলে না রেখে পেজের ভেতরে: CSS ফাইল লোড ফেইলে ডিজাইন ভাঙা বন্ধ (ডিসে ২০২৬)
+  build: { inlineStylesheets: 'always' },
   adapter: vercel(),
   integrations: [
     // Sentry (ধাপ ৮): শুধু ব্রাউজার। সার্ভার এরর serverErrorReporter → app_error_logs-এ যায়।
