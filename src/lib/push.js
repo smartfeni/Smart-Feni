@@ -261,6 +261,7 @@ async function syncNativeToken(session) {
           });
           // সফল হলেই সময় সেভ — ব্যর্থ হলে পরের পেজ লোডে আবার চেষ্টা হবে
           if (response.ok) {
+            localStorage.setItem(NATIVE_PUSH_GRANTED_KEY, '1'); // রিইনস্টলের পরও UI-তে "চালু" দেখাতে
             localStorage.setItem(SYNC_KEY, `${activeSession.user.id}:${Date.now()}`);
           }
         } catch (err) {
