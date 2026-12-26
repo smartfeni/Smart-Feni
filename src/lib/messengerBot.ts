@@ -326,6 +326,7 @@ async function say(ctx: Ctx, conv: any, text: string, qr?: any[]) {
       } catch { text = draft; }
     }
   }
+  text = await fixSalamReply(ctx, conv.id, text);
   if (qr?.length) {
     text = text + '\n\n' + tOf(conv).menuHint + '\n' + qr.map((b, i) => numOf(conv, i + 1) + '. ' + b.title).join('\n');
     const { data: cur } = await ctx.db.from('messenger_conversations').select('state').eq('id', conv.id).maybeSingle();
@@ -343,6 +344,16 @@ async function say(ctx: Ctx, conv: any, text: string, qr?: any[]) {
     return;
   }
   await logMessage(ctx.db, conv.id, 'out', text, r.mid);
+}
+
+// কাস্টমার সালাম না দিলে "ওয়ালাইকুম সালাম" নয় (SF ২৬ ডিসে); য় দুই ইউনিকোড রূপেই ধরা হয়
+const RE_WALAIKUM = /^\s*ও(?:\u09DF|\u09AF\u09BC)া\s*(?:আ)?লাইকুম(?:ুস)?\s*(?:আস)?সালাম/;
+const RE_SALAM = /সালাম|sala+m|\bslm\b/i;
+async function fixSalamReply(ctx: Ctx, convId: string, text: string): Promise<string> {
+  if (!RE_WALAIKUM.test(text)) return text;
+  const { data } = await ctx.db.from('messenger_messages').select('text').eq('conversation_id', convId).eq('direction', 'in').order('created_at', { ascending: false }).limit(3);
+  if ((data || []).some((m: any) => RE_SALAM.test(String(m?.text || '')))) return text;
+  return text.replace(RE_WALAIKUM, 'আসসালামু আলাইকুম');
 }
 
 const tOf = (conv: any) => (conv?.state?.lang === 'en' ? T_EN : T);

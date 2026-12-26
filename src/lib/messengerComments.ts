@@ -16,7 +16,7 @@
 // - Graph: POST /{comment_id}/comments (pages_manage_engagement), POST /me/messages recipient.comment_id (pages_messaging)।
 // ============================================================
 
-import { geminiUrl } from './geminiConfig.js';
+import { geminiUrl, GEMINI_FALLBACK_MODEL } from './geminiConfig.js';
 import { reportServerError } from './serverErrorReporter.js';
 import { buildKnowledge, cleanAnswer } from './messengerBrain';
 import { GRAPH_URL, ROUTE, stripEmoji } from './messengerBot';
@@ -48,7 +48,7 @@ function prompt(knowledge: string, post: string, comment: string, name: string |
 kind (একটা):
 - "question": সেবা, দাম, চার্জ, এলাকা, কীভাবে পাবেন/অর্ডার করবেন — এমন প্রশ্ন ("দাম কত?", "সোনাগাজীতে দেন?", "কীভাবে নেব?")।
 - "order": পোস্টের জিনিস বা অন্য কিছু নিতে চান ("আমার লাগবে", "২ কেজি দিন", "অর্ডার করতে চাই", "ইনবক্স চেক করুন")।
-- "praise": প্রশংসা, দোয়া, শুভকামনা, "ভালো উদ্যোগ", নিজের ভালো অভিজ্ঞতা বা নিয়মিত কেনার কথা ("যতবার আনেন ততবার নিই", "গতবারেরটা ভালো ছিল")।
+- "praise": প্রশংসা, দোয়া, শুভকামনা, "ভালো উদ্যোগ", ছোট ইংরেজি/বাংলিশ প্রশংসা ("Great", "Nice", "Good job", "valo") — এগুলো "other" নয়, নিজের ভালো অভিজ্ঞতা বা নিয়মিত কেনার কথা ("যতবার আনেন ততবার নিই", "গতবারেরটা ভালো ছিল")।
 - "complaint": অভিযোগ, অসন্তোষ, নেতিবাচক অভিজ্ঞতা, সমালোচনা।
 - "spam": বিজ্ঞাপন, লিংক, গালি, অপ্রাসঙ্গিক, শুধু কাউকে ট্যাগ করা, শুধু ইমোজি।
 - "other": উত্তর দেওয়ার মতো কিছু নয় বা বোঝা যাচ্ছে না।
@@ -79,18 +79,27 @@ ${knowledge}
 `.trim();
 }
 
-async function decide(ctx: Ctx, post: string, comment: string, name: string | null): Promise<CommentDecision | null> {
-  if (!ctx.apiKey) return null;
+// AI ব্যর্থ হলে একবার আবার চেষ্টা (২য় বারে ফলব্যাক মডেল থাকলে সেটা); দুবারই না হলে কারণ ফেরত
+async function decide(ctx: Ctx, post: string, comment: string, name: string | null): Promise<CommentDecision | { fail: string }> {
+  if (!ctx.apiKey) return { fail: 'API key নেই' };
+  const first = await decideOnce(ctx, post, comment, name);
+  if (!('fail' in first)) return first;
+  await new Promise((r) => setTimeout(r, 1500));
+  const second = await decideOnce(ctx, post, comment, name, GEMINI_FALLBACK_MODEL);
+  return 'fail' in second ? { fail: first.fail + ' / ' + second.fail } : second;
+}
+
+async function decideOnce(ctx: Ctx, post: string, comment: string, name: string | null, model?: string): Promise<CommentDecision | { fail: string }> {
   try {
     const knowledge = await buildKnowledge(ctx.db);
-    const res = await fetch(geminiUrl(ctx.apiKey), {
+    const res = await fetch(geminiUrl(ctx.apiKey as string, model), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: AbortSignal.timeout(10000),
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: prompt(knowledge, post, comment, name) }] }],
         generationConfig: {
-          temperature: 0.5, maxOutputTokens: 900, responseMimeType: 'application/json',
+          temperature: 0.5, maxOutputTokens: 1600, responseMimeType: 'application/json',
           responseSchema: {
             type: 'OBJECT',
             properties: {
@@ -106,16 +115,16 @@ async function decide(ctx: Ctx, post: string, comment: string, name: string | nu
         },
       }),
     });
-    if (!res.ok) return null;
+    if (!res.ok) return { fail: 'HTTP ' + res.status };
     const data: any = await res.json().catch(() => null);
     const raw = (data?.candidates?.[0]?.content?.parts || []).filter((p: any) => typeof p?.text === 'string' && !p?.thought).map((p: any) => p.text).join('');
     const j = JSON.parse(raw.trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim());
-    if (!j || !KINDS.includes(j.kind)) return null;
+    if (!j || !KINDS.includes(j.kind)) return { fail: 'ভুল উত্তর' };
     const pub = typeof j.public_reply === 'string' ? cleanAnswer(j.public_reply) : null;
     const priv = typeof j.private_reply === 'string' ? cleanAnswer(j.private_reply) : null;
     return { kind: j.kind, public_reply: pub && pub.length <= 400 ? pub : pub ? pub.slice(0, 399) + '…' : null, private_reply: priv, confident: j.confident === true, needs_human: j.needs_human === true, reason: typeof j.reason === 'string' ? j.reason.slice(0, 120) : null };
-  } catch {
-    return null;
+  } catch (e: any) {
+    return { fail: String(e?.name || 'Error') };
   }
 }
 
@@ -167,7 +176,7 @@ export async function handleFeedChange(ctx: Ctx, entryId: string, change: any): 
   const post = await postText(ctx.pageToken, v.post_id || null);
   const name = typeof v.from?.name === 'string' ? v.from.name : null;
   const d = await decide(ctx, post, message, name);
-  if (!d) { await set({ status: 'human', reason: 'AI উত্তর দিতে পারেনি' }); await notifyHuman(ctx, name, message, 'AI উত্তর দিতে পারেনি'); return; }
+  if ('fail' in d) { await set({ status: 'human', reason: ('AI উত্তর দিতে পারেনি: ' + d.fail).slice(0, 300) }); await notifyHuman(ctx, name, message, 'AI উত্তর দিতে পারেনি'); return; }
 
   if (d.kind === 'spam' || d.kind === 'other') { await set({ status: 'skipped', kind: d.kind, reason: d.reason }); return; }
   if (d.kind === 'complaint' || !d.confident) {
