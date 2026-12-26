@@ -154,7 +154,8 @@ export async function understandMedia(a: any, apiKey: string | undefined, onFail
   if (!media) return null;
   const first = await callGemini(apiKey, kind, media);
   if (first.out) return first.out;
-  if (GEMINI_FALLBACK_MODEL && (first.status === 0 || first.status === 429 || first.status >= 500)) {
+  // fallback মডেল সেট না থাকলেও একই মডেলে আরেকবার চেষ্টা
+  if (first.status === 0 || first.status === 429 || first.status >= 500) {
     const second = await callGemini(apiKey, kind, media, GEMINI_FALLBACK_MODEL);
     if (second.out) return second.out;
     fail(second.err || 'AI ' + second.status);
