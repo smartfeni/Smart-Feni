@@ -244,6 +244,7 @@ const ENDPOINTS = [
   'POST /api/v1/driver-applications/{id}/approve — needs key toggle "write"; header Content-Type: application/json, body {}',
   'POST /api/v1/driver-applications/{id}/reject — needs key toggle "write"; body {"reason": "..."} (required, shown to the applicant)',
   'GET /api/v1/support  |  /api/v1/support?ticket=N',
+  'POST /api/v1/support/{ticket_no}/reply — needs key toggle "write"; body {"message": "..."} (max 2000, sent to the customer as Smart Feni support)',
   'GET /api/v1/notifications',
   'GET /api/v1/live-riders',
   'No webhooks yet.',
@@ -349,6 +350,15 @@ export async function GET(ctx: any) {
 export async function POST(ctx: any) {
   return handle(ctx, async (db, key, _can, done, path) => {
     const [resource, id, action] = path;
+    if (path.length === 3 && resource === 'support' && action === 'reply' && /^\d{1,12}$/.test(id)) {
+      if (!(await checkRateLimit(db, { scope: 'api_v1_reply', subject: key.id, windowMinutes: 60, limit: 30, route: ROUTE }))) return done({ error: 'rate_limited' }, 429);
+      const b: any = await ctx.request.json().catch(() => ({}));
+      const message = typeof b?.message === 'string' ? b.message.trim() : '';
+      const out: any = must(await db.rpc('admin_api_support_reply', { p_key: key.id, p_ticket: Number(id), p_body: message }));
+      if (out?.ok) return done(out);
+      const code: Record<string, number> = { write_not_allowed: 403, forbidden: 403, bad_message: 400, not_found: 404, closed: 409, duplicate: 409 };
+      return done({ error: out?.error || 'failed' }, code[out?.error] || 500);
+    }
     if (path.length !== 3 || resource !== 'driver-applications' || !UUID.test(id) || (action !== 'approve' && action !== 'reject')) return done({ error: 'not_found' }, 404);
     const body: any = await ctx.request.json().catch(() => ({}));
     const reason = typeof body?.reason === 'string' ? body.reason.trim().slice(0, 300) : null;
