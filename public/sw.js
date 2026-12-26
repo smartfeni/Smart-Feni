@@ -25,6 +25,9 @@
 //      তাই HTML ক্যাশ করাই যথেষ্ট — আলাদা ডেটা-ক্যাশ লাগে না) — অফলাইনে
 //      সবচেয়ে বেশি দরকার, tel: লিংক নেট ছাড়াও কাজ করে
 // ============================================================
+const HOME_CACHE_NAME = "smartfeni-home-v1";
+const HOME_MAX_AGE_MS = 24 * 60 * 60 * 1000; // এর চেয়ে পুরনো সেভ করা হোম দেখানো হয় না
+const HOME_TIME_HEADER = "x-sf-saved-at";
 const CACHE_NAME = "smartfeni-v6"; // v6 (ডিসে ২০২৬): পুরনো হোমপেজ HTML ক্যাশ মুছতে
 // স্ট্যাটিক অ্যাসেট (JS/CSS/ফন্ট/আইকন) আলাদা ক্যাশে, সর্বোচ্চ সংখ্যা বাঁধা (অডিট P2, ১৯ নভে ২০২৬):
 // আগে প্রতি ডেপ্লয়ের হ্যাশ করা ফাইল CACHE_NAME-এ জমত, কখনো মুছত না → ফোনের স্টোরেজ বাড়ত।
@@ -95,6 +98,10 @@ async function cacheFirst(request) {
   if (cached) return cached;
   try {
     const response = await fetch(request);
+    // ডেপ্লয়ের পর পুরনো বান্ডেল না পাওয়া গেলে সেভ করা হোম ফেলে দাও, রিলোডে নতুন হোম আসবে
+    if (response && response.status === 404 && new URL(request.url).pathname.startsWith("/_astro/")) {
+      await caches.delete(HOME_CACHE_NAME);
+    }
     if (response && response.ok) {
       const cache = await caches.open(STATIC_CACHE_NAME);
       cache.put(request, response.clone()).then(() => trimCache(STATIC_CACHE_NAME, MAX_STATIC_ITEMS)).catch(() => {});
@@ -127,10 +134,45 @@ async function staleWhileRevalidate(request, cacheName = CACHE_NAME) {
 }
 
 // network-first with timeout: আগে নেট (সময়সীমাসহ), না পেলে ক্যাশ, তাও না পেলে offline.html
-async function networkFirstWithTimeout(request) {
+// navigation preload: সার্ভিস ওয়ার্কার চালু হতে হতেই ব্রাউজার পেজ আনা শুরু করে
+async function navigationFetch(event) {
+  const preloaded = await event.preloadResponse;
+  return preloaded || fetch(event.request);
+}
+
+// হোমের HTML যে /_astro/ ফাইলগুলো চায় সেগুলো সেভ হওয়ার পরই HTML সেভ হয়
+async function saveHome(response) {
+  if (!response || !response.ok || response.redirected) return;
+  const html = await response.text();
+  const assets = [...new Set(html.match(/\/_astro\/[A-Za-z0-9_.@-]+\.(?:js|css)/g) || [])];
+  const staticCache = await caches.open(STATIC_CACHE_NAME);
+  await Promise.all(assets.map(async (path) => {
+    if (!(await staticCache.match(path))) await staticCache.add(path);
+  }));
+  const headers = new Headers(response.headers);
+  headers.set(HOME_TIME_HEADER, String(Date.now()));
+  const home = await caches.open(HOME_CACHE_NAME);
+  await home.put("/", new Response(html, { status: 200, headers }));
+}
+
+async function homePage(event) {
+  const home = await caches.open(HOME_CACHE_NAME);
+  const cached = await home.match("/");
+  const network = navigationFetch(event);
+  event.waitUntil(network.then((r) => saveHome(r.clone())).catch(() => {}));
+  if (cached && Date.now() - Number(cached.headers.get(HOME_TIME_HEADER)) < HOME_MAX_AGE_MS) return cached;
+  try {
+    return await Promise.race([network, timeoutPromise(NETWORK_TIMEOUT_MS)]);
+  } catch (err) {
+    return cached || (await caches.match(OFFLINE_URL)) || Response.error();
+  }
+}
+
+async function networkFirstWithTimeout(event) {
+  const request = event.request;
   const cache = await caches.open(CACHE_NAME);
   try {
-    const response = await Promise.race([fetch(request), timeoutPromise(NETWORK_TIMEOUT_MS)]);
+    const response = await Promise.race([navigationFetch(event), timeoutPromise(NETWORK_TIMEOUT_MS)]);
     if (response && response.ok) cache.put(request, response.clone());
     return response;
   } catch (err) {
@@ -143,10 +185,11 @@ async function networkFirstWithTimeout(request) {
 
 // Pro পেজ: নেট-আগে (২.৫ সেকেন্ড টাইমআউট), না পেলে ক্যাশ। (শুধু ক্যাশ-আগে করলে নতুন ডেপ্লয়ের পরে পুরনো শেল
 // মুছে যাওয়া পুরনো JS খুঁজে লোডিংয়ে আটকে যেত।) শুধু সরাসরি (redirect ছাড়া) সফল রেসপন্স ক্যাশ হয়।
-async function proPageSWR(request) {
+async function proPageSWR(event) {
+  const request = event.request;
   const cache = await caches.open(PRO_CACHE_NAME);
   try {
-    const response = await Promise.race([fetch(request), timeoutPromise(2500)]);
+    const response = await Promise.race([navigationFetch(event), timeoutPromise(2500)]);
     if (response && response.ok && !response.redirected) {
       cache.put(request, response.clone()).then(() => trimCache(PRO_CACHE_NAME, MAX_PRO_PAGES)).catch(() => {});
     }
@@ -188,11 +231,14 @@ self.addEventListener("activate", (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((key) => key !== CACHE_NAME && key !== STATIC_CACHE_NAME && key !== PRO_CACHE_NAME && key !== IMAGE_CACHE_NAME)
+          .filter((key) => key !== HOME_CACHE_NAME && key !== CACHE_NAME && key !== STATIC_CACHE_NAME && key !== PRO_CACHE_NAME && key !== IMAGE_CACHE_NAME)
           .map((key) => caches.delete(key))
       )
     )
   );
+  if (self.registration.navigationPreload) {
+    event.waitUntil(self.registration.navigationPreload.enable().catch(() => {}));
+  }
   self.clients.claim();
 });
 
@@ -206,15 +252,23 @@ self.addEventListener("fetch", (event) => {
 
   // পেজ নেভিগেশন
   if (request.mode === "navigate") {
-    if (isNeverCachePath(url.pathname)) return; // ব্রাউজার নিজে হ্যান্ডল করুক
+    // ক্যাশ নয়, তবে preload-করা রেসপন্সটাই দিতে হবে, নাহলে রিকোয়েস্ট দুইবার যায়
+    if (isNeverCachePath(url.pathname)) {
+      event.respondWith(navigationFetch(event));
+      return;
+    }
+    if (url.pathname === "/" && !url.search) {
+      event.respondWith(homePage(event));
+      return;
+    }
     if (isProPage(url.pathname)) {
-      event.respondWith(proPageSWR(request));
+      event.respondWith(proPageSWR(event));
       return;
     }
     if (SWR_PATHS.has(url.pathname)) {
       event.respondWith(staleWhileRevalidate(request));
     } else {
-      event.respondWith(networkFirstWithTimeout(request));
+      event.respondWith(networkFirstWithTimeout(event));
     }
     return;
   }
