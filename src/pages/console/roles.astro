@@ -78,6 +78,43 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
         </div>
       </div>
     </div>
+
+    <!-- ===== রোলের API key (বটম শিট) ===== -->
+    <div id="keySheet" class="rl-sheet" style="display:none;">
+      <div class="rl-sheet-card">
+        <div class="rl-sheet-head">
+          <h2 id="keySheetTitle">API key</h2>
+          <button type="button" id="keySheetClose" class="rl-x" aria-label="বন্ধ করুন"><i class="fas fa-xmark"></i></button>
+        </div>
+        <p class="rl-hint">এই key দিয়ে রোলের পারমিশন অনুযায়ী শুধু তথ্য পড়া যায়। যাকে দেবেন, সে কাস্টমারের তথ্য দেখতে পাবে।</p>
+
+        <div id="keyForm">
+          <label class="rl-label" for="keyName">কাকে / কোথায় দিচ্ছেন <span class="required-mark">*</span></label>
+          <input type="text" id="keyName" class="rl-input" required maxlength="60" placeholder="যেমন: হৃদয়-এর বট" />
+          <div class="field-error-msg" data-error-for="keyName"></div>
+          <label class="rl-label" for="keyDays">মেয়াদ</label>
+          <select id="keyDays" class="rl-input">
+            <option value="30">৩০ দিন</option>
+            <option value="90" selected>৯০ দিন</option>
+            <option value="365">১ বছর</option>
+            <option value="">আনলিমিটেড</option>
+          </select>
+          <div class="rl-actions">
+            <button type="button" id="keyCreate" class="rl-btn rl-btn-primary">নতুন key বানান</button>
+          </div>
+        </div>
+
+        <div id="keyNew" class="rl-card" hidden>
+          <div class="rl-name">এখনই কপি করুন, আর দেখানো হবে না</div>
+          <textarea id="keyValue" class="rl-input" rows="3" readonly></textarea>
+          <div class="rl-row"><button type="button" id="keyCopy" class="rl-btn rl-btn-primary">কপি করুন</button></div>
+          <div class="rl-meta">ব্যবহার: https://smartfeni.com/api/v1/me · হেডার Authorization: Bearer (key)</div>
+        </div>
+
+        <p class="rl-sub">চালু key</p>
+        <div id="keyList" class="rl-list"></div>
+      </div>
+    </div>
   </div>
 </ConsoleShell>
 
@@ -223,10 +260,93 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       const del = el('button', 'rl-btn rl-btn-danger', 'ডিলিট');
       del.type = 'button';
       del.addEventListener('click', () => deleteRole(role));
-      row.append(edit, del);
+      const api = el('button', 'rl-btn', 'API key');
+      api.type = 'button';
+      api.addEventListener('click', () => openKeys(role));
+      row.append(edit, api, del);
       card.appendChild(row);
       box.appendChild(card);
     });
+  }
+
+  // ---------- রোলের API key ----------
+  let keyRole = null;
+
+  async function openKeys(role) {
+    keyRole = role;
+    $('keySheetTitle').textContent = 'API key — ' + role.name;
+    $('keyName').value = '';
+    $('keyDays').value = '90';
+    $('keyNew').hidden = true;
+    $('keyValue').value = '';
+    $('keySheet').style.display = 'flex';
+    await loadKeys();
+  }
+
+  function closeKeys() {
+    $('keyValue').value = '';
+    $('keyNew').hidden = true;
+    $('keySheet').style.display = 'none';
+  }
+
+  async function loadKeys() {
+    const box = $('keyList');
+    const roleId = keyRole.id;
+    box.replaceChildren();
+    const { data, error } = await supabase.rpc('admin_api_key_list');
+    if (keyRole.id !== roleId) return;
+    box.replaceChildren();
+    if (error) { box.appendChild(el('p', 'rl-empty', 'তালিকা আনা যায়নি।')); return; }
+    const mine = (data || []).filter((k) => k.role_id === roleId);
+    if (!mine.length) { box.appendChild(el('p', 'rl-empty', 'এই রোলে কোনো key নেই।')); return; }
+    mine.forEach((k) => {
+      const card = el('div', 'rl-card');
+      card.appendChild(el('div', 'rl-name', k.name));
+      card.appendChild(el('div', 'rl-meta', k.prefix + '… · বানানো ' + fmtDate(k.created_at)));
+      card.appendChild(el('div', 'rl-meta', 'শেষ ব্যবহার: ' + (k.last_used_at ? fmtDate(k.last_used_at) : 'এখনো হয়নি')));
+      const expired = k.expires_at && new Date(k.expires_at) < new Date();
+      card.appendChild(el('span', k.expires_at && !expired ? 'rl-tag rl-tag-blue' : 'rl-tag',
+        !k.expires_at ? 'আনলিমিটেড মেয়াদ' : expired ? 'মেয়াদ শেষ' : 'মেয়াদ ' + new Date(k.expires_at).toLocaleDateString('bn-BD', { day: 'numeric', month: 'short', year: 'numeric' })));
+      const row = el('div', 'rl-row');
+      const rm = el('button', 'rl-btn rl-btn-danger', 'বাতিল করুন');
+      rm.type = 'button';
+      rm.addEventListener('click', async () => {
+        if (!confirm('"' + k.name + '" key বাতিল করবেন? এটা দিয়ে আর কোনো কাজ হবে না।')) return;
+        const res = await supabase.rpc('admin_api_key_revoke', { p_id: k.id });
+        if (res.error) { toast(friendlyError(res.error), 'error'); return; }
+        toast('key বাতিল হয়েছে', 'success');
+        loadKeys();
+      });
+      row.appendChild(rm);
+      card.appendChild(row);
+      box.appendChild(card);
+    });
+  }
+
+  async function createKey() {
+    if (window.SFValidateForm && !window.SFValidateForm($('keyForm'))) return;
+    const name = $('keyName').value.trim();
+    if (!name) return;
+    const days = $('keyDays').value;
+    const btn = $('keyCreate');
+    btn.disabled = true;
+    const { data, error } = await supabase.rpc('admin_api_key_create', { p_role: keyRole.id, p_name: name, p_days: days ? Number(days) : null });
+    btn.disabled = false;
+    if (error) { toast(friendlyError(error), 'error'); return; }
+    $('keyName').value = '';
+    $('keyValue').value = data;
+    $('keyNew').hidden = false;
+    loadKeys();
+  }
+
+  async function copyKey() {
+    try {
+      await navigator.clipboard.writeText($('keyValue').value);
+      toast('কপি হয়েছে', 'success');
+    } catch (_) {
+      $('keyValue').select();
+      toast('লেখাটা চেপে ধরে কপি করুন', 'error');
+    }
   }
 
   async function deleteRole(role) {
@@ -489,6 +609,10 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
 
   // ---------- ইভেন্ট ----------
   $('newRoleBtn').addEventListener('click', () => openSheet(null));
+  $('keySheetClose').addEventListener('click', closeKeys);
+  $('keyCreate').addEventListener('click', createKey);
+  $('keyCopy').addEventListener('click', copyKey);
+  $('keySheet').addEventListener('click', (e) => { if (e.target === $('keySheet')) closeKeys(); });
   $('roleSheetClose').addEventListener('click', closeSheet);
   $('roleCancel').addEventListener('click', closeSheet);
   $('roleSave').addEventListener('click', saveRole);
