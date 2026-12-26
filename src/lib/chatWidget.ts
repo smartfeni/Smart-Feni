@@ -30,7 +30,8 @@ const NET_ERROR = "দুঃখিত, ইন্টারনেট সংযো�
 const BAD_REPLY = "দুঃখিত, উত্তর দিতে সমস্যা হয়েছে। আবার চেষ্টা করুন।";
 const AVATAR = "/chat-avatar.png";
 
-const safeHref = (h: unknown) => typeof h === "string" && h.startsWith("/") && !h.startsWith("//") && h.length < 120;
+const APP_LINK = "https://play.google.com/store/apps/details?id=com.smartfeni.app";
+const safeHref = (h: unknown) => typeof h === "string" && (h === APP_LINK || (h.startsWith("/") && !h.startsWith("//") && h.length < 120));
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -268,7 +269,7 @@ export function initChatWidget() {
         const res = await fetch("/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message: text, history }),
+          body: JSON.stringify({ message: text, history, app: !!(window as any).Capacitor?.isNativePlatform?.() }),
         });
         const data = await res.json().catch(() => null);
         const reply = typeof data?.reply === "string" && data.reply.trim() ? data.reply : "";

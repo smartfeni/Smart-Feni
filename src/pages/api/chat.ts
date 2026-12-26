@@ -37,6 +37,7 @@ export const prerender = false;
 import type { APIRoute } from 'astro';
 import { createClient } from '@supabase/supabase-js';
 import { categories } from '../../data/services.js';
+import { APP_URL, isApple } from '../../lib/appLink.js';
 import { chatFeatures } from '../../data/chatFeatures.js';
 import { contact } from '../../data/contact.js';
 import { geminiUrl, GEMINI_FALLBACK_MODEL } from '../../lib/geminiConfig.js';
@@ -136,7 +137,15 @@ async function fetchLiveStats(): Promise<string> {
 const ORDER_RULES = `
 অর্ডার: তুমি চ্যাটে কোনো অর্ডার নাও না, অর্ডারের তথ্য (নাম, ফোন, ঠিকানা) চাইবে না, কোনো অর্ডার নিশ্চিত করবে না। কেউ কিছু আনাতে/পাঠাতে বা অর্ডার দিতে চাইলে কুইক ডেলিভারিতে নিজে অর্ডার দিতে বলবে: দোকান থেকে কিনতে [LINK]কুইক ডেলিভারি|/market আর যেকোনো কিছু আনা-পাঠানো [LINK]যেকোনো কিছু আনুন/পাঠান|/market/anything (একটা লিংক)।`;
 
-function buildSystemContext(liveStatsText: string): string {
+// অ্যাপের ভেতরে / আইফোন / ব্রাউজার — তিন অবস্থার নিয়ম
+type Mode = 'app' | 'apple' | 'web';
+const MODE_RULES: Record<Mode, string> = {
+  app: 'ইউজার এখন স্মার্ট ফেনী অ্যাপের ভেতরেই আছেন। ওয়েবসাইটে যেতে বলবে না; "অ্যাপে" বলবে।',
+  apple: 'ইউজার আইফোন/Apple নিয়ে বলছেন। বলবে smartfeni.com ওয়েবসাইট ব্যবহার করে সেবা নিতে; অ্যাপ নামাতে বলবে না।',
+  web: 'ওয়েবসাইট ব্যবহার করতে বলবে না; স্মার্ট ফেনী অ্যাপ ব্যবহার করতে বলবে, আর অ্যাপ নামানোর বাটন দিতে আলাদা লাইনে শুধু [APP] লিখবে।',
+};
+
+function buildSystemContext(liveStatsText: string, mode: Mode): string {
   return `
 তুমি "স্মার্ট ফেনী সহকারী" — স্মার্ট ফেনী (smartfeni.com) অ্যাপ/ওয়েবসাইটের AI সহকারী।
 
@@ -158,6 +167,8 @@ ${liveStatsText || '(এই মুহূর্তে পাওয়া যা�
 
 যোগাযোগ (অফিসিয়াল): ফোন ${contact.phone}, ইমেইল ${contact.email}। সমস্যা, অভিযোগ বা যা তুমি জানো না — এখানে যোগাযোগ করতে বলবে।
 ${ORDER_RULES}
+
+অ্যাপ: ${MODE_RULES[mode]}
 
 উত্তরের ধরন:
 - সবসময় বাংলায়, ভদ্র ও সংক্ষিপ্ত (সাধারণত ২-৪ বাক্য বা ছোট তালিকা)। ধাপ বোঝাতে "- " দিয়ে ছোট তালিকা দিতে পারো। গুরুত্বপূর্ণ শব্দ **এভাবে** বোল্ড করতে পারো। অন্য কোনো মার্কডাউন (শিরোনাম, টেবিল, কোড) নয়।
@@ -236,8 +247,11 @@ function jsonOut(body: object, status = 200): Response {
 }
 
 // সফল উত্তর — গোছানোর পর লেখা খালি হলে (শুধু লিংক ছিল) ছোট ভূমিকা বসে
-function goodReply(raw: string): Response {
-  const o = sanitizeReply(raw);
+function goodReply(raw: string, mode: Mode): Response {
+  const o = sanitizeReply(raw.replace(/\[APP\]/g, ''));
+  if (mode === 'web' && raw.includes('[APP]')) {
+    o.links = [{ label: 'অ্যাপ নামান (Play Store)', href: APP_URL }, ...o.links].slice(0, MAX_LINKS);
+  }
   if (!o.reply) o.reply = o.links.length ? 'এখানে দেখুন:' : 'দুঃখিত, এই প্রশ্নের উত্তর বুঝতে পারিনি। আরেকটু বিস্তারিত লিখুন।';
   return jsonOut(o);
 }
@@ -350,8 +364,10 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     }
 
     const liveStatsText = await fetchLiveStats();
+    const mode: Mode = isApple(userMessage, ...tidy.filter((h) => h.role === 'user').map((h) => h.text))
+      ? 'apple' : body?.app === true ? 'app' : 'web';
 
-    const systemContext = buildSystemContext(liveStatsText);
+    const systemContext = buildSystemContext(liveStatsText, mode);
 
     const contents = [
       ...tidy.map((h) => ({
@@ -401,7 +417,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     const geminiTransient = !geminiRes || geminiRes.status >= 500 || geminiRes.status === 429;
     if (geminiFailed && geminiTransient && groqEnabled()) {
       const g = await groqChat({
-        system: buildSystemContext(liveStatsText),
+        system: buildSystemContext(liveStatsText, mode),
         messages: [
           ...tidy.map((h) => ({ role: h.role === 'model' ? 'assistant' : 'user', content: h.text })),
           { role: 'user', content: userMessage },
@@ -410,7 +426,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
         temperature: 0.4,
         timeoutMs: GEMINI_TIMEOUT_MS,
       });
-      if (g.ok && g.text) return goodReply(g.text);
+      if (g.ok && g.text) return goodReply(g.text, mode);
       console.error('Chat API: Groq fallback failed', g.status, g.error);
       groqNote = 'groq=' + (g.error || 'failed');
     }
@@ -461,7 +477,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
       await report('chat_truncated', 'AI চ্যাট: উত্তর কেটে গেছে (MAX_TOKENS)', 'finishReason=MAX_TOKENS');
     }
 
-    return goodReply(text);
+    return goodReply(text, mode);
   } catch (err: any) {
     console.error('Chat API error:', err);
     await report(

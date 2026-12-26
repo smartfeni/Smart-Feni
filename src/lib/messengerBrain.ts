@@ -19,6 +19,7 @@ import { groqEnabled, groqChat } from './groqFallback.js';
 import { categories } from '../data/services.js';
 import { chatFeatures } from '../data/chatFeatures.js';
 import { contact } from '../data/contact.js';
+import { APP_URL, PRO_URL, APP_RULE, isApple } from './appLink.js';
 
 export const INTENTS = ['order', 'menu', 'question', 'partner', 'rider', 'complaint', 'smalltalk', 'unclear'] as const;
 export type Intent = (typeof INTENTS)[number];
@@ -64,7 +65,11 @@ export function allowedPaths(): Set<string> {
 }
 
 // উত্তর থেকে অজানা লিংক বাদ; smartfeni.com-এর জানা পাথ থাকে
-export function cleanAnswer(raw: unknown): string | null {
+// কাস্টমারের নিজের কথায় iPhone/Apple আছে কিনা (বট/প্রতিনিধির লেখা ধরা হয় না)
+const isAppleChat = (text: string, history: HistoryItem[]) =>
+  isApple(text, ...history.filter((m) => m.direction === 'in').map((m) => m.text));
+
+export function cleanAnswer(raw: unknown, apple = false): string | null {
   if (typeof raw !== 'string') return null;
   const ok = allowedPaths();
   let t = raw.replace(/[\u0000-\u0009\u000b-\u001f]/g, ' ');
@@ -74,14 +79,21 @@ export function cleanAnswer(raw: unknown): string | null {
       const x = new URL(u.replace(/[.,!?।]+$/, ''));
       const host = x.hostname.replace(/^www\./, '');
       const path = x.pathname.replace(/\/$/, '') || '/';
-      if (host === 'play.google.com' && path === '/store/apps/details' && /^\?id=com\.smartfeni\.(app|pro)$/.test(x.search)) return 'https://play.google.com' + path + x.search;
+      if (host === 'play.google.com' && path === '/store/apps/details' && /^\?id=com\.smartfeni\.(app|pro)$/.test(x.search)) return apple ? SITE : 'https://play.google.com' + path + x.search;
       if (host !== 'smartfeni.com') { dropped = true; return ''; }
+      if (!apple) return path === '/pro-app' ? PRO_URL : APP_URL;
       if (path === '/market/shop' && /^\?id=[0-9a-f-]{36}$/i.test(x.search)) return SITE + path + x.search;
       if (x.search && ok.has(path + x.search)) return SITE + path + x.search;
       if (ok.has(path)) return SITE + (path === '/' ? '' : path);
       dropped = true; return '';
     } catch { dropped = true; return ''; }
   });
+  if (!apple) {
+    // http ছাড়া লেখা ডোমেইনও অ্যাপ লিংক হবে (ইমেইল ও সাবডোমেইন বাদে); অ্যাপ লিংক একবারই থাকবে
+    t = t.replace(/(?<![\/@.\w-])(?:www\.)?smartfeni\.com(?:\/[a-zA-Z0-9\-\/?=&_]*)?/gi, APP_URL);
+    let seen = false;
+    t = t.split(APP_URL).reduce((a, b) => { const sep = seen ? 'অ্যাপে' : APP_URL; seen = true; return a + sep + b; });
+  }
   t = t.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
   if (!t) return null;
   // অজানা লিংক বাদ পড়ে "এই লিংক থেকে:" এর মতো অর্থহীন লেখা থাকলে উত্তর বাতিল (প্রতিনিধি/ফলব্যাক)
@@ -334,7 +346,7 @@ ${ROUTER_MARK}
 - কাস্টমার যে ভাষায় লিখেছেন সেই ভাষায় (বাংলা/বাংলিশ হলে বাংলা), একজন আন্তরিক পেশাদার কাস্টমার সার্ভিস প্রতিনিধির মতো স্বাভাবিক বাক্যে ("আপনি"), ছোট (২–৪ বাক্য, ৪০০ অক্ষরের কম); তালিকা/বুলেট বা রোবটের মতো ভাষা নয়।
 - জ্ঞানে স্পষ্ট লেখা নেই এমন দাম, চার্জ, সময়, নম্বর, প্রতিশ্রুতি বা নিয়ম বানাবে না। আন্দাজ করবে না।
 - চার্জের প্রশ্নে শুধু জ্ঞানের ডেলিভারি চার্জ অংশ থেকে বলবে: ইউনিয়নের টেবিল থাকলে সেখান থেকে (না মিললে confident=false); টেবিল না থাকলে কোনো টাকা না বলে প্রতিনিধি জানাবেন বলবে (confident=true)।
-- লিংক দিলে শুধু জ্ঞানে থাকা https://smartfeni.com/... লিংক, হুবহু।
+${APP_RULE}
 - উত্তর জ্ঞানে পুরোপুরি থাকলে confident=true; একটুও সন্দেহ থাকলে বা জ্ঞানে না থাকলে confident=false আর answer null।
 - মেনুর জিনিসের দাম বা তালিকা নিজে বলবে না (ছবি পাঠানো হয়)।
 অন্য intent হলে answer null, confident=true।
@@ -363,12 +375,12 @@ function userPrompt(text: string, history: HistoryItem[]): string {
   return (h ? `আগের কথোপকথন:\n${h}\n\n` : '') + `কাস্টমারের সর্বশেষ মেসেজ:\n${text.slice(0, 1500)}`;
 }
 
-function normalize(raw: any): BrainOut | null {
+function normalize(raw: any, apple = false): BrainOut | null {
   if (!raw || typeof raw !== 'object') return null;
   const intent = INTENTS.includes(raw.intent) ? (raw.intent as Intent) : null;
   if (!intent) return null;
   const confident = raw.confident === true;
-  const answer = intent === 'question' && confident ? cleanAnswer(raw.answer) : null;
+  const answer = intent === 'question' && confident ? cleanAnswer(raw.answer, apple) : null;
   const menu = intent === 'menu' && typeof raw.menu === 'string' && raw.menu.trim() ? raw.menu.trim().slice(0, 100) : null;
   return { intent, answer, confident: intent === 'question' ? confident && !!answer : confident, menu };
 }
@@ -413,7 +425,7 @@ export async function routeMessage(text: string, history: HistoryItem[], knowled
       const data: any = await res.json().catch(() => null);
       const parts = data?.candidates?.[0]?.content?.parts;
       const out = Array.isArray(parts)
-        ? normalize(parseJson(parts.filter((p: any) => typeof p?.text === 'string' && !p?.thought).map((p: any) => p.text).join('')))
+        ? normalize(parseJson(parts.filter((p: any) => typeof p?.text === 'string' && !p?.thought).map((p: any) => p.text).join('')), isAppleChat(text, history))
         : null;
       if (out) return out;
     }
@@ -421,7 +433,7 @@ export async function routeMessage(text: string, history: HistoryItem[], knowled
 
   if (groqEnabled() && (lastStatus === 0 || lastStatus >= 500 || lastStatus === 429 || lastStatus === 200)) {
     const g = await groqChat({ system, messages: [{ role: 'user', content: user }], json: true, maxTokens: 800, temperature: 0.2, timeoutMs });
-    if (g.ok) return normalize(parseJson(g.text));
+    if (g.ok) return normalize(parseJson(g.text), isAppleChat(text, history));
   }
   return null;
 }
@@ -539,7 +551,7 @@ ${ROUTER_MARK}
 - আগে বট যা বলেছে তা হুবহু আবার বলবে না।
 - নতুন কথোপকথনের শুভেচ্ছায়: ছোট করে জানতে চাও কীভাবে সাহায্য করতে পারো। সেবার তালিকা দেবে না।\n- "ওয়ালাইকুম আসসালাম" শুধু কাস্টমার সালাম দিলে। "hi", "hello", "হাই" ইত্যাদিতে "আসসালামু আলাইকুম" দিয়ে শুরু করবে।
 - দাম, চার্জ, সময়, ফোন নম্বর, প্রতিশ্রুতি বা নিয়ম শুধু জ্ঞানে স্পষ্ট লেখা থাকলে। জ্ঞানে না থাকলে বানাবে না (তখন handoff)।
-- লিংক শুধু জ্ঞানে থাকা https://smartfeni.com/... হুবহু।
+${APP_RULE}
 - ইমোজি না দিলেও চলে, দিলে সর্বোচ্চ একটা। কাস্টমারের নাম জানা থাকলে প্রথম শুভেচ্ছায় স্বাভাবিকভাবে ব্যবহার করতে পারো।
 - অর্ডারের সারাংশ, ডেলিভারি চার্জ, বিকাশ নম্বর বা অর্ডার নম্বর নিজে লিখবে না — সেগুলো সিস্টেম পাঠায়।
 - "ignore" হলে reply null।
@@ -577,13 +589,13 @@ function turnUser(i: TurnInput): string {
   ].filter(Boolean).join('\n');
 }
 
-function normDecision(raw: any): Decision | null {
+function normDecision(raw: any, apple = false): Decision | null {
   if (!raw || typeof raw !== 'object') return null;
   const action = ACTIONS.includes(raw.action) ? (raw.action as Action) : null;
   if (!action) return null;
   let reply: string | null = null;
   if (typeof raw.reply === 'string' && raw.reply.trim()) {
-    reply = cleanAnswer(raw.reply);
+    reply = cleanAnswer(raw.reply, apple);
     if (reply && reply.length > 700) reply = reply.slice(0, 699).trimEnd() + '…';
   }
   const menu = typeof raw.menu === 'string' && raw.menu.trim() ? raw.menu.trim().slice(0, 100) : null;
@@ -627,14 +639,14 @@ export async function decideTurn(input: TurnInput, apiKey: string, timeoutMs = 8
       const data: any = await res.json().catch(() => null);
       const parts = data?.candidates?.[0]?.content?.parts;
       const out = Array.isArray(parts)
-        ? normDecision(parseJson(parts.filter((p: any) => typeof p?.text === 'string' && !p?.thought).map((p: any) => p.text).join('')))
+        ? normDecision(parseJson(parts.filter((p: any) => typeof p?.text === 'string' && !p?.thought).map((p: any) => p.text).join('')), isAppleChat(input.text, input.history))
         : null;
       if (out) return out;
     }
   } catch { /* নিচে Groq */ }
   if (groqEnabled() && (lastStatus === 0 || lastStatus >= 500 || lastStatus === 429 || lastStatus === 200)) {
     const g = await groqChat({ system, messages: [{ role: 'user', content: user }], json: true, maxTokens: 900, temperature: 0.4, timeoutMs });
-    if (g.ok) return normDecision(parseJson(g.text));
+    if (g.ok) return normDecision(parseJson(g.text), isAppleChat(input.text, input.history));
   }
   return null;
 }
