@@ -1156,11 +1156,32 @@ import BaseLayout from '../components/layout/BaseLayout.astro';
     let sfm = null;
     function setSat(on) { satOn = !!on; if (sfm) sfm.setSat(satOn); paintSat(); }
     // শেয়ার্ড বেসিক ম্যাপ (src/lib/sfMap.js): বেস ম্যাপ + ফেনীর সীমানা + জায়গার নাম + স্যাটেলাইট
+    // মাপ: পেজ খোলা থেকে ম্যাপ দেখা পর্যন্ত সময় (client_health_logs, funnel step = ride_map)
+    let mapTimed = false, libMs = null;
+    function sendMapTiming(result, ms, tries = 0) {
+      if (!window.SFHealth) { if (tries < 10) setTimeout(() => sendMapTiming(result, ms, tries + 1), 1000); return; }
+      const nav = performance.getEntriesByType('navigation')[0];
+      window.SFHealth.funnel('ride_map', result, { ms, lib_ms: libMs, ttfb_ms: nav ? Math.round(nav.responseStart) : null });
+    }
+    function watchMapVisible() {
+      const box = $('rdMap');
+      const done = (result) => {
+        if (mapTimed) return;
+        mapTimed = true;
+        clearTimeout(timer);
+        if (!document.hidden) sendMapTiming(result, Math.round(performance.now()));
+      };
+      const timer = setTimeout(() => done('fail'), 30000);
+      window.addEventListener('sf:basemap-ready', () => done('ok'), { once: true }); // ভেক্টর ম্যাপ
+      box.addEventListener('load', (e) => { if (e.target.classList && e.target.classList.contains('leaflet-tile')) done('ok'); }, true); // রাস্টার ফলব্যাক
+    }
     async function initMap() {
       if (map) return;
+      watchMapVisible();
       const start = st.pLat != null ? [st.pLat, st.pLng] : FENI_CENTER;
       sfm = await createSFMap($('rdMap'), { center: start, zoom: st.pLat != null ? 16 : 13, poi: true });
       if (!sfm || map) return;
+      libMs = Math.round(performance.now());
       L = sfm.L; map = sfm.map; geo = sfm.geo;
       labels = geo ? getLabelPoints(geo) : null;
       map.on('movestart', () => { if (step === 1 || step === 3) $('rd').classList.add('dragging'); });

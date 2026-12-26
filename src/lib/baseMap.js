@@ -124,7 +124,7 @@ function waitForLoad(gl, timeoutMs) {
       else resolve();
     };
     const timer = setTimeout(() => finish(new Error('ভেক্টর ম্যাপ লোডে সময়সীমা পার')), timeoutMs);
-    gl.once('load', () => finish());
+    gl.once('load', () => { window.dispatchEvent(new Event('sf:basemap-ready')); finish(); });
     gl.on('error', (e) => {
       if (done) return;
       if (e && !e.sourceId && !e.tile) finish((e && e.error) || new Error('স্টাইল লোড ব্যর্থ'));
