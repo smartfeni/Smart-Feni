@@ -19,7 +19,7 @@ import { groqEnabled, groqChat } from './groqFallback.js';
 import { categories } from '../data/services.js';
 import { chatFeatures } from '../data/chatFeatures.js';
 import { contact } from '../data/contact.js';
-import { APP_URL, PRO_URL, APP_RULE, isApple } from './appLink.js';
+import { APP_URL, PRO_URL, APP_RULE, isApple, appWords } from './appLink.js';
 
 export const INTENTS = ['order', 'menu', 'question', 'partner', 'rider', 'complaint', 'smalltalk', 'unclear'] as const;
 export type Intent = (typeof INTENTS)[number];
@@ -94,6 +94,7 @@ export function cleanAnswer(raw: unknown, apple = false): string | null {
     let seen = false;
     t = t.split(APP_URL).reduce((a, b) => { const sep = seen ? 'অ্যাপে' : APP_URL; seen = true; return a + sep + b; });
   }
+  if (!apple) t = appWords(t);
   t = t.replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
   if (!t) return null;
   // অজানা লিংক বাদ পড়ে "এই লিংক থেকে:" এর মতো অর্থহীন লেখা থাকলে উত্তর বাতিল (প্রতিনিধি/ফলব্যাক)
@@ -217,10 +218,10 @@ export async function buildKnowledge(db: any): Promise<string> {
 
 ${quoteFare ? '## ইউনিয়ন অনুযায়ী ডেলিভারি চার্জ (শহর থেকে)\n' + (fares || '(টেবিল নেই — চার্জের প্রশ্নে নিশ্চিত নয়)') : '## ডেলিভারি চার্জ\nডেলিভারি চার্জ আমাদের প্রতিনিধি জানাবেন। চার্জের কোনো টাকার অঙ্ক বলবে না, বলবে প্রতিনিধি অর্ডারের সময় জানিয়ে দেবেন।'}
 
-## ওয়েবসাইটের সেবা (ক্যাটাগরি)
+## অ্যাপের সেবা (ক্যাটাগরি)
 ${cats}
 
-## ওয়েবসাইটের অন্য ফিচার
+## অ্যাপের অন্য ফিচার
 ${feats}
 
 ## যোগাযোগ
@@ -335,7 +336,7 @@ ${ROUTER_MARK}
 ১) intent ঠিক করবে (একটা):
 - "order": কিছু আনাতে/পাঠাতে চান, বা অর্ডারের তথ্য দিচ্ছেন (জিনিসের নাম, দোকান, ঠিকানা, ফোন নম্বর, সময়)।
 - "menu": কোনো রেস্টুরেন্ট/দোকানের মেনু বা কী কী পাওয়া যায় তা দেখতে চান। তখন "menu"-তে জ্ঞানের "মেনুর ছবি" তালিকা থেকে সেই নাম হুবহু লিখবে (অন্য নাম/বানান মিললেও মূল নাম); তালিকায় না থাকলে "menu": null।
-- "question": স্মার্ট ফেনী, ডেলিভারি, চার্জ, নিয়ম বা ওয়েবসাইটের সেবা নিয়ে প্রশ্ন।
+- "question": স্মার্ট ফেনী, ডেলিভারি, চার্জ, নিয়ম বা অ্যাপের সেবা নিয়ে প্রশ্ন।
 - "partner": দোকানদার/ব্যবসায়ী, নিজের দোকান যুক্ত করতে, বিজ্ঞাপন বা ব্যবসায়িক সহযোগিতা চান।
 - "rider": রাইডার/ডেলিভারিম্যান হিসেবে কাজ করতে চান।
 - "complaint": অভিযোগ, অসন্তোষ, টাকা ফেরত, খারাপ অভিজ্ঞতা।
