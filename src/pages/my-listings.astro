@@ -738,6 +738,7 @@ import InfoButton from '../components/ui/InfoButton.astro';
     pending: { text: 'রিভিউ বাকি', bg: '#FFF3E0', color: '#B36B00' },
     active: { text: 'সক্রিয়', color: '#1B7A3C', bg: '#EAFBF0' },
     rejected: { text: 'বাতিল', color: '#D14343', bg: '#FFF0EA' },
+    expired: { text: 'মেয়াদ শেষ', color: '#5B6475', bg: '#EEF0F4' },
   };
 
   // প্রত্যাখ্যাত এডিটের নোটিশ কত দিন পর্যন্ত দেখাবে
@@ -857,7 +858,7 @@ import InfoButton from '../components/ui/InfoButton.astro';
 
   // চিপের সংখ্যা, প্রতিটা গ্রুপের কার্ড (ফিল্টার + "আরো দেখান"), খালি অবস্থা — সব একসাথে হালনাগাদ
   function applyView() {
-    const counts = { all: 0, active: 0, pending: 0, rejected: 0 };
+    const counts = { all: 0, active: 0, pending: 0, rejected: 0, expired: 0 };
     Object.values(itemsById).forEach((item) => {
       counts.all += 1;
       counts[statusKey(item)] += 1;
@@ -1181,7 +1182,8 @@ import InfoButton from '../components/ui/InfoButton.astro';
         ${priceText ? `<p class="ml-price">${escapeHtml(priceText)}</p>` : ''}
         <div class="ml-note"></div>
         <div class="ml-actions">
-          <a href="/listing/${item.id}" class="ml-btn ml-btn-view"><i class="fas fa-eye"></i> দেখুন</a>
+          ${item.status === 'expired' || (item.status === 'active' && item.expiry_warned_at) ? '<button type="button" class="ml-btn ml-btn-edit" data-renew><i class="fas fa-rotate"></i> এখনো আছে</button>' : ''}
+          <a ${item.status === 'expired' ? 'hidden style="display:none"' : ''} href="/listing/${item.id}" class="ml-btn ml-btn-view"><i class="fas fa-eye"></i> দেখুন</a>
           <button type="button" class="ml-btn ml-btn-edit" data-edit-id="${item.id}"><i class="fas fa-pen"></i> এডিট</button>
           <button type="button" class="ml-btn ml-btn-delete" data-delete-id="${item.id}"><i class="fas fa-trash"></i> ডিলিট</button>
         </div>
@@ -1189,6 +1191,28 @@ import InfoButton from '../components/ui/InfoButton.astro';
     `;
 
     cardsById[item.id] = card;
+
+    const renewBtn = card.querySelector('[data-renew]');
+    renewBtn?.addEventListener('click', async () => {
+      renewBtn.disabled = true;
+      const { data, error } = await supabase.rpc('renew_listing', { p_id: item.id });
+      if (error || !data) {
+        window.showToast?.('রিনিউ করা যায়নি, আবার চেষ্টা করুন');
+        renewBtn.disabled = false;
+        return;
+      }
+      item.status = 'active';
+      const badge = card.querySelector('.ml-status-badge');
+      badge.textContent = statusLabels.active.text;
+      badge.style.background = statusLabels.active.bg;
+      badge.style.color = statusLabels.active.color;
+      const view = card.querySelector('.ml-btn-view');
+      view.hidden = false;
+      view.style.display = '';
+      renewBtn.remove();
+      window.showToast?.('পোস্টটি আরও ৩০ দিন থাকবে');
+      applyView();
+    });
 
     const editBtn = card.querySelector('[data-edit-id]');
     editBtn?.addEventListener('click', () => openEdit(item, card));
