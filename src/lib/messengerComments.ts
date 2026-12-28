@@ -64,7 +64,6 @@ kind (একটা):
 - কমেন্টে কোনটা বলা নেই আর জ্ঞানে একাধিক পণ্য/বিকল্প থাকলে একটা অনুমান না করে প্রতিটার দাম একসাথে বলো।
 ${APP_RULE}
 - প্রবাসী: পোস্টের প্রসঙ্গ ও কমেন্ট বুঝে যদি দেখো মানুষটি বিদেশে থাকেন (দেশের নাম, "প্রবাসী", "Bahrain thaka", "সৌদি থেকে" ইত্যাদি), সেটা "other" নয়। প্রশ্ন, অর্ডার বা অভিযোগ না থাকলে kind="praise", confident=true। তখন public_reply-তে তিনি যা লিখেছেন (দেশ, পরামর্শ, অনুভূতি) তার জবাব আগে দাও, তারপর পরিস্থিতি বুঝে এক-দুইটা দিক নাও: ধন্যবাদ, দূরে থাকার কষ্টে সহমর্মিতা, রেমিট্যান্সে অবদানের প্রশংসা, পরিবারের জন্য কোন সেবা বেশি দরকার তা জানতে চাওয়া। শেষে পরিবারের দরকারি সেবা খুঁজতে অ্যাপ রাখার কথা ও অ্যাপ লিংক (iPhone হলে ওয়েবসাইট)। ২–৪ ছোট বাক্য। যেকোনো দেশের ফোন নম্বর দিয়ে অ্যাকাউন্ট খোলা যায়, OTP লাগে না।
-  ঢঙের উদাহরণ (হুবহু কপি করবে না): "ধন্যবাদ ভাই! প্রবাস থেকে পরিবারের জন্য কোন সেবাটা আপনার সবচেয়ে বেশি দরকার হয়? জানালে আমরা আরও ভালো করার চেষ্টা করবো।"
 - ইমোজি সর্বোচ্চ একটা।
 ${name ? `- কমেন্টকারীর নাম "${name.replace(/["\n]/g, '').slice(0, 60)}" — চাইলে স্বাভাবিকভাবে ব্যবহার করো।` : ''}
 - complaint/spam/other হলে public_reply আর private_reply null।
@@ -96,11 +95,30 @@ async function decide(ctx: Ctx, post: string, comment: string, name: string | nu
   return 'fail' in second ? { fail: first.fail + ' / ' + second.fail } : second;
 }
 
-async function decideOnce(ctx: Ctx, post: string, comment: string, name: string | null, model?: string): Promise<CommentDecision | { fail: string }> {
+// প্রবাসীদের উত্তরে প্রতিবার আলাদা ঢং (SF, ২৮ ডিসে: সবাই একই উত্তর পাচ্ছিল)
+const EXPAT_ANGLES = [
+  'দেশটার নাম নিয়ে শুরু করো, ওখানে কেমন আছেন জানতে চাও।',
+  'আগে রেমিট্যান্সে তাঁদের অবদানের প্রশংসা করো।',
+  'পরিবার ছেড়ে দূরে থাকার কষ্টে সহমর্মিতা দিয়ে শুরু করো।',
+  'ফেনীর বাড়ির জন্য কোন সেবাটা বেশি দরকার, সেই প্রশ্ন দিয়ে শুরু করো।',
+  'দোয়া ও ভালো থাকার শুভকামনা দিয়ে শুরু করো।',
+  'বাড়িতে কেউ অসুস্থ হলে বা রক্ত লাগলে অ্যাপে ডাক্তার ও রক্তের রিকোয়েস্টের কথা বলো।',
+  'স্মার্ট ফেনীর জন্য তাঁর পরামর্শ জানতে চেয়ে শুরু করো।',
+];
+
+function tooSimilar(a: string, list: string[]): boolean {
+  const words = (t: string) => new Set(t.replace(/https?:\/\/\S+/g, '').split(/[\s,।!?:;]+/).filter(Boolean));
+  const wa = words(a);
+  if (wa.size < 8) return false;
+  return list.some((b) => { const wb = words(b); let n = 0; wa.forEach((w) => { if (wb.has(w)) n++; }); return n / wa.size > 0.6; });
+}
+
+async function decideOnce(ctx: Ctx, post: string, comment: string, name: string | null, model?: string, again = false): Promise<CommentDecision | { fail: string }> {
   try {
     const knowledge = await buildKnowledge(ctx.db);
     const { data: prev } = await ctx.db.from('messenger_comments').select('public_reply').not('public_reply', 'is', null).order('replied_at', { ascending: false }).limit(6);
-    const recent = ((prev || []) as any[]).map((r) => '- ' + String(r.public_reply).slice(0, 250)).join('\n');
+    const recent = ((prev || []) as any[]).map((r) => '- ' + String(r.public_reply).slice(0, 60)).join('\n')
+      + '\n\n# এবার প্রবাসী হলে এই ঢংয়ে লেখো\n' + EXPAT_ANGLES[Math.floor(Math.random() * EXPAT_ANGLES.length)];
     const res = await fetch(geminiUrl(ctx.apiKey as string, model), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -108,7 +126,7 @@ async function decideOnce(ctx: Ctx, post: string, comment: string, name: string 
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: prompt(knowledge, post, comment, name, recent) }] }],
         generationConfig: {
-          temperature: 0.5, maxOutputTokens: 1600, responseMimeType: 'application/json',
+          temperature: again ? 1 : 0.8, maxOutputTokens: 1600, responseMimeType: 'application/json',
           responseSchema: {
             type: 'OBJECT',
             properties: {
@@ -131,6 +149,10 @@ async function decideOnce(ctx: Ctx, post: string, comment: string, name: string 
     if (!j || !KINDS.includes(j.kind)) return { fail: 'ভুল উত্তর' };
     const pub = typeof j.public_reply === 'string' ? cleanAnswer(j.public_reply, isApple(comment)) : null;
     const priv = typeof j.private_reply === 'string' ? cleanAnswer(j.private_reply, isApple(comment)) : null;
+    if (!again && j.kind === 'praise' && pub && tooSimilar(pub, ((prev || []) as any[]).map((r) => String(r.public_reply)))) {
+      const next = await decideOnce(ctx, post, comment, name, model, true);
+      if (!('fail' in next)) return next;
+    }
     return { kind: j.kind, public_reply: pub && pub.length <= 400 ? pub : pub ? pub.slice(0, 399) + '…' : null, private_reply: priv, confident: j.confident === true, needs_human: j.needs_human === true, reason: typeof j.reason === 'string' ? j.reason.slice(0, 120) : null };
   } catch (e: any) {
     return { fail: String(e?.name || 'Error') };
