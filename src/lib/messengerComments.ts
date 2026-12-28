@@ -14,6 +14,7 @@
 // - পেজ থেকে কেউ নিজে কোনো কমেন্টের উত্তর দিলে সেই কমেন্ট 'human' — বট আর লেখে না।
 // - কমেন্টের লেখা অবিশ্বস্ত: প্রম্পটে নির্দেশ মানতে নিষেধ; উত্তরে লিংক শুধু smartfeni.com-এর জানা পাথ (cleanAnswer)।
 // - Graph: POST /{comment_id}/comments (pages_manage_engagement), POST /me/messages recipient.comment_id (pages_messaging)।
+// - চালু থাকলে প্রতিটা নতুন কমেন্টে লাইক: POST /{comment_id}/likes।
 // ============================================================
 
 import { geminiUrl, GEMINI_FALLBACK_MODEL } from './geminiConfig.js';
@@ -201,6 +202,11 @@ export async function handleFeedChange(ctx: Ctx, entryId: string, change: any): 
   const set = (patch: Record<string, any>) => ctx.db.from('messenger_comments').update(patch).eq('id', id);
 
   if (!(await enabled(ctx.db))) return; // বন্ধ: শুধু জমা
+  // সব কমেন্টে লাইক (SF, ২৮ ডিসে)। ব্যর্থ হলেও উত্তরের কাজ চলবে
+  if (ctx.pageToken) {
+    const like = await graphPost('/' + encodeURIComponent(commentId) + '/likes', ctx.pageToken, {});
+    if (!like.ok) await reportServerError(ctx.db, { route: ROUTE, action: 'messenger_comment_like', title: 'কমেন্টে লাইক যায়নি', message: like.error, code: like.code || null, status: 502 });
+  }
   if (!message) { await set({ status: 'skipped', kind: 'other', reason: 'লেখা নেই (ছবি/স্টিকার)' }); return; }
   if (!ctx.pageToken) { await set({ status: 'error', reason: 'পেজ টোকেন নেই' }); return; }
 
