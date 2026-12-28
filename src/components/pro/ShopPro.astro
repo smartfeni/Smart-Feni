@@ -875,7 +875,8 @@ const guideSteps = [
       const no = h('b', '', '#' + (o.order_no || '')); no.style.cssText = 'font-size:16px;';
       const sp = h('span', '', st[0]); sp.style.cssText = 'margin-left:auto;font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;color:' + st[1] + ';background:' + st[2] + ';';
       top.appendChild(no); top.appendChild(sp); c.appendChild(top);
-      c.appendChild(h('div', 'ps-meta', new Date(o.created_at).toLocaleString(LOC, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Dhaka' }) + (o.wanted_date ? ' · কাস্টমার চান: ' + new Date(o.wanted_date + 'T00:00:00').toLocaleDateString(LOC, { day: 'numeric', month: 'short' }) : '')));
+    if (o.free_delivery) { const t = h('b', '', 'ফ্রি ডেলিভারি' + (o.rider_fee ? ' · রাইডার চার্জ ৳' + bn(o.rider_fee) : '')); t.style.cssText = 'color:#14663A;font-size:14px;'; c.appendChild(t); }
+    c.appendChild(h('div', 'ps-meta', new Date(o.created_at).toLocaleString(LOC, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Dhaka' }) + (o.wanted_date ? ' · কাস্টমার চান: ' + new Date(o.wanted_date + 'T00:00:00').toLocaleDateString(LOC, { day: 'numeric', month: 'short' }) : '')));
       // কাস্টমার
       const cu = h('div', ''); cu.style.cssText = 'background:#F4F6FA;border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;';
       const cn = h('b', '', o.customer_name || 'কাস্টমার'); cu.appendChild(cn);
@@ -929,7 +930,26 @@ const guideSteps = [
             rider.disabled = true;
             const { data: fare } = await supabase.rpc('shop_preorder_fare', { p_id: o.id });
             const f = Number(fare) || 60;
-            const okRider = await poAsk({
+          const send = async () => {
+            const { data, error } = await supabase.rpc('shop_preorder_dispatch', { p_id: o.id });
+            rider.disabled = false;
+            const why = (data && data.reason) || '';
+            if (why === 'need_admin') { toast('চার্জ হিসাব করা যায়নি। অ্যাডমিন ঠিক করে জানাবেন।', 'warning'); return; }
+            if (why === 'fee_high') { toast('চার্জ পণ্যের দামের চেয়ে বেশি। নিজে পৌঁছে দিন।', 'warning'); return; }
+            if (error || !data || !data.ok) { toast('পাঠানো যায়নি: ' + (why || (error && error.message) || ''), 'error'); return; }
+            toast('রাইডার খোঁজা শুরু হয়েছে', 'success'); poSig = ''; refresh();
+          };
+          if (o.free_delivery) {
+            if (!Number(fare)) { await send(); return; }
+            const yes = await poAsk({ title: 'রাইডার দিয়ে পাঠাবেন?', msg: [
+              'রাইডার চার্জ ' + money(Number(fare)) + ' (আপনি দেবেন)।',
+              'পিকআপের সময় রাইডার আপনাকে দেবেন ' + money(Number(o.items_total) - Number(fare)) + '।',
+              'কাস্টমার থেকে নেবেন ' + money(Number(o.items_total)) + ' (ডেলিভারি ফ্রি)।',
+            ], yes: 'রাজি, পাঠান' });
+            if (!yes) { rider.disabled = false; return; }
+            await send(); return;
+          }
+          const okRider = await poAsk({
               title: 'রাইডার দিয়ে পাঠাবেন?',
               msg: [
                 'স্মার্ট ফেনী রাইডার আপনার দোকান থেকে নিয়ে কাস্টমারকে দেবে।',
@@ -961,13 +981,13 @@ const guideSteps = [
     async function renderPreorders(quiet) {
       const pane = $('psPane');
       const { data, error } = await supabase.from('market_preorders')
-        .select('id, order_no, status, items, items_total, customer_name, customer_phone, drop_address, note, wanted_date, delivery_date, shop_note, created_at')
+        .select('id, order_no, status, items, items_total, customer_name, customer_phone, drop_address, note, wanted_date, delivery_date, shop_note, created_at, free_delivery, rider_fee')
         .eq('shop_id', shop.id).order('created_at', { ascending: false }).limit(150);
       if (error) { if (!quiet) { pane.textContent = ''; pane.appendChild(h('p', 'ps-meta', 'প্রি-অর্ডার লোড হয়নি')); } return; }
       const rows = data || [];
       // কনসোলে "দোকান দেখেছে" দেখাতে (শুধু নতুন না-দেখাগুলোর জন্য একবার)
       if (rows.some((r) => ['pending', 'confirmed'].includes(r.status)) && !poSeenSent) { poSeenSent = true; supabase.rpc('shop_preorders_mark_seen', { p_shop_id: shop.id }).then(() => {}, () => {}); }
-      const sig = poFilter + '|' + rows.map((r) => r.id + r.status + (r.delivery_date || '')).join(',');
+      const sig = poFilter + '|' + rows.map((r) => r.id + r.status + (r.delivery_date || '') + (r.rider_fee || '')).join(',');
       if (quiet && sig === poSig) return;
       if (quiet && document.activeElement && pane.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
       poSig = sig;
@@ -2360,6 +2380,33 @@ const guideSteps = [
     const dayKey = (iso) => new Date(new Date(iso).getTime() + 6 * 3600000).toISOString().slice(0, 10);
     const isOwner = () => !!(shop && myUid && shop.owner_id === myUid);
 
+  // ফ্রি ডেলিভারি (শুধু প্রি-অর্ডার দোকানের মালিক): "খোলা-বন্ধের সময়" কার্ডের নিচে
+  function paintFree() {
+    let c = $('psFreeCard');
+    if (!c) { c = h('form', 'ps-card'); c.id = 'psFreeCard'; c.noValidate = true; $('psHoursCard').after(c); }
+    c.hidden = tab !== 'settings' || !shop || shop.delivery_kind !== 'preorder' || !isOwner();
+    c.textContent = '';
+    c.style.cssText = 'display:flex;flex-direction:column;gap:10px;';
+    const on = !!shop.free_delivery;
+    c.appendChild(h('b', 'ps-sth', 'ফ্রি ডেলিভারি' + (on ? ' (চালু আছে)' : ' (বন্ধ)')));
+    c.appendChild(h('p', 'ps-muted', 'কাস্টমার ডেলিভারি ফ্রি দেখবেন। আপনি নিজে পৌঁছে দেবেন, অথবা চার্জ দিয়ে স্মার্ট ফেনী রাইডার নেবেন।'));
+    const min = h('input', 'ps-in ps-in-tight'); min.type = 'number'; min.min = '0'; min.inputMode = 'numeric'; min.value = Number(shop.free_delivery_min) || 0;
+    const area = h('select', 'ps-in ps-in-tight');
+    [['upazila', 'শুধু নিজ উপজেলা'], ['district', 'পুরো ফেনী']].forEach(([v, t]) => { const o = h('option', '', t); o.value = v; area.appendChild(o); });
+    area.value = shop.free_delivery_area || 'upazila';
+    [['কত টাকার অর্ডার থেকে ফ্রি (০ = সব অর্ডার)', min], ['কোন এলাকায়', area]].forEach(([t, el]) => { const l = h('label', 'ps-hrs-f'); l.appendChild(h('span', '', t)); l.appendChild(el); c.appendChild(l); });
+    const save = async (want) => {
+      if (want && !on && !(await poAsk({ title: 'নিজ দায়িত্বে ডেলিভারি করতে হবে', msg: ['ফ্রি ডেলিভারির অর্ডার পৌঁছানোর দায়িত্ব আপনার দোকানের।', 'স্মার্ট ফেনী রাইডার দিয়ে পাঠালে ম্যাপের দূরত্ব অনুযায়ী চার্জ আপনাকে দিতে হবে।'], yes: 'রাজি, চালু করুন' }))) return;
+      const { data, error } = await supabase.rpc('shop_set_free_delivery', { p_shop_id: shop.id, p_on: want, p_min: Number(min.value) || 0, p_area: area.value, p_accept: want });
+      if (error || !data || !data.ok) { toast('সেভ হয়নি, আবার চেষ্টা করুন', 'error'); return; }
+      Object.assign(shop, { free_delivery: want, free_delivery_min: Number(min.value) || 0, free_delivery_area: area.value });
+      toast(want ? 'ফ্রি ডেলিভারি চালু আছে' : 'ফ্রি ডেলিভারি বন্ধ হলো', 'success'); paintFree();
+    };
+    const main = h('button', 'ps-cta', on ? 'সেভ করুন' : 'ফ্রি ডেলিভারি চালু করুন'); main.type = 'submit'; c.appendChild(main);
+    c.onsubmit = (e) => { e.preventDefault(); save(true); };
+    if (on) { const off = h('button', 'ps-ghost', 'ফ্রি ডেলিভারি বন্ধ করুন'); off.type = 'button'; off.addEventListener('click', () => save(false)); c.appendChild(off); }
+  }
+
     function applyView() {
       const pre = !!(shop && shop.delivery_kind === 'preorder');
       const home = tab === 'home';
@@ -2369,7 +2416,8 @@ const guideSteps = [
       $('psBusyRow').hidden = !home || pre;
       $('psSoundBtn').hidden = pre || !(home || tab === 'orders');
       $('psHoursCard').hidden = tab !== 'settings';
-      if (tab === 'settings') paintSettings();
+    if ($('psFreeCard')) $('psFreeCard').hidden = tab !== 'settings' || !pre || !isOwner();
+if (tab === 'settings') paintSettings();
       else { $('psInfoForm').hidden = true; $('psTeamCard').hidden = true; $('psOwnerOnly').hidden = true; }
       if (tab === 'settings') { $('psHoursBtn').setAttribute('aria-expanded', 'true'); $('psHoursBody').hidden = false; }
       $('psHome').hidden = !home;
@@ -2661,7 +2709,7 @@ const guideSteps = [
     });
 
     async function pickShop(id) {
-      const { data, error } = await supabase.from('delivery_shops').select('id, name, is_open, is_active, is_test, off_reason, busy_until, opens_at, closes_at, weekly_off, image_url, logo_url, upazila, union_name, address, lat, lng, owner_id, delivery_kind, market_category_ids, phone, description, payout_method, payout_number').eq('id', id).single();
+      const { data, error } = await supabase.from('delivery_shops').select('id, name, is_open, is_active, is_test, off_reason, busy_until, opens_at, closes_at, weekly_off, image_url, logo_url, upazila, union_name, address, lat, lng, owner_id, delivery_kind, market_category_ids, phone, description, payout_method, payout_number, free_delivery, free_delivery_min, free_delivery_area').eq('id', id).single();
       if (error || !data) { toast('দোকান লোড হয়নি', 'error'); return; }
       shop = data;
       isFood = isFoodShop(shop.market_category_ids);
@@ -2670,7 +2718,8 @@ const guideSteps = [
       await paintShopEdit();
       paintOpen();
       paintHours();
-      orders = []; knownNew = new Set();
+    paintFree();
+    orders = []; knownNew = new Set();
       // প্রি-অর্ডার দোকান: ইনস্ট্যান্ট অর্ডারের ট্যাব/ব্যস্ত/সাউন্ড লাগে না, সরাসরি প্রি-অর্ডার ট্যাব
       const pre = shop.delivery_kind === 'preorder';
       $('psPreTab').style.display = pre ? '' : 'none';

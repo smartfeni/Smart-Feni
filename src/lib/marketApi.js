@@ -202,7 +202,7 @@ export function bnNum(n) {
 }
 
 // ---------- শপ পেজ (ধাপ ৩) ----------
-const SHOP_COLS = 'id, name, image_url, logo_url, phone, description, delivery_kind, upazila, union_name, address, lat, lng, is_popular, is_open, busy_until, market_category_ids, prep_minutes, opens_at, closes_at, weekly_off, sort_order, is_test, is_active';
+const SHOP_COLS = 'id, name, image_url, logo_url, phone, description, delivery_kind, upazila, union_name, address, lat, lng, is_popular, is_open, busy_until, market_category_ids, prep_minutes, opens_at, closes_at, weekly_off, sort_order, is_test, is_active, free_delivery, free_delivery_min, free_delivery_area';
 
 // একটা দোকান। RLS: সাধারণ ইউজার শুধু is_active, স্টাফ টেস্ট শপও পায়। না পেলে null।
 export async function fetchMarketShop(id) {

@@ -77,8 +77,10 @@ export function marketRiderHtml(req, esc) {
   // টাকার হিসাব
   if (verified) {
     const due = Number(req.cod_due);
-    if (!isSend && !pickupDone) {
-      h += '<div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:#FDECEA;color:#A3261B;font-weight:700;font-size:0.88rem;"><i class="fas fa-wallet"></i> ' + (req.purchase_total == null ? 'দোকানে কিনে উপরে দাম পাঠান (রসিদ থাকলে রাখুন)।' : 'দোকানে ' + TK(req.purchase_total) + ' দিয়ে কিনুন (রসিদ থাকলে রাখুন)।') + '</div>';
+    if (req.shop_fee != null && !pickupDone) {
+      h += '<div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:#FDECEA;color:#A3261B;font-weight:700;font-size:0.88rem;">ফ্রি ডেলিভারি অর্ডার: দোকানে দেবেন ' + TK(Math.max(0, Number(req.items_total) - Number(req.shop_fee))) + ' (চার্জ ' + TK(req.shop_fee) + ' কেটে)</div>';
+    } else if (!isSend && !pickupDone) {
+h += '<div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:#FDECEA;color:#A3261B;font-weight:700;font-size:0.88rem;"><i class="fas fa-wallet"></i> ' + (req.purchase_total == null ? 'দোকানে কিনে উপরে দাম পাঠান (রসিদ থাকলে রাখুন)।' : 'দোকানে ' + TK(req.purchase_total) + ' দিয়ে কিনুন (রসিদ থাকলে রাখুন)।') + '</div>';
     }
     h += req.is_cod
       ? '<div style="display:flex;justify-content:space-between;padding:8px 0 4px;font-weight:600;color:#33415C;"><span>ক্যাশ অন ডেলিভারি</span><b style="color:#C2410C;">অগ্রিম নেই</b></div>'
