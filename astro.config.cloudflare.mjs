@@ -16,8 +16,35 @@ const fcmHttp1 = {
   },
 };
 
+// firebase-admin-এর token ডাক node-fetch দিয়ে যায়; Workers-এ নিজস্ব fetch ব্যবহার করা হয়।
+const nativeFetch = {
+  name: 'sf-native-fetch',
+  enforce: 'pre',
+  resolveId(id) {
+    return id === 'node-fetch' ? '\0sf-node-fetch' : null;
+  },
+  load(id) {
+    return id === '\0sf-node-fetch' ? 'export default (u, o) => globalThis.fetch(u, o);' : null;
+  },
+};
+
+// ট্রায়ালে FCM ব্যর্থ হলে আসল বার্তা Worker log-এ লেখে (শুধু Cloudflare বিল্ড)।
+const fcmLog = {
+  name: 'sf-fcm-log',
+  enforce: 'pre',
+  transform(code, id) {
+    if (!id.split('?')[0].endsWith('/src/pages/api/push/send.ts')) return null;
+    const i = code.indexOf('await messaging.send({');
+    const mark = '} catch (err) {';
+    const j = i < 0 ? -1 : code.indexOf(mark, i);
+    if (j < 0) return null;
+    const at = j + mark.length;
+    return { code: code.slice(0, at) + " console.error('FCM detail:', String(err?.message).slice(0, 500));" + code.slice(at), map: null };
+  },
+};
+
 export default defineConfig({
   ...base,
   adapter: cloudflare({ imageService: 'passthrough' }),
-  vite: { ...(base.vite || {}), plugins: [fcmHttp1] },
+  vite: { ...(base.vite || {}), plugins: [fcmHttp1, nativeFetch, fcmLog] },
 });
