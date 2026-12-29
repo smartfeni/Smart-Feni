@@ -18,6 +18,7 @@
 // ============================================================
 
 import { geminiUrl, GEMINI_FALLBACK_MODEL } from './geminiConfig.js';
+import { groqEnabled, groqChat } from './groqFallback.js';
 import { reportServerError } from './serverErrorReporter.js';
 import { buildKnowledge, cleanAnswer } from './messengerBrain';
 import { APP_RULE, isApple } from './appLink.js';
@@ -120,12 +121,13 @@ async function decideOnce(ctx: Ctx, post: string, comment: string, name: string 
     const { data: prev } = await ctx.db.from('messenger_comments').select('public_reply').not('public_reply', 'is', null).order('replied_at', { ascending: false }).limit(6);
     const recent = ((prev || []) as any[]).map((r) => '- ' + String(r.public_reply).slice(0, 60)).join('\n')
       + '\n\n# এবার প্রবাসী হলে এই ঢংয়ে লেখো\n' + EXPAT_ANGLES[Math.floor(Math.random() * EXPAT_ANGLES.length)];
+    const ask = prompt(knowledge, post, comment, name, recent);
     const res = await fetch(geminiUrl(ctx.apiKey as string, model), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: AbortSignal.timeout(10000),
       body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: prompt(knowledge, post, comment, name, recent) }] }],
+        contents: [{ role: 'user', parts: [{ text: ask }] }],
         generationConfig: {
           temperature: again ? 1 : 0.8, maxOutputTokens: 1600, responseMimeType: 'application/json',
           responseSchema: {
@@ -143,9 +145,18 @@ async function decideOnce(ctx: Ctx, post: string, comment: string, name: string 
         },
       }),
     });
-    if (!res.ok) return { fail: 'HTTP ' + res.status };
-    const data: any = await res.json().catch(() => null);
-    const raw = (data?.candidates?.[0]?.content?.parts || []).filter((p: any) => typeof p?.text === 'string' && !p?.thought).map((p: any) => p.text).join('');
+    let raw = '';
+    if (res.ok) {
+      const data: any = await res.json().catch(() => null);
+      raw = (data?.candidates?.[0]?.content?.parts || []).filter((p: any) => typeof p?.text === 'string' && !p?.thought).map((p: any) => p.text).join('');
+    } else if ((res.status === 429 || res.status >= 500) && groqEnabled()) {
+      // Gemini-র লিমিট শেষ বা সার্ভার সমস্যা: Groq দিয়ে (SF, ২৯ ডিসে)
+      const g = await groqChat({ system: 'শুধু চাওয়া JSON ফেরত দাও।', messages: [{ role: 'user', content: ask }], json: true, maxTokens: 1600, temperature: again ? 1 : 0.8 });
+      if (!g.ok) return { fail: 'HTTP ' + res.status + ', Groq ' + g.error };
+      raw = g.text;
+    } else {
+      return { fail: 'HTTP ' + res.status };
+    }
     const j = JSON.parse(raw.trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim());
     if (!j || !KINDS.includes(j.kind)) return { fail: 'ভুল উত্তর' };
     const pub = typeof j.public_reply === 'string' ? cleanAnswer(j.public_reply, isApple(comment)) : null;
