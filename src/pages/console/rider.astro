@@ -74,6 +74,14 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
   .rv-panel[hidden] { display: none; }
   .rv-panel p { margin: 0; font-size: 13.5px; line-height: 1.5; }
   .rv-panel textarea { width: 100%; box-sizing: border-box; min-height: 72px; border: 1px solid #E7E2DA; border-radius: 10px; padding: 8px 10px; font: inherit; font-size: 14.5px; }
+  .rv-fold { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; padding: 13px 0; border: 0; background: none; color: #1B2A4A; font: inherit; font-size: 14.5px; font-weight: 600; text-align: left; cursor: pointer; }
+  .rv-fold span:last-child { font-size: 12.5px; color: #5F6B7E; white-space: nowrap; }
+  .rv-rev { display: flex; flex-direction: column; gap: 4px; padding: 11px 0; border-top: 1px solid #EFEBE5; font-size: 14px; }
+  .rv-rev-top { display: flex; justify-content: space-between; gap: 8px; }
+  .rv-stars { color: #B86E00; letter-spacing: 1px; }
+  .rv-rev small { font-size: 12.5px; color: #5F6B7E; }
+  .rv-rev p { margin: 0; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .rv-rev a { color: #1B2A4A; font-weight: 600; }
   .rv-empty { padding: 30px 16px; text-align: center; background: #fff; border: 1px solid #E7E2DA; border-radius: 16px; display: flex; flex-direction: column; gap: 4px; }
 </style>
 
@@ -164,14 +172,24 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
       .eq('id', id).maybeSingle();
     if (error || !r) { showEmpty(error ? 'লোড করা যায়নি' : 'রাইডার পাওয়া যায়নি'); return; }
     const canOrders = canOpenAdminPath('/admin/delivery-orders', ctx);
-    const [idUrl, ordRes, reviewer, wal] = await Promise.all([
+    const [idUrl, ordRes, reviewer, wal, revRes] = await Promise.all([
       signedRiderDoc(r.id_card_photo_url),
       canOrders
         ? supabase.from('delivery_requests').select('id, order_no, status, eff_status:status, publish_status, price, created_at, drop_union, upazila').eq('accepted_rider_id', r.id).order('created_at', { ascending: false }).limit(8)
         : Promise.resolve({ data: null }),
       r.reviewed_by ? supabase.from('profiles').select('full_name').eq('id', r.reviewed_by).maybeSingle() : Promise.resolve({ data: null }),
       canOrders ? supabase.from('rider_wallet_entries').select('amount').eq('rider_id', r.id) : Promise.resolve({ data: null }),
+      supabase.from('delivery_reviews').select('rating, comment, created_at, request_id, customer_profile_id', { count: 'exact' }).eq('rider_profile_id', r.profile_id).order('created_at', { ascending: false }).limit(50),
     ]);
+    const revs = revRes.data || [];
+    const [custRes, revOrdRes] = revs.length
+      ? await Promise.all([
+          supabase.from('profiles').select('id, full_name').in('id', revs.map((x) => x.customer_profile_id).filter(Boolean)),
+          canOrders ? supabase.from('delivery_requests').select('id, order_no').in('id', revs.map((x) => x.request_id)) : Promise.resolve({ data: null }),
+        ])
+      : [{ data: null }, { data: null }];
+    const custName = new Map((custRes.data || []).map((x) => [x.id, x.full_name]));
+    const orderNo = new Map((revOrdRes.data || []).map((x) => [x.id, x.order_no]));
     const p = r.profiles || {};
     const photo = publicPhoto(r.photo_url);
     body.textContent = '';
@@ -300,6 +318,46 @@ import ConsoleShell from '../../components/console/ConsoleShell.astro';
         a.append(badge, el('b', null, money(o.price)));
         oc.appendChild(a);
       });
+    }
+
+    // ---- কাস্টমার রিভিউ (ডিফল্টে ভাঁজ করা) ----
+    const rc = card();
+    if (revRes.error) rc.appendChild(el('p', 'rv-muted', 'রিভিউ লোড করা যায়নি। পেজ রিফ্রেশ করুন।'));
+    else if (!revs.length) rc.appendChild(el('p', 'rv-muted', 'এখনো কোনো রিভিউ নেই।'));
+    else {
+      const fold = el('button', 'rv-fold');
+      fold.type = 'button';
+      const hint = el('span', null, 'দেখুন ▾');
+      fold.append(el('span', null, 'কাস্টমার রিভিউ (' + bn(revRes.count ?? revs.length) + ')'), hint);
+      const list = el('div');
+      list.id = 'rvReviews';
+      list.hidden = true;
+      fold.setAttribute('aria-expanded', 'false');
+      fold.setAttribute('aria-controls', list.id);
+      fold.addEventListener('click', () => {
+        list.hidden = !list.hidden;
+        fold.setAttribute('aria-expanded', String(!list.hidden));
+        hint.textContent = list.hidden ? 'দেখুন ▾' : 'বন্ধ করুন ▴';
+      });
+      revs.forEach((x) => {
+        const item = el('div', 'rv-rev');
+        const top = el('div', 'rv-rev-top');
+        const n = Math.max(0, Math.min(5, Math.round(Number(x.rating) || 0)));
+        const stars = el('span', 'rv-stars', '★'.repeat(n) + '☆'.repeat(5 - n));
+        stars.setAttribute('aria-label', '৫ এর মধ্যে ' + bn(n));
+        top.append(stars, el('small', null, dayLabel(x.created_at)));
+        item.append(top, el('p', null, String(x.comment || '').trim() || 'কিছু লেখেননি'));
+        const who = el('small', null, custName.get(x.customer_profile_id) || 'কাস্টমার');
+        const no = orderNo.get(x.request_id);
+        if (no) {
+          const a = el('a', null, no);
+          a.href = '/console/order?no=' + encodeURIComponent(no);
+          who.append(' · ', a);
+        }
+        item.appendChild(who);
+        list.appendChild(item);
+      });
+      rc.append(fold, list);
     }
 
     // ---- কাজ ----
