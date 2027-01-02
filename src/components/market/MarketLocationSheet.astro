@@ -79,8 +79,8 @@
         <button type="button" class="mls-relocate" id="mlsRelocate" aria-label="আমার লোকেশন আবার খুঁজুন"><i class="fas fa-location-crosshairs" aria-hidden="true"></i> আবার খুঁজুন</button>
       </div>
       <div class="mls-tiles">
-        <div class="mls-tile"><small>উপজেলা</small><b id="mlsUp">—</b></div>
-        <div class="mls-tile"><small>ইউনিয়ন</small><b id="mlsUn">—</b></div>
+        <label class="mls-tile"><small>উপজেলা</small><select id="mlsUp"></select></label>
+        <label class="mls-tile"><small>ইউনিয়ন</small><select id="mlsUn"></select></label>
       </div>
       <p class="mls-addr" id="mlsAddr" hidden></p>
       <label class="mls-f"><span id="mlsInsL">কোথায় পৌঁছে দেব *</span><input type="text" id="mlsIns" maxlength="200" placeholder="যেমন: বাড়ি, দোকান, গেট" /><span id="mlsInsE" role="alert" style="color:#B42318" hidden></span></label>
@@ -239,6 +239,8 @@
   .mls-f textarea { height: 68px; }
   .mls-tile { background: #F6F7F9; border-radius: 12px; padding: 8px 12px; }
   .mls-tile b { font-size: 15px; }
+  .mls-tile { min-width: 0; }
+  .mls-tile select { width: 100%; border: 0; background: transparent; font: inherit; font-size: 15px; font-weight: 700; color: #1B2A4A; padding: 2px 0; }
   .mls-sv-go { min-height: 46px; border: 1px solid #E5E7EB; border-radius: 12px; background: #fff; }
   .mls-sv-x { width: 40px; height: 40px; }
   .mls-relocate { border: 1px solid #E5E7EB; background: #fff; color: #1B2A4A; }
@@ -257,6 +259,7 @@
     getUpazilaBorders, getDistrictBorder, getLabelPoints, getUnionBn, getUnionsOfUpazilaName,
   } from '../../data/feniAreas.js';
   import { addFeniOverlay } from '../../lib/feniOverlay.js';
+  import { unionEnOf } from '../../lib/rideMap.js';
 
   const $ = (id) => document.getElementById(id);
   const root = $('mlsRoot');
@@ -277,13 +280,13 @@
   function hasAddress() { try { return !!getDrop(); } catch (e) { return false; } }
   function esc(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
   // লিখিত ঠিকানা: উপজেলা বাছলে তার ইউনিয়ন/পৌরসভা ড্রপডাউনে আসে
-  function fillUnions(selected) {
-    const sel = $('mlsWUn');
+  function fillUnions(selected, selId = 'mlsWUn', upId = 'mlsWUp') {
+    const sel = $(selId);
     sel.textContent = '';
     const first = document.createElement('option');
     first.value = ''; first.textContent = 'বেছে নিন';
     sel.appendChild(first);
-    getUnionsOfUpazilaName($('mlsWUp').value).forEach((n) => {
+    getUnionsOfUpazilaName($(upId).value).forEach((n) => {
       const o = document.createElement('option');
       o.value = n; o.textContent = n;
       sel.appendChild(o);
@@ -295,6 +298,27 @@
   }
   $('mlsWUp').addEventListener('change', () => fillUnions(''));
   fillUnions('');
+
+  // ম্যাপ স্ক্রিনের দুই বক্স: পিন থেকে নিজে বসে, হাতেও বাছা যায়
+  let manualArea = false;
+  $('mlsUp').innerHTML = '<option value="">বেছে নিন</option>' + $('mlsWUp').innerHTML;
+  function setArea(up, un) { $('mlsUp').value = up || ''; fillUnions(un, 'mlsUn', 'mlsUp'); }
+  setArea('', '');
+  $('mlsUp').addEventListener('change', () => {
+    manualArea = true; token++; picked = null; $('mlsSave2').disabled = true;
+    fillUnions('', 'mlsUn', 'mlsUp');
+  });
+  $('mlsUn').addEventListener('change', () => {
+    const up = $('mlsUp').value, un = $('mlsUn').value;
+    manualArea = true;
+    if (!un) { picked = null; $('mlsSave2').disabled = true; return; }
+    const en = unionEnOf(un);
+    const pt = geo && en ? getLabelPoints(geo).unions[en] : null;
+    $('mlsOk').classList.remove('wait'); setText('mlsOkT', 'ইউনিয়ন বাছা হয়েছে'); showErr('mlsErr2', '');
+    picked = { lat: null, lng: null, address: [unionLabel(un), up].join(', '), upazila: up, union: un, source: 'text' };
+    $('mlsSave2').disabled = false;
+    if (pt && map) { moveTo(pt[0], pt[1], 14); hintBubble(); }  // পিন টেনে ছাড়লে তবেই লোকেশন ধরা হয়
+  });
 
   function upColor(id) { const u = UPAZILAS.find((x) => x.id === id); return u ? u.color : '#64748b'; }
 
@@ -432,7 +456,7 @@
     picked = { lat: lat, lng: lng, address: '', upazila: area ? area.upazilaName : '', union: area ? area.unionBn : '', source: 'map' };
     setText('mlsOkT', opts.fromPin || opts.name ? 'পিনের জায়গা নেওয়া হয়েছে' : 'আপনার লোকেশন পাওয়া গেছে'); $('mlsOk').classList.remove('wait');
     showErr('mlsErr2', '');
-    setText('mlsUp', picked.upazila || '—'); setText('mlsUn', picked.union || '—');
+    setArea(picked.upazila, picked.union);
     $('mlsSave2').disabled = false; $('mlsSave4').disabled = false;
     setText('mlsPinHint', (picked.upazila ? picked.upazila + ' · ' : '') + (picked.union || '') + ' — পিন ঠিক থাকলে নিশ্চিত করুন।');
     const sub = [unionLabel(picked.union), picked.upazila].filter(Boolean).join(', ');
@@ -583,7 +607,7 @@
   $('mlsBtnMap').addEventListener('click', () => {
     picked = null; clearPin();
     setText('mlsOkT', 'লোকেশন খোঁজা হচ্ছে...'); $('mlsOk').classList.add('wait');
-    setText('mlsUp', '—'); setText('mlsUn', '—');
+    setArea('', '');
     $('mlsAddr').hidden = true; $('mlsSave2').disabled = true;
     go(2);
     locateMe();
@@ -591,12 +615,14 @@
   function locateMe() {
     const b = $('mlsRelocate');
     b.disabled = true;
+    manualArea = false;
     setText('mlsOkT', 'লোকেশন খোঁজা হচ্ছে...'); $('mlsOk').classList.add('wait');
     showErr('mlsErr2', '');
     getCurrentPosition(
-      (pos) => { b.disabled = false; place(pos.coords.latitude, pos.coords.longitude, { focus: true }); },
+      (pos) => { b.disabled = false; if (manualArea) return; place(pos.coords.latitude, pos.coords.longitude, { focus: true }); },
       () => {
         b.disabled = false;
+        if (manualArea) return;
         setText('mlsOkT', picked ? 'আগের পিন রাখা আছে' : 'লোকেশন পাওয়া যায়নি');
         if (picked) $('mlsOk').classList.remove('wait');
         showErr('mlsErr2', 'GPS চালু করে "আবার খুঁজুন" চাপুন, অথবা ম্যাপ টেনে পিন নিজের জায়গায় আনুন।');
@@ -619,14 +645,22 @@
   });
 
   // ধাপ ১ → ৩: লিখিত ঠিকানা
-  $('mlsTo3').addEventListener('click', () => $('mlsBtnText').click());
+  $('mlsTo3').addEventListener('click', () => {
+    const up = $('mlsUp').value, un = $('mlsUn').value, t = $('mlsIns').value.trim();
+    if (up) { $('mlsWUp').value = up; fillUnions(un); }
+    if (t && !$('mlsWHouse').value.trim()) $('mlsWHouse').value = t;
+    $('mlsBtnText').click();
+  });
   $('mlsBtnText').addEventListener('click', () => { picked = null; $('mlsWPinOk').hidden = true; go(3); $('mlsWUp').focus(); });
+  // "ম্যাপে পিন দিন" → ডিফল্ট ম্যাপ স্ক্রিনে (আলাদা পিন স্ক্রিন নয়)
   $('mlsWPin').addEventListener('click', () => {
-    picked = null; clearPin();
-    $('mlsSave4').disabled = true;
-    setText('mlsPinHint', 'ম্যাপ টেনে পিন আপনার জায়গায় আনুন, অথবা উপরে খুঁজুন।');
-    go(4);
-    setTimeout(fitAll, 80);
+    const up = $('mlsWUp').value, un = $('mlsWUn').value;
+    const t = [$('mlsWHouse').value.trim(), $('mlsWArea').value.trim()].filter(Boolean).join(', ');
+    if (t && !$('mlsIns').value.trim()) $('mlsIns').value = t.slice(0, 200);
+    picked = null; clearPin(); $('mlsSave2').disabled = true;
+    go(2);
+    if (un) { setArea(up, un); setTimeout(() => $('mlsUn').dispatchEvent(new Event('change')), 90); }
+    else { setArea('', ''); locateMe(); }
   });
   $('mlsCancel4').addEventListener('click', () => { clearPin(); picked = null; go(3); });
   $('mlsSave4').addEventListener('click', () => {
