@@ -103,7 +103,7 @@ h += '<div style="margin-top:10px;padding:10px 12px;border-radius:12px;backgroun
 function phoneCodHtml(req) {
   if (req.order_type === 'anything' && req.purchase_total == null) return '';
   const fare = Number(req.final_price) || 0;
-  const total = (Number(req.purchase_total != null ? req.purchase_total : req.items_total) || 0) + fare;
+  const total = (Number(req.purchase_total != null ? req.purchase_total : req.items_total) || 0) + (req.shop_fee != null ? 0 : fare);
   const cust = req.profiles || {};
   return '<div data-qd-phonecod style="margin:10px 0;padding:14px;border-radius:16px;background:#fff;border:1.5px solid #FFD9C4;">'
     + '<b style="display:block;color:#1B2A4A;margin-bottom:4px;">অগ্রিম আসেনি? কাস্টমারকে কল করুন</b>'
